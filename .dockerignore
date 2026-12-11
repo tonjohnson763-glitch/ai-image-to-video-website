@@ -1,0 +1,10 @@
+node_modules
+.next
+.open-next
+.wrangler
+.git
+.env
+.env.local
+.env*.local
+data
+*.log

@@ -1,0 +1,9 @@
+# 把 example.com 改成你的域名，DNS A 记录先指向服务器公网 IP。
+# Caddy 会自动申请和续期 HTTPS 证书，不用手动配证书。
+example.com {
+    reverse_proxy web:3000
+    encode gzip
+    request_body {
+        max_size 20MB
+    }
+}

@@ -173,3 +173,66 @@ open-next.config.ts           OpenNext Cloudflare 适配器配置
 - [ ] ICP 备案（服务器放国内才需要）
 - [ ] 内容审核（上传图片与提示词的合规检查）
 - [ ] 多模型切换（海螺 / Seedance / Veo 等，只在需要时再加，第一版只接 Kling）
+
+## 部署到香港服务器（国内直连可打开，免 ICP 备案）
+
+Cloudflare `workers.dev` 域名国内直连打不开（已实测），正式给国内用户用时
+部署到香港服务器：香港节点不需要 ICP 备案，国内直连可访问。
+推荐组合（2026-12-11 核查，价格以购买页实时结算为准）：
+阿里云香港轻量应用服务器 2核2G（30Mbps 峰值、60GB ESSD、2TB/月流量，
+约 34 元/月、408 元/年）+ 阿里云万网域名（.com 新客约 33-35 元首年、
+续费约 95 元/年；.cn 新客约 8.8 元首年、续费约 42 元/年）。
+阿里云国内站支持支付宝付款，域名和服务器都需要实名认证。
+
+步骤：
+
+1. 买域名：在阿里云万网查可用域名，先建实名信息模板（身份证，
+   审核约 1-24 小时），再下单付款，开启 WHOIS 隐私保护和自动续费。
+2. 买服务器：阿里云轻量应用服务器，地域选**中国香港**，
+   配置 2核2G、系统选 Ubuntu 24.04 / Debian 12（Linux，不要选 Windows），
+   支付宝付款。记下公网 IP，重置/设置 root 密码或绑定 SSH 密钥。
+3. DNS 解析：域名控制台加 A 记录，主机记录 `@` 和 `www` 都指向服务器公网 IP。
+4. SSH 登录服务器，安装 Docker：
+
+```bash
+curl -fsSL https://get.docker.com | sh
+docker --version && docker compose version
+```
+
+5. 拉代码并配置：
+
+```bash
+git clone https://github.com/tonjohnson763-glitch/ai-image-to-video-website.git
+cd ai-image-to-video-website
+cp .env.example .env.local
+# 编辑 .env.local 填 KLING_ACCESS_KEY / KLING_SECRET_KEY 等（演示模式可不填密钥）
+# 编辑 Caddyfile，把 example.com 改成你的域名
+```
+
+6. 启动（Caddy 自动申请 HTTPS 证书）：
+
+```bash
+docker compose up -d --build
+docker compose ps
+curl http://127.0.0.1:3000/api/mode   # 在 web 容器网络内验证，或直接浏览器打开域名
+```
+
+   注意：compose 里 web 只 expose 3000 给 Caddy，不直接对外；
+   服务器安全组/防火墙只放行 80、443 和 SSH 22，不要放行 3000。
+7. 浏览器打开 `https://你的域名` 和 `https://你的域名/canvas`，
+   关掉 VPN 用国内流量实测能打开，再算部署成功。
+8. 更新代码：
+
+```bash
+git pull
+docker compose up -d --build
+docker compose logs -f web
+```
+
+环境变量清单（`.env.local`，不要提交 Git）：
+`KLING_ACCESS_KEY`、`KLING_SECRET_KEY`、`KLING_API_BASE_URL`、
+`KLING_MODEL=kling-v3`、`KLING_SOUND=on`。没填密钥时是演示模式。
+
+已知限制：任务状态仍在进程内内存 Map，容器重启会丢任务详情；
+正式收费前换数据库。香港服务器免备案，但以后迁回国内服务器时
+域名需要 ICP 备案（需个体户执照）。

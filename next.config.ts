@@ -2,7 +2,9 @@ import type { NextConfig } from "next";
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Docker/香港服务器部署时 Dockerfile 设置 NEXT_OUTPUT=standalone；
+  // Cloudflare OpenNext 构建不设置此变量，保持原有输出方式。
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   // 注意：不要开 cacheComponents/partialPrefetching——与 API 路由的
   // force-dynamic 不兼容，OpenNext/Cloudflare 演示版也不需要实验性缓存。
   turbopack: {
