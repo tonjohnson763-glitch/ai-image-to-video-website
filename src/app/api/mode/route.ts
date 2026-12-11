@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { getKlingConfig, getMode, isKlingConfigured } from "@/lib/kling";
 import { isSeedanceConfigured } from "@/lib/seedance";
 import { VIDEO_MODELS, IMAGE_MODELS } from "@/lib/models";
+import { hasDatabase } from "@/lib/db";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -25,6 +26,7 @@ export async function GET() {
     sound: c.sound,
     label: `${modelLabel} ${tierLabel} · ${c.resolution} · ${soundLabel}`,
     providers: { seedance: isSeedanceConfigured(), kling: isKlingConfigured(), wan: false },
+    database: await hasDatabase(),
     videoModels: VIDEO_MODELS, imageModels: IMAGE_MODELS,
   });
 }

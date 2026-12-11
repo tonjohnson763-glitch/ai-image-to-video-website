@@ -16,6 +16,11 @@ import {
   PROMPT_TIPS,
 } from "@/lib/presets";
 import { VIDEO_MODELS, videoCredits } from "@/lib/models";
+import {
+  HOT_PROMPTS_FALLBACK,
+  HOT_PROMPTS_SOURCE,
+  type HotPrompt,
+} from "@/lib/hot-prompts";
 
 const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
@@ -89,6 +94,7 @@ export default function Home() {
     typeof window === "undefined" ? [] : readHistory(),
   );
   const [dragOver, setDragOver] = useState(false);
+  const [hotPrompts, setHotPrompts] = useState<HotPrompt[]>(HOT_PROMPTS_FALLBACK);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // 只读运行模式（异步请求后才 setState，不触发 lint 规则）
@@ -100,6 +106,27 @@ export default function Home() {
       })
       .catch(() => {});
   }, []);
+
+  // 热门提示词栏：优先读 /api/hot-prompts（D1），失败/为空保留静态兜底
+  useEffect(() => {
+    fetch("/api/hot-prompts")
+      .then((r) => r.json())
+      .then((d: { items?: HotPrompt[] }) => {
+        if (Array.isArray(d.items) && d.items.length > 0) setHotPrompts(d.items);
+      })
+      .catch(() => {});
+  }, []);
+
+  function applyHotPrompt(item: HotPrompt) {
+    setPrompt(item.prompt.slice(0, 500));
+    setDuration(item.duration === 5 ? 5 : 10);
+    setAspect(item.aspect === "16:9" ? "16:9" : "9:16");
+    if (item.modelId) setModelId(item.modelId);
+    setError(null);
+    document
+      .getElementById("prompt-input")
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 
   const pickFile = useCallback((file: File | undefined | null) => {
     if (!file) return;
@@ -280,6 +307,82 @@ export default function Home() {
           </div>
         </header>
 
+        {/* 热门提示词栏：内容来自 GitHub apimodels/muse-video-prompts，保留作者与原帖 */}
+        <section className="mb-6">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+            <h2 className="text-lg font-semibold">🔥 热门提示词</h2>
+            <p className="text-xs text-neutral-500">
+              来源{" "}
+              <a
+                href={HOT_PROMPTS_SOURCE.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-amber-400 hover:underline"
+              >
+                GitHub {HOT_PROMPTS_SOURCE.name}
+              </a>
+              （{HOT_PROMPTS_SOURCE.credit}），提示词归原作者，商用前请核对原帖
+            </p>
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-2">
+            {hotPrompts.map((item) => (
+              <article
+                key={`${item.rank}-${item.code}`}
+                role="button"
+                tabIndex={0}
+                title="点击填入生成表单"
+                onClick={() => applyHotPrompt(item)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") applyHotPrompt(item);
+                }}
+                className="w-44 shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-[#1a1712] transition hover:border-amber-400/60"
+              >
+                <div className="relative">
+                  {item.posterUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={item.posterUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      className="h-28 w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-28 w-full items-center justify-center bg-neutral-800 text-2xl">🎬</div>
+                  )}
+                  <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-xs font-bold text-amber-300">
+                    #{item.rank}
+                  </span>
+                  <span className="absolute bottom-2 right-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-neutral-200">
+                    {item.duration}秒 · {item.aspect}
+                  </span>
+                </div>
+                <div className="space-y-1 p-3">
+                  <h3 className="line-clamp-2 min-h-10 text-sm font-medium leading-5">{item.title}</h3>
+                  <p className="text-xs text-neutral-400">
+                    {item.category} · {item.code}
+                  </p>
+                  <p className="flex items-center justify-between text-xs text-neutral-500">
+                    <span className="truncate">{item.author}</span>
+                    <span>{item.uses.toLocaleString()} 次使用</span>
+                  </p>
+                  {item.sourceUrl && (
+                    <a
+                      href={item.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-block text-xs text-amber-400 hover:underline"
+                    >
+                      原帖 ↗
+                    </a>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+          <p className="text-xs text-neutral-500">点卡片把提示词、时长和比例填入下方表单，再上传图片即可生成。</p>
+        </section>
+
         <div className="grid gap-6 md:grid-cols-2">
           {/* 左：输入区 */}
           <section className="rounded-2xl border border-white/10 bg-[#1a1712] p-5">
@@ -360,6 +463,7 @@ export default function Home() {
 
             <h2 className="mb-3 mt-6 font-semibold">2. 画面描述</h2>
             <textarea
+              id="prompt-input"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               maxLength={500}

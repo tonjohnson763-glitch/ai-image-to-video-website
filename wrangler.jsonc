@@ -10,5 +10,13 @@
   },
   "observability": {
     "enabled": true
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ai-image-to-video-db",
+      "database_id": "06ce39e2-f086-45d0-a39d-876d706a8eca",
+      "migrations_dir": "migrations"
+    }
+  ]
 }

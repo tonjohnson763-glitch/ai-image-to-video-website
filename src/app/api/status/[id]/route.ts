@@ -8,6 +8,7 @@ import { getTask, updateTask, type Task } from "@/lib/tasks";
 import { mockState } from "@/lib/mock";
 import { queryKlingTask } from "@/lib/kling";
 import { querySeedanceTask } from "@/lib/seedance";
+import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
 
@@ -20,13 +21,25 @@ function respond(task: Task) {
   });
 }
 
+/** 更新内存任务并同步到 D1（无数据库时静默兜底）。 */
+async function persist(id: string, patch: Partial<Task>, fallback: Task): Promise<Task> {
+  const next = updateTask(id, patch) ?? { ...fallback, ...patch };
+  await updateTaskInDb(id, patch);
+  return next;
+}
+
 // 注意：本版 Next.js 里动态路由的 params 是 Promise，必须 await。
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const task = getTask(id);
+  let task = getTask(id);
+  // 内存里没有、或只有从 id 还原的任务壳（prompt 为空）时，先查 D1 拿完整记录
+  if (!task || !task.prompt) {
+    const fromDb = await getTaskFromDb(id);
+    if (fromDb) task = fromDb;
+  }
   if (!task) {
     return NextResponse.json({ error: "找不到这个任务" }, { status: 404 });
   }
@@ -34,18 +47,18 @@ export async function GET(
 
   if (task.mode === "mock") {
     const state = mockState(task.createdAt);
-    return respond(updateTask(id, state) ?? { ...task, ...state });
+    return respond(await persist(id, state, task));
   }
 
   // 真实模式（未实测）：没有 providerTaskId 说明提交阶段就失败了。
   if (!task.providerTaskId) {
     const failed = { status: "failed" as const, error: task.error ?? "提交给可灵时出错" };
-    return respond(updateTask(id, failed) ?? { ...task, ...failed });
+    return respond(await persist(id, failed, task));
   }
   const elapsed = Date.now() - new Date(task.createdAt).getTime();
   if (elapsed > KLING_TIMEOUT_MS) {
     const failed = { status: "failed" as const, error: "生成超时（10 分钟未返回结果），请重试" };
-    return respond(updateTask(id, failed) ?? { ...task, ...failed });
+    return respond(await persist(id, failed, task));
   }
   try {
     const r = task.mode === "seedance"
@@ -54,19 +67,19 @@ export async function GET(
     if (r.status === "completed") {
       const done = { status: "completed" as const, progress: 100, videoUrl: r.videoUrl,
         error: r.videoUrl ? null : "模型服务返回成功但没有视频地址" };
-      return respond(updateTask(id, done) ?? { ...task, ...done });
+      return respond(await persist(id, done, task));
     }
     if (r.status === "failed") {
       const failed = { status: "failed" as const, error: r.error ?? "生成失败" };
-      return respond(updateTask(id, failed) ?? { ...task, ...failed });
+      return respond(await persist(id, failed, task));
     }
     // 还在生成：按已用时间估进度，最高 95%，真正完成才到 100%。
     const progress = Math.min(95, 5 + Math.floor((elapsed / KLING_TIMEOUT_MS) * 90));
     const processing = { status: "processing" as const, progress };
-    return respond(updateTask(id, processing) ?? { ...task, ...processing });
+    return respond(await persist(id, processing, task));
   } catch (e) {
     const failed = { status: "failed" as const,
       error: e instanceof Error ? e.message : "查询模型任务时出错" };
-    return respond(updateTask(id, failed) ?? { ...task, ...failed });
+    return respond(await persist(id, failed, task));
   }
 }

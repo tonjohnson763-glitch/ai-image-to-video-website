@@ -259,3 +259,35 @@ docker compose logs -f web
 真实生成下一步：火山方舟实名 + 余额满 ¥200 开通 Seedance，
 把 `ARK_API_KEY` 填到 Cloudflare Secret（勿发聊天、勿提交 Git）；
 国内直连仍需香港服务器（见上文部署节），收费需个体户执照 + 微信/支付宝商户号。
+
+## 热门提示词栏 + Cloudflare D1 数据库（2026-12-12）
+
+- 首页新增「🔥 热门提示词」横向滚动卡片栏：封面、排名、标题、分类、作者、
+  时长/比例标签，点击把提示词（截断到 500 字）、时长（5/10 秒）、比例
+  （9:16/16:9）填入生成表单并滚动到提示词框；卡片带「原帖」外链。
+- 数据来源：GitHub 仓库
+  [apimodels/muse-video-prompts](https://github.com/apimodels/muse-video-prompts)，
+  标题/分类整理为 CC BY 4.0，署名 apimodels.app；提示词归原作者，
+  **商用前必须核对原帖授权**，UI 已展示每条的作者与原帖链接。
+  静态兜底数据在 `src/lib/hot-prompts.ts`（12 条：MV101、MV103、MV100、
+  MV099、MV093、MV115、MV129、MV055、MV052、MV141、MV152、MV170）。
+- 数据库：Cloudflare D1 `ai-image-to-video-db`，`wrangler.jsonc` 里 binding 为
+  `DB`。表：`generation_tasks`（生成任务持久化）、`hot_prompts`
+  （热门提示词，含 author/source_url/poster_url/code 列）。
+  接入代码在 `src/lib/db.ts`：本地 dev / Docker / 无绑定时自动兜底
+  （内存 Map + 静态热门提示词），不抛错、不影响生成主流程。
+- 接口：`GET /api/hot-prompts` 优先读 D1，空表/无库返回静态兜底
+  （`source: "d1" | "fallback"`）；生成任务创建/状态变化同步写 D1，
+  状态查询内存找不到时先查 D1；`/api/mode` 新增 `database: boolean`。
+- Migration 用法（在 `website/` 目录，需先 `npx wrangler login`）：
+
+```bash
+npx wrangler d1 migrations apply ai-image-to-video-db --remote   # 线上库建表+种子
+npx wrangler d1 migrations apply ai-image-to-video-db --local    # 本地预览库
+npx wrangler d1 execute ai-image-to-video-db --remote --command "SELECT rank,title FROM hot_prompts ORDER BY rank"
+```
+
+  `migrations/0001_init.sql` 含建表、补列（author/source_url/poster_url/code）
+  和 12 条种子（uses 为递减演示值）。注意：线上库已先行建好基础表，
+  首次跑 migration 前确认 wrangler 的 migration 记录状态，避免重复执行
+  ALTER TABLE 补列报错；代码读取已对旧表缺列做降级容错。

@@ -11,6 +11,7 @@ import { countTasksToday, createTask, updateTask } from "@/lib/tasks";
 import { isKlingConfigured, submitImage2Video } from "@/lib/kling";
 import { isSeedanceConfigured, submitSeedance } from "@/lib/seedance";
 import { VIDEO_MODELS } from "@/lib/models";
+import { saveTaskToDb } from "@/lib/db";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
@@ -67,6 +68,7 @@ export async function POST(req: NextRequest) {
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
         mode, imageName: image.name, model: modelDef.id,
       });
+      await saveTaskToDb(task);
       return NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
     }
 
@@ -89,16 +91,18 @@ export async function POST(req: NextRequest) {
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
         mode, imageName: image.name, providerTaskId, model: modelDef.id,
       });
+      await saveTaskToDb(task);
       return NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
     } catch (e) {
       const task = createTask({
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
         mode, imageName: image.name, model: modelDef.id,
       });
-      updateTask(task.id, {
+      const failedTask = updateTask(task.id, {
         status: "failed",
         error: e instanceof Error ? e.message : "提交给模型服务时出错",
       });
+      await saveTaskToDb(failedTask ?? task);
       return NextResponse.json({ id: task.id, mode, status: "failed" });
     }
   } catch (e) {
