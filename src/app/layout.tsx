@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import Nav from "@/components/Nav";
 
 // 注意：脚手架默认用 next/font/google 加载 Geist 字体，构建时要联网
 // 访问 Google Fonts；离线 / 代理环境下会构建失败，所以这里改用系统字体，
@@ -7,7 +8,7 @@ import "./globals.css";
 
 
 export const metadata: Metadata = {
-  title: "图生视频 | AI 云端图生视频 - 上传图片生成短视频",
+  title: "AI 创作台 | 多模型图生视频与文生图",
   description:
     "上传一张图片，选一个提示词预设和运镜，生成 5/10 秒竖屏或横屏短视频。免费版每天 3 次，演示模式不收费。",
   keywords: ["图生视频", "AI视频生成", "图片转视频", "可灵", "Kling", "短视频"],
@@ -22,7 +23,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col bg-[#12100d] pb-16 text-neutral-100">{children}<Nav /></body>
     </html>
   );
 }

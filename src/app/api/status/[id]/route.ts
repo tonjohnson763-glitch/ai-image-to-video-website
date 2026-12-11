@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getTask, updateTask, type Task } from "@/lib/tasks";
 import { mockState } from "@/lib/mock";
 import { queryKlingTask } from "@/lib/kling";
+import { querySeedanceTask } from "@/lib/seedance";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
 
@@ -14,7 +15,7 @@ function respond(task: Task) {
   return NextResponse.json({
     id: task.id, status: task.status, progress: task.progress,
     videoUrl: task.videoUrl, error: task.error, prompt: task.prompt,
-    duration: task.duration, aspect: task.aspect, mode: task.mode,
+    duration: task.duration, aspect: task.aspect, mode: task.mode, model: task.model ?? null,
     createdAt: task.createdAt,
   });
 }
@@ -47,10 +48,12 @@ export async function GET(
     return respond(updateTask(id, failed) ?? { ...task, ...failed });
   }
   try {
-    const r = await queryKlingTask(task.providerTaskId);
+    const r = task.mode === "seedance"
+      ? await querySeedanceTask(task.providerTaskId, (task.model ?? "").includes("flash"))
+      : await queryKlingTask(task.providerTaskId);
     if (r.status === "completed") {
       const done = { status: "completed" as const, progress: 100, videoUrl: r.videoUrl,
-        error: r.videoUrl ? null : "可灵返回成功但没有视频地址" };
+        error: r.videoUrl ? null : "模型服务返回成功但没有视频地址" };
       return respond(updateTask(id, done) ?? { ...task, ...done });
     }
     if (r.status === "failed") {
@@ -63,7 +66,7 @@ export async function GET(
     return respond(updateTask(id, processing) ?? { ...task, ...processing });
   } catch (e) {
     const failed = { status: "failed" as const,
-      error: e instanceof Error ? e.message : "查询可灵任务时出错" };
+      error: e instanceof Error ? e.message : "查询模型任务时出错" };
     return respond(updateTask(id, failed) ?? { ...task, ...failed });
   }
 }

@@ -9,7 +9,7 @@
 // D1 / KV / Supabase 等持久化存储，并做按用户隔离、鉴权和备份。
 
 export type TaskStatus = "queued" | "processing" | "completed" | "failed";
-export type TaskMode = "mock" | "kling";
+export type TaskMode = "mock" | "kling" | "seedance";
 
 export interface Task {
   id: string;
@@ -22,6 +22,7 @@ export interface Task {
   videoUrl: string | null;
   imageName: string | null;
   providerTaskId: string | null;
+  model?: string;
   error: string | null;
   createdAt: string;
   updatedAt: string;
@@ -42,6 +43,7 @@ function fromBase64Url(text: string): string | null {
 export function createTask(input: {
   prompt: string; duration: 5 | 10; aspect: "9:16" | "16:9";
   mode: TaskMode; imageName: string | null; providerTaskId?: string | null;
+  model?: string;
 }): Task {
   const createdMs = Date.now();
   const now = new Date(createdMs).toISOString();
@@ -49,13 +51,13 @@ export function createTask(input: {
   const id = input.mode === "mock"
     ? `mock.${createdMs}.${crypto.randomUUID()}`
     : providerTaskId
-      ? `kling.${toBase64Url(providerTaskId)}.${createdMs}`
-      : `kling.${createdMs}.${crypto.randomUUID()}`;
+      ? `${input.mode}.${toBase64Url(providerTaskId)}.${createdMs}`
+      : `${input.mode}.${createdMs}.${crypto.randomUUID()}`;
   const task: Task = {
     id, prompt: input.prompt, duration: input.duration, aspect: input.aspect,
     mode: input.mode, status: providerTaskId ? "processing" : "queued",
     progress: providerTaskId ? 5 : 0, videoUrl: null, imageName: input.imageName,
-    providerTaskId, error: null, createdAt: now, updatedAt: now,
+    providerTaskId, model: input.model, error: null, createdAt: now, updatedAt: now,
   };
   store.set(id, task);
   if (store.size > 200) {
@@ -68,16 +70,16 @@ function shell(id: string, mode: TaskMode, createdMs: number, providerTaskId: st
   if (!Number.isFinite(createdMs) || createdMs <= 0) return null;
   const createdAt = new Date(createdMs).toISOString();
   return { id, prompt: "", duration: 5, aspect: "9:16", mode,
-    status: "processing", progress: mode === "kling" ? 5 : 0, videoUrl: null,
+    status: "processing", progress: mode === "mock" ? 0 : 5, videoUrl: null,
     imageName: null, providerTaskId, error: null, createdAt, updatedAt: createdAt };
 }
 
 function taskFromId(id: string): Task | null {
   const parts = id.split(".");
   if (parts[0] === "mock" && parts.length >= 3) return shell(id, "mock", Number(parts[1]), null);
-  if (parts[0] === "kling" && parts.length === 3) {
+  if ((parts[0] === "kling" || parts[0] === "seedance") && parts.length === 3) {
     const providerTaskId = fromBase64Url(parts[1]);
-    return providerTaskId ? shell(id, "kling", Number(parts[2]), providerTaskId) : null;
+    return providerTaskId ? shell(id, parts[0], Number(parts[2]), providerTaskId) : null;
   }
   return null;
 }

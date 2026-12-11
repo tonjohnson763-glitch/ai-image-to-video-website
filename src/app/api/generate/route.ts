@@ -8,7 +8,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { countTasksToday, createTask, updateTask } from "@/lib/tasks";
-import { getMode, submitImage2Video } from "@/lib/kling";
+import { isKlingConfigured, submitImage2Video } from "@/lib/kling";
+import { isSeedanceConfigured, submitSeedance } from "@/lib/seedance";
+import { VIDEO_MODELS } from "@/lib/models";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
@@ -30,6 +32,8 @@ export async function POST(req: NextRequest) {
     const negativePrompt = String(form.get("negativePrompt") ?? "").trim();
     const durationRaw = String(form.get("duration") ?? "5");
     const aspectRaw = String(form.get("aspect") ?? "9:16");
+    const modelId = String(form.get("model") ?? "seedance-2.5");
+    const modelDef = VIDEO_MODELS.find((m) => m.id === modelId) ?? VIDEO_MODELS[0];
 
     if (!prompt) {
       return NextResponse.json({ error: "请填写画面描述（提示词）" }, { status: 400 });
@@ -52,38 +56,48 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "图片不能超过 10MB" }, { status: 400 });
     }
 
-    const mode = getMode();
+    // 按所选模型选后端：配了对应密钥才真生成，否则演示模式（不花钱）。
+    const mode =
+      modelDef.provider === "seedance" && isSeedanceConfigured() ? "seedance"
+      : modelDef.provider === "kling" && isKlingConfigured() ? "kling"
+      : "mock";
     if (mode === "mock") {
       // 演示模式：只建任务，进度由状态接口按创建时间现算，不用定时器。
       const task = createTask({
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
-        mode, imageName: image.name,
+        mode, imageName: image.name, model: modelDef.id,
       });
-      return NextResponse.json({ id: task.id, mode, status: task.status });
+      return NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
     }
 
     // 真实模式（未实测）：先提交可灵拿到 providerTaskId，再建本地任务，
     // 这样任务 id 里能编码 providerTaskId，状态查询不依赖后台轮询/同一 isolate。
     try {
       const buf = Buffer.from(await image.arrayBuffer());
-      const providerTaskId = await submitImage2Video({
-        imageBase64: buf.toString("base64"),
-        prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
-        negativePrompt,
-      });
+      const providerTaskId = mode === "seedance"
+        ? await submitSeedance({
+            imageBase64: buf.toString("base64"), imageMime: image.type || "image/jpeg",
+            prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
+            flash: modelDef.id.includes("flash"),
+          })
+        : await submitImage2Video({
+            imageBase64: buf.toString("base64"),
+            prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
+            negativePrompt,
+          });
       const task = createTask({
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
-        mode, imageName: image.name, providerTaskId,
+        mode, imageName: image.name, providerTaskId, model: modelDef.id,
       });
-      return NextResponse.json({ id: task.id, mode, status: task.status });
+      return NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
     } catch (e) {
       const task = createTask({
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
-        mode, imageName: image.name,
+        mode, imageName: image.name, model: modelDef.id,
       });
       updateTask(task.id, {
         status: "failed",
-        error: e instanceof Error ? e.message : "提交给可灵时出错",
+        error: e instanceof Error ? e.message : "提交给模型服务时出错",
       });
       return NextResponse.json({ id: task.id, mode, status: "failed" });
     }

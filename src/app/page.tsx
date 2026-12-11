@@ -15,6 +15,7 @@ import {
   PROMPT_PRESETS,
   PROMPT_TIPS,
 } from "@/lib/presets";
+import { VIDEO_MODELS, videoCredits } from "@/lib/models";
 
 const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
@@ -61,17 +62,18 @@ function readHistory(): HistoryItem[] {
 export default function Home() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(() =>
+    typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("prompt") ?? localStorage.getItem("assistant-prompt") ?? ""));
   const [negativePrompt, setNegativePrompt] = useState(DEFAULT_NEGATIVE_PROMPT);
   const [camera, setCamera] = useState(CAMERA_MOTIONS[1].name);
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [duration, setDuration] = useState<5 | 10>(5);
   const [aspect, setAspect] = useState<"9:16" | "16:9">("9:16");
-  const [mode, setMode] = useState<"mock" | "kling">("mock");
-  const [modelLabel, setModelLabel] = useState(
-    "Kling 3.0 Standard · 720p · 有音频",
-  );
+  const [modelId, setModelId] = useState("seedance-2.5");
+  const [providers, setProviders] = useState<{seedance:boolean;kling:boolean;wan:boolean}>({seedance:false,kling:false,wan:false});
+  const selectedProvider = VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
+  const mode: "mock" | "kling" | "seedance" = providers[selectedProvider] && selectedProvider!=="wan" ? selectedProvider : "mock";
   const [generating, setGenerating] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [status, setStatus] = useState<TaskStatus | null>(null);
@@ -93,9 +95,8 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/mode")
       .then((r) => r.json())
-      .then((d: { mode?: "mock" | "kling"; label?: string }) => {
-        if (d.mode) setMode(d.mode);
-        if (d.label) setModelLabel(d.label);
+      .then((d: { mode?: "mock" | "kling"; label?: string; providers?: {seedance:boolean;kling:boolean;wan:boolean} }) => {
+        if (d.providers) setProviders(d.providers);
       })
       .catch(() => {});
   }, []);
@@ -208,6 +209,7 @@ export default function Home() {
     form.append("negativePrompt", negativePrompt.trim());
     form.append("duration", String(duration));
     form.append("aspect", aspect);
+    form.append("model", modelId);
 
     try {
       const res = await fetch("/api/generate", { method: "POST", body: form });
@@ -243,18 +245,19 @@ export default function Home() {
             : "";
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100">
+    <main className="min-h-screen bg-[#12100d] text-neutral-100">
       <div className="mx-auto max-w-5xl px-4 py-8">
         {/* 顶栏 */}
         <header className="mb-8 flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold">图生视频</h1>
+            <p className="text-xs tracking-[0.3em] text-amber-400">VIDEO / 生成</p>
+            <h1 className="mt-1 text-3xl font-bold">让画面动起来</h1>
             <p className="mt-1 text-sm text-neutral-400">
-              上传一张图片，写一句画面描述，生成一段短视频 · 免费版
+              多模型聚合创作台：选模型、传图片、写提示词，生成短视频 · 演示定价，未接支付
             </p>
             <a
               href="/canvas"
-              className="mt-3 inline-block rounded-full bg-indigo-500 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-400"
+              className="mt-3 inline-block rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-400"
             >
               打开无限画布 →
             </a>
@@ -267,9 +270,9 @@ export default function Home() {
                   : "bg-emerald-500/20 text-emerald-300"
               }`}
             >
-              {mode === "mock"
-                ? `演示模式 · ${modelLabel}（未接密钥，返回示例视频）`
-                : `真实模式 · ${modelLabel}`}
+              {providers[VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance"]
+                ? `真实模式 · ${VIDEO_MODELS.find(m=>m.id===modelId)?.name}`
+                : `演示模式 · ${VIDEO_MODELS.find(m=>m.id===modelId)?.name}（未接密钥，返回示例视频）`}
             </span>
             <span className="rounded-full bg-neutral-800 px-3 py-1 text-xs text-neutral-300">
               今日剩余免费次数：{remaining} / {DAILY_LIMIT}
@@ -279,8 +282,21 @@ export default function Home() {
 
         <div className="grid gap-6 md:grid-cols-2">
           {/* 左：输入区 */}
-          <section className="rounded-2xl bg-neutral-900 p-5">
-            <h2 className="mb-3 font-semibold">1. 上传图片</h2>
+          <section className="rounded-2xl border border-white/10 bg-[#1a1712] p-5">
+            <h2 className="mb-1 font-semibold">选择模型</h2>
+            <p className="mb-3 text-xs text-neutral-500">积分⚡为演示标价，未接支付不扣费；真实成本以各官方控制台为准。</p>
+            <div className="space-y-2">
+              {VIDEO_MODELS.map(m=>(
+                <button key={m.id} type="button" onClick={()=>setModelId(m.id)}
+                  className={`w-full rounded-xl border p-3 text-left transition ${modelId===m.id?"border-amber-400 bg-amber-400/10":"border-white/10 bg-neutral-900 hover:border-white/30"}`}>
+                  <span className="flex items-center justify-between">
+                    <span className="font-medium">{m.name}{m.badge?` · ${m.badge}`:""}{providers[m.provider]?" · 已接通":""}</span>
+                    <span className="text-amber-400">{videoCredits(m.id,duration)} ⚡/{duration}秒</span>
+                  </span>
+                  <span className="mt-1 block text-xs text-neutral-400">{m.desc} · {m.maxDuration}</span>
+                </button>))}
+            </div>
+            <h2 className="mb-3 mt-6 font-semibold">1. 上传图片</h2>
             <div
               role="button"
               tabIndex={0}
@@ -300,7 +316,7 @@ export default function Home() {
               }}
               className={`flex min-h-44 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition ${
                 dragOver
-                  ? "border-indigo-400 bg-indigo-500/10"
+                  ? "border-indigo-400 bg-amber-500/10"
                   : "border-neutral-700 hover:border-neutral-500"
               }`}
             >
@@ -349,7 +365,7 @@ export default function Home() {
               maxLength={500}
               rows={4}
               placeholder="例如：女孩在夜景阳台上轻轻转身，长发飘起，镜头缓慢推进"
-              className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm outline-none focus:border-indigo-400"
+              className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm outline-none focus:border-amber-400"
             />
             <p className="mt-1 text-right text-xs text-neutral-500">
               {prompt.length} / 500
@@ -364,7 +380,7 @@ export default function Home() {
                       type="button"
                       title={preset.prompt}
                       onClick={() => { setPrompt(preset.prompt); setError(null); }}
-                      className="rounded-full bg-neutral-800 px-3 py-1.5 text-xs text-neutral-200 hover:bg-indigo-500 hover:text-white"
+                      className="rounded-full bg-neutral-800 px-3 py-1.5 text-xs text-neutral-200 hover:bg-amber-500 hover:text-white"
                     >
                       {preset.name}
                     </button>
@@ -379,7 +395,7 @@ export default function Home() {
                 value={negativePrompt}
                 onChange={(e) => setNegativePrompt(e.target.value)}
                 maxLength={200}
-                className="mt-1 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm outline-none focus:border-indigo-400"
+                className="mt-1 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm outline-none focus:border-amber-400"
               />
             </label>
 
@@ -392,7 +408,7 @@ export default function Home() {
                   onClick={() => setDuration(d)}
                   className={`rounded-full px-4 py-2 text-sm ${
                     duration === d
-                      ? "bg-indigo-500 text-white"
+                      ? "bg-amber-500 text-white"
                       : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
                   }`}
                 >
@@ -407,7 +423,7 @@ export default function Home() {
                   onClick={() => setAspect(a)}
                   className={`rounded-full px-4 py-2 text-sm ${
                     aspect === a
-                      ? "bg-indigo-500 text-white"
+                      ? "bg-amber-500 text-white"
                       : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
                   }`}
                 >
@@ -425,7 +441,7 @@ export default function Home() {
                   onClick={() => setCamera(c.name)}
                   className={`rounded-full px-3 py-2 text-sm ${
                     camera === c.name
-                      ? "bg-indigo-500 text-white"
+                      ? "bg-amber-500 text-white"
                       : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
                   }`}
                 >
@@ -434,9 +450,7 @@ export default function Home() {
               ))}
             </div>
             <p className="mt-3 text-xs text-neutral-500">
-              {mode === "mock"
-                ? `演示模式：不产生费用，返回示例视频。接入 ${modelLabel} 后，${duration} 秒约 $${(duration * 0.126).toFixed(2)}（有音频参考价，以可灵官方控制台为准）。`
-                : `真实模式预估：${duration} 秒约 $${(duration * 0.126).toFixed(2)}（${modelLabel} 参考价，以可灵官方控制台为准）。`}
+              {`本次演示标价 ${videoCredits(modelId,duration)} ⚡（未接支付不扣费）。未接对应模型密钥时为演示模式，返回示例视频；接通后按官方 API 成本计费。`}
               {" "}本次将消耗 1 次免费次数。
             </p>
 
@@ -444,7 +458,7 @@ export default function Home() {
               type="button"
               onClick={handleGenerate}
               disabled={generating || remaining <= 0}
-              className="mt-6 w-full rounded-xl bg-indigo-500 py-3 font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
+              className="mt-6 w-full rounded-xl bg-amber-500 py-3 font-semibold text-white transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
             >
               {generating
                 ? "生成中…"
@@ -460,7 +474,7 @@ export default function Home() {
           </section>
 
           {/* 右：结果区 */}
-          <section className="rounded-2xl bg-neutral-900 p-5">
+          <section className="rounded-2xl bg-[#1a1712] p-5">
             <h2 className="mb-3 font-semibold">生成结果</h2>
             {!taskId && !generating && (
               <p className="text-sm text-neutral-400">
@@ -472,7 +486,7 @@ export default function Home() {
                 <p className="text-sm text-neutral-300">{statusText}</p>
                 <div className="mt-3 h-3 overflow-hidden rounded-full bg-neutral-800">
                   <div
-                    className="h-full bg-indigo-500 transition-all"
+                    className="h-full bg-amber-500 transition-all"
                     style={{ width: `${progress}%` }}
                   />
                 </div>
@@ -504,7 +518,7 @@ export default function Home() {
                 {mode === "mock" && (
                   <p className="mt-3 text-xs leading-relaxed text-amber-300">
                     演示模式提示：这段是本地公开示例视频，不是 AI 生成的。
-                    配置 Kling 密钥后，这里会显示真实生成的视频。
+                    配置 Seedance / Kling 密钥后，这里会显示真实生成的视频。
                   </p>
                 )}
               </div>
@@ -512,7 +526,7 @@ export default function Home() {
           </section>
         </div>
 
-        <section className="mt-6 rounded-2xl bg-neutral-900 p-5">
+        <section className="mt-6 rounded-2xl bg-[#1a1712] p-5">
           <h2 className="mb-3 font-semibold">怎么写效果更好</h2>
           <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-300">
             {PROMPT_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
@@ -520,7 +534,7 @@ export default function Home() {
         </section>
 
         {/* 历史记录 */}
-        <section className="mt-6 rounded-2xl bg-neutral-900 p-5">
+        <section className="mt-6 rounded-2xl bg-[#1a1712] p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-semibold">最近生成（保存在本浏览器）</h2>
             {history.length > 0 && (
@@ -541,7 +555,7 @@ export default function Home() {
                     <p className="truncate text-sm">{item.prompt}</p>
                     <p className="mt-1 text-xs text-neutral-500">
                       {item.duration} 秒 · {item.aspect} ·{" "}
-                      {item.mode === "mock" ? "演示" : "Kling"} ·{" "}
+                      {item.mode === "mock" ? "演示" : item.mode} ·{" "}
                       {new Date(item.createdAt).toLocaleString("zh-CN")}
                     </p>
                   </div>
@@ -566,8 +580,7 @@ export default function Home() {
         </section>
 
         <footer className="mt-6 text-center text-xs leading-relaxed text-neutral-500">
-          免费版骨架 · 未接支付、未做账号登录 · 演示模式不产生任何费用 ·
-          配置 Kling 密钥后按可灵官方计价扣费，付款前请先核对价格
+          多模型演示版 · 未接支付、未做账号登录 · 演示模式不产生任何费用 · 接通模型后按官方计价，付款前请先核对价格
         </footer>
       </div>
     </main>

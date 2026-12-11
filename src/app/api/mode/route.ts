@@ -4,7 +4,9 @@
 // mock 模式下也返回同一配置目标，但 mode=mock 表示尚未接密钥、不会真生成）。
 
 import { NextResponse } from "next/server";
-import { getKlingConfig, getMode } from "@/lib/kling";
+import { getKlingConfig, getMode, isKlingConfigured } from "@/lib/kling";
+import { isSeedanceConfigured } from "@/lib/seedance";
+import { VIDEO_MODELS, IMAGE_MODELS } from "@/lib/models";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -22,5 +24,7 @@ export async function GET() {
     resolution: c.resolution,
     sound: c.sound,
     label: `${modelLabel} ${tierLabel} · ${c.resolution} · ${soundLabel}`,
+    providers: { seedance: isSeedanceConfigured(), kling: isKlingConfigured(), wan: false },
+    videoModels: VIDEO_MODELS, imageModels: IMAGE_MODELS,
   });
 }
