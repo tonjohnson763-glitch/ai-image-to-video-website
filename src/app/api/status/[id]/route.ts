@@ -21,9 +21,11 @@ function respond(task: Task) {
   });
 }
 
-/** 更新内存任务并同步到 D1（无数据库时静默兜底）。 */
+/** 更新内存任务并同步到数据库（D1/SQLite，无数据库时静默兜底）。 */
 async function persist(id: string, patch: Partial<Task>, fallback: Task): Promise<Task> {
-  const next = updateTask(id, patch) ?? { ...fallback, ...patch };
+  const mem = updateTask(id, patch);
+  // 内存里只有从 id 还原的任务壳（prompt 为空）时用数据库记录打底，避免覆盖完整字段
+  const next = mem && mem.prompt ? mem : { ...fallback, ...patch };
   await updateTaskInDb(id, patch);
   return next;
 }
@@ -35,7 +37,7 @@ export async function GET(
 ) {
   const { id } = await params;
   let task = getTask(id);
-  // 内存里没有、或只有从 id 还原的任务壳（prompt 为空）时，先查 D1 拿完整记录
+  // 内存里没有、或只有从 id 还原的任务壳（prompt 为空）时，先查数据库拿完整记录
   if (!task || !task.prompt) {
     const fromDb = await getTaskFromDb(id);
     if (fromDb) task = fromDb;

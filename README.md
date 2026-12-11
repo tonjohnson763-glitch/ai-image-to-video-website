@@ -291,3 +291,27 @@ npx wrangler d1 execute ai-image-to-video-db --remote --command "SELECT rank,tit
   和 12 条种子（uses 为递减演示值）。注意：线上库已先行建好基础表，
   首次跑 migration 前确认 wrangler 的 migration 记录状态，避免重复执行
   ALTER TABLE 补列报错；代码读取已对旧表缺列做降级容错。
+
+## 阿里云香港 Docker 部署：SQLite 持久化（2026-12-12）
+
+搬到阿里云香港服务器（Docker standalone）后没有 Cloudflare D1 绑定，
+`src/lib/db.ts` 自动切到第二后端：Node 内置 `node:sqlite` 本地文件库。
+
+- 运行时要求 Node 24（`node:sqlite` 在 Node 22 仍需实验标志），
+  Dockerfile 三个阶段已升到 `node:24-alpine`。
+- 数据库文件：env `SQLITE_PATH`，Docker 里默认 `/app/data/app.db`；
+  本地默认 `./data/app.db`。首次访问自动建目录、建表
+  （`generation_tasks` / `hot_prompts`，与 `migrations/0001_init.sql` 一致），
+  `hot_prompts` 为空时用静态 12 条种子填充。
+- 持久化：`docker-compose.yml` 给 web 挂命名卷 `web_data:/app/data`，
+  容器重建/升级代码数据不丢；`docker compose down -v` 会删卷，慎用。
+- 接口行为不变：`GET /api/hot-prompts` 在 Docker 下返回
+  `source: "sqlite"`；`/api/mode` 的 `database` 为 `true`；
+  生成任务创建/状态变化写 SQLite，重启后仍可查。
+- 备份：`docker cp ai-video-web:/app/data/app.db ./app-backup.db`
+  （WAL 模式下另有 `app.db-wal`，稳妥做法是停容器再拷，或用
+  `sqlite3 app.db ".backup backup.db"`）。恢复时把文件拷回卷内同路径。
+- 与 Cloudflare D1 的区别：两边是两套独立数据库，数据不互通；
+  热门提示词种子相同，但生成任务、后续在 D1 里改的热门条目
+  不会自动同步到香港服务器，反之亦然。正式切到香港后以 SQLite 为准，
+  Cloudflare 演示站只作备用。

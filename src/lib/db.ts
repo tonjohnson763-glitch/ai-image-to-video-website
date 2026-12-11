@@ -1,35 +1,146 @@
-// Cloudflare D1 数据库接入（binding: DB，库名 ai-image-to-video-db）。
-// 本地 dev / 香港 Docker / 无绑定时 getDb() 返回 null，所有函数静默兜底不抛错，
-// 网站继续用内存 Map + 静态热门提示词，行为与接数据库前一致。
+// 数据库接入，双后端：
+// 1. Cloudflare Workers：D1（binding: DB，库名 ai-image-to-video-db）优先。
+// 2. 阿里云香港 Docker / 本地 Node：无 D1 绑定时用 Node 内置 node:sqlite，
+//    文件路径 env SQLITE_PATH 或默认 ./data/app.db，自动建目录/建表，
+//    hot_prompts 为空时用静态 12 条种子填充。两边数据不互通。
+// 所有函数静默兜底不抛错；SQLite 懒加载，构建时不打开数据库。
 // 表结构见 migrations/0001_init.sql。
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Task, TaskMode, TaskStatus } from "@/lib/tasks";
-import type { HotPrompt } from "@/lib/hot-prompts";
+import { HOT_PROMPTS_FALLBACK, type HotPrompt } from "@/lib/hot-prompts";
 
-/** D1 的最小接口（不引入 @cloudflare/workers-types 依赖）。 */
-interface D1PreparedStatementLike {
-  bind(...values: unknown[]): D1PreparedStatementLike;
+/** D1 的最小接口（不引入 @cloudflare/workers-types 依赖）。SQLite 适配成同一形状。 */
+interface PreparedStatementLike {
+  bind(...values: unknown[]): PreparedStatementLike;
   run(): Promise<unknown>;
   first<T = Record<string, unknown>>(): Promise<T | null>;
   all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
 }
-interface D1DatabaseLike {
-  prepare(sql: string): D1PreparedStatementLike;
+interface DatabaseLike {
+  prepare(sql: string): PreparedStatementLike;
 }
 
-export async function getDb(): Promise<D1DatabaseLike | null> {
+export type DatabaseKind = "d1" | "sqlite";
+
+// ---------- SQLite 后端（Node 内置 node:sqlite，需 Node >= 22.5，Docker 用 node:24） ----------
+
+interface SqliteStatement {
+  run(...values: unknown[]): unknown;
+  get(...values: unknown[]): unknown;
+  all(...values: unknown[]): unknown[];
+}
+interface SqliteDb {
+  prepare(sql: string): SqliteStatement;
+  exec(sql: string): void;
+}
+
+const globalStore = globalThis as typeof globalThis & {
+  __i2vSqlite?: Promise<DatabaseLike | null>;
+};
+
+// 用 Function 构造动态 import，避免打包器（尤其 Cloudflare OpenNext）
+// 在构建时解析 node:sqlite / node:fs，Workers 上根本不会走到这里。
+const dynImport = new Function("specifier", "return import(specifier)") as (
+  specifier: string,
+) => Promise<Record<string, unknown>>;
+
+async function openSqlite(): Promise<DatabaseLike | null> {
   try {
-    const ctx = await getCloudflareContext({ async: true });
-    const env = ctx.env as { DB?: D1DatabaseLike } | undefined;
-    return env?.DB ?? null;
+    const sqlite = await dynImport("node:sqlite");
+    const fs = await dynImport("node:fs");
+    const path = await dynImport("node:path");
+    const DatabaseSync = sqlite.DatabaseSync as new (file: string) => SqliteDb;
+    const mkdirSync = fs.mkdirSync as (dir: string, opts: { recursive: boolean }) => void;
+    const dirname = path.dirname as (p: string) => string;
+    const resolve = path.resolve as (...parts: string[]) => string;
+
+    const file = resolve(process.env.SQLITE_PATH || "./data/app.db");
+    mkdirSync(dirname(file), { recursive: true });
+    const raw = new DatabaseSync(file);
+    raw.exec("PRAGMA journal_mode = WAL;");
+    raw.exec(`
+      CREATE TABLE IF NOT EXISTS generation_tasks (
+        id TEXT PRIMARY KEY, prompt TEXT NOT NULL, duration INTEGER NOT NULL,
+        aspect TEXT NOT NULL, mode TEXT NOT NULL, model TEXT,
+        status TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0,
+        video_url TEXT, image_name TEXT, provider_task_id TEXT, error TEXT,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_tasks_created ON generation_tasks(created_at);
+      CREATE TABLE IF NOT EXISTS hot_prompts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, rank INTEGER NOT NULL,
+        title TEXT NOT NULL, category TEXT NOT NULL, prompt TEXT NOT NULL,
+        tag TEXT, uses INTEGER NOT NULL DEFAULT 0, model_id TEXT,
+        duration INTEGER, aspect TEXT, camera TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        author TEXT, source_url TEXT, poster_url TEXT, code TEXT
+      );
+    `);
+    const count = raw.prepare("SELECT COUNT(*) AS n FROM hot_prompts").get() as { n: number };
+    if (!count || count.n === 0) {
+      const insert = raw.prepare(
+        `INSERT INTO hot_prompts
+         (rank,title,category,prompt,tag,uses,model_id,duration,aspect,camera,enabled,author,source_url,poster_url,code)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      );
+      for (const h of HOT_PROMPTS_FALLBACK) {
+        insert.run(h.rank, h.title, h.category, h.prompt, h.tag, h.uses, h.modelId,
+          h.duration, h.aspect, h.camera, 1, h.author, h.sourceUrl, h.posterUrl, h.code);
+      }
+    }
+    return {
+      prepare(sql: string): PreparedStatementLike {
+        let values: unknown[] = [];
+        const stmt: PreparedStatementLike = {
+          bind(...v: unknown[]) { values = v; return stmt; },
+          async run() { return raw.prepare(sql).run(...values); },
+          async first<T>() { return (raw.prepare(sql).get(...values) as T) ?? null; },
+          async all<T>() { return { results: raw.prepare(sql).all(...values) as T[] }; },
+        };
+        return stmt;
+      },
+    };
   } catch {
     return null;
   }
 }
 
+function getSqlite(): Promise<DatabaseLike | null> {
+  globalStore.__i2vSqlite ??= openSqlite();
+  return globalStore.__i2vSqlite;
+}
+
+// ---------- 后端选择：D1 优先，无绑定走 SQLite ----------
+
+async function getBackend(): Promise<{ kind: DatabaseKind; db: DatabaseLike } | null> {
+  // 显式设了 SQLITE_PATH（Docker 部署）时 SQLite 优先，避免本地影子 D1 绑定抢先
+  if (process.env.SQLITE_PATH) {
+    const sqlite = await getSqlite();
+    if (sqlite) return { kind: "sqlite", db: sqlite };
+  }
+  try {
+    const ctx = await getCloudflareContext({ async: true });
+    const env = ctx.env as { DB?: DatabaseLike } | undefined;
+    if (env?.DB) return { kind: "d1", db: env.DB };
+  } catch {
+    // 非 Cloudflare 环境，继续走 SQLite
+  }
+  const sqlite = await getSqlite();
+  return sqlite ? { kind: "sqlite", db: sqlite } : null;
+}
+
+export async function getDb(): Promise<DatabaseLike | null> {
+  return (await getBackend())?.db ?? null;
+}
+
+export async function getDatabaseKind(): Promise<DatabaseKind | null> {
+  return (await getBackend())?.kind ?? null;
+}
+
 export async function hasDatabase(): Promise<boolean> {
-  return (await getDb()) !== null;
+  return (await getBackend()) !== null;
 }
 
 export async function saveTaskToDb(task: Task): Promise<void> {
@@ -177,7 +288,7 @@ function mapHotPrompt(row: HotPromptRow): HotPrompt {
   };
 }
 
-/** 读 D1 热门提示词；无数据库/出错返回 null，空表返回 []，由调用方决定兜底。 */
+/** 读热门提示词（D1 或 SQLite）；无数据库/出错返回 null，空表返回 []，由调用方决定兜底。 */
 export async function listHotPrompts(): Promise<HotPrompt[] | null> {
   try {
     const db = await getDb();
@@ -192,7 +303,7 @@ export async function listHotPrompts(): Promise<HotPrompt[] | null> {
         .all<HotPromptRow>();
       return (results ?? []).map(mapHotPrompt);
     } catch {
-      // 旧表还没有 author/source_url/poster_url/code 列（migration 未跑）时降级查询
+      // 旧 D1 表还没有 author/source_url/poster_url/code 列（migration 未跑）时降级查询
       const { results } = await db
         .prepare(
           `SELECT rank,title,category,prompt,tag,uses,model_id,duration,aspect,camera

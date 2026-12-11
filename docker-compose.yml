@@ -8,6 +8,9 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
+      - SQLITE_PATH=/app/data/app.db
+    volumes:
+      - web_data:/app/data  # SQLite 持久化（命名卷，权限跟随镜像内 nextjs 用户）
     expose:
       - "3000"
   caddy:
@@ -24,5 +27,6 @@ services:
       - caddy_data:/data
       - caddy_config:/config
 volumes:
+  web_data:
   caddy_data:
   caddy_config:

@@ -19,5 +19,9 @@ const nextConfig: NextConfig = {
 
 export default nextConfig;
 
-// 让本地 `next dev` 也能拿到 Cloudflare 绑定（演示版暂未用绑定）。
-initOpenNextCloudflareForDev();
+// 让本地 `next dev` 也能拿到 Cloudflare 绑定。只在 development 初始化：
+// Docker standalone 生产环境若也初始化，会造出 miniflare 本地 D1 影子绑定，
+// 盖住 src/lib/db.ts 的 SQLite 后端（实测 2026-12-12）。
+if (process.env.NODE_ENV === "development") {
+  initOpenNextCloudflareForDev();
+}
