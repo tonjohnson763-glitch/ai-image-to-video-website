@@ -153,6 +153,9 @@ export default function CanvasPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [pendingFrom, setPendingFrom] = useState<string | null>(null);
   const [mode, setMode] = useState<"mock" | "kling">("mock");
+  const [modelLabel, setModelLabel] = useState(
+    "Kling 3.0 Standard · 720p · 有音频",
+  );
   const [quotaUsed, setQuotaUsed] = useState<number>(() =>
     typeof window === "undefined" ? 0 : readQuotaUsed(),
   );
@@ -171,8 +174,9 @@ export default function CanvasPage() {
   useEffect(() => {
     fetch("/api/mode")
       .then((r) => r.json())
-      .then((d: { mode?: "mock" | "kling" }) => {
+      .then((d: { mode?: "mock" | "kling"; label?: string }) => {
         if (d.mode) setMode(d.mode);
+        if (d.label) setModelLabel(d.label);
       })
       .catch(() => {});
   }, []);
@@ -628,7 +632,9 @@ export default function CanvasPage() {
         <Link href="/" className={btn}>← 返回首页</Link>
         <h1 className="text-lg font-bold">无限画布</h1>
         <span className={`rounded-full px-3 py-1 text-xs ${mode === "mock" ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}>
-          {mode === "mock" ? "演示模式" : "真实模式 · Kling"}
+          {mode === "mock"
+            ? `演示模式 · ${modelLabel}（未接密钥）`
+            : `真实模式 · ${modelLabel}`}
         </span>
         <span className="rounded-full bg-neutral-800 px-3 py-1 text-xs">
           今日剩余免费次数：{remaining} / {DAILY_LIMIT}

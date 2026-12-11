@@ -69,7 +69,9 @@ export default function Home() {
   const [duration, setDuration] = useState<5 | 10>(5);
   const [aspect, setAspect] = useState<"9:16" | "16:9">("9:16");
   const [mode, setMode] = useState<"mock" | "kling">("mock");
-  const [model, setModel] = useState("");
+  const [modelLabel, setModelLabel] = useState(
+    "Kling 3.0 Standard · 720p · 有音频",
+  );
   const [generating, setGenerating] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [status, setStatus] = useState<TaskStatus | null>(null);
@@ -91,9 +93,9 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/mode")
       .then((r) => r.json())
-      .then((d: { mode?: "mock" | "kling"; model?: string }) => {
+      .then((d: { mode?: "mock" | "kling"; label?: string }) => {
         if (d.mode) setMode(d.mode);
-        if (d.model) setModel(d.model);
+        if (d.label) setModelLabel(d.label);
       })
       .catch(() => {});
   }, []);
@@ -266,8 +268,8 @@ export default function Home() {
               }`}
             >
               {mode === "mock"
-                ? "演示模式（未接 Kling，返回示例视频）"
-                : `真实模式 · Kling ${model}`}
+                ? `演示模式 · ${modelLabel}（未接密钥，返回示例视频）`
+                : `真实模式 · ${modelLabel}`}
             </span>
             <span className="rounded-full bg-neutral-800 px-3 py-1 text-xs text-neutral-300">
               今日剩余免费次数：{remaining} / {DAILY_LIMIT}
@@ -433,8 +435,8 @@ export default function Home() {
             </div>
             <p className="mt-3 text-xs text-neutral-500">
               {mode === "mock"
-                ? "演示模式：不产生费用，返回示例视频。"
-                : `真实模式预估：${duration} 秒约 $${(duration * 0.084).toFixed(2)} 起（720p 无声参考价，以可灵官网为准）。`}
+                ? `演示模式：不产生费用，返回示例视频。接入 ${modelLabel} 后，${duration} 秒约 $${(duration * 0.126).toFixed(2)}（有音频参考价，以可灵官方控制台为准）。`
+                : `真实模式预估：${duration} 秒约 $${(duration * 0.126).toFixed(2)}（${modelLabel} 参考价，以可灵官方控制台为准）。`}
               {" "}本次将消耗 1 次免费次数。
             </p>
 

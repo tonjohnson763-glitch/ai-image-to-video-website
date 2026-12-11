@@ -26,7 +26,9 @@ AI 云端图生视频网站的免费版 MVP：上传图片 + 提示词 → 生�
     约 25 秒后返回 MDN 的 CC0 公开示例视频（花朵延时，公开地址
     `https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4`，
     只是占位成片，不是 AI 生成的）
-  - **真实模式**：配置 Kling 密钥后，调用可灵图生视频 API 生成真实视频
+  - **真实模式**：配置 Kling 密钥后，调用 **Kling 3.0 Standard（720p，有音频）**
+    图生视频 API 生成真实视频（`model_name=kling-v3`、`mode=std`、`sound=on`）。
+    目前没有密钥、真实模式尚未实测，页面会明确标注演示模式
 
 ## 本地运行
 
@@ -49,12 +51,21 @@ npm run build
 npm start
 ```
 
-## 从演示模式切到真实模式
+## 从演示模式切到真实模式（Kling 3.0 Standard · 有音频）
+
+真实模式配置目标：**Kling 3.0 Standard，720p，有音频**
+（官方 API 参数 `model_name=kling-v3`、`mode=std`、`sound=on`；
+Kling 3.0 支持 3-15 秒，本站 UI 目前只提供 5/10 秒）。
+没配密钥时始终是演示模式，不调接口、不花钱。
 
 1. 去可灵开发者控制台申请 API 凭证：**Access Key + Secret Key**
-   （可灵官方 API 用 AK/SK 签发 HS256 JWT，不是普通 Bearer API Key；
-   申请入口在 kling.ai / app.klingai.com 的开发者页面）
-2. 复制环境变量文件并填入：
+   （官方 API 用 AK/SK 签发 HS256 JWT，不是普通 Bearer API Key；
+   申请入口在 kling.ai / app.klingai.com 的开发者页面）。
+   **注意：网页订阅积分不能用于 API，API 要单独购买预付资源包。**
+2. 确认你注册的是哪个站，地址必须和密钥所在站一致，两边账号/密钥分开、不能混用：
+   - 全球站：`https://api-singapore.klingai.com`
+   - 中国大陆站：`https://api-beijing.klingai.com`
+3. 本地运行：复制环境变量文件并填入：
 
 ```bash
 cp .env.example .env.local
@@ -64,28 +75,36 @@ cp .env.example .env.local
 KLING_ACCESS_KEY=你的 Access Key
 KLING_SECRET_KEY=你的 Secret Key
 KLING_API_BASE_URL=https://api-singapore.klingai.com
-KLING_MODEL=kling-v2-1
+KLING_MODEL=kling-v3
+KLING_SOUND=on
 ```
 
-3. 重启 `npm run dev`，页面右上角变成「真实模式 · Kling …」即生效。
+4. 线上 Cloudflare：打开 Workers 项目 `ai-image-to-video-website` →
+   **Settings → Variables and Secrets**：
+   - 以 **Secret** 类型添加 `KLING_ACCESS_KEY`、`KLING_SECRET_KEY`
+   - 以普通 **Variable** 添加 `KLING_MODEL=kling-v3`、`KLING_SOUND=on`、
+     `KLING_API_BASE_URL=`（填你注册站对应的地址，见上）
+   - 保存后重新部署（Deployments 里 Retry/Redeploy，或推一次代码触发自动部署）
+5. 重启/重新部署后打开首页，右上角变成
+   「真实模式 · Kling 3.0 Standard · 720p · 有音频」即生效；
+   也可以访问 `/api/mode`，应返回 `mode:"kling"`、`model:"kling-v3"`、
+   `tier:"std"`、`sound:"on"`。
 
-**千万不要把真实密钥提交到 Git。** `.env*` 已在 `.gitignore` 里，
-仓库里只有 `.env.example`（空值占位）。
-
-注意：付款 / 调用前务必在可灵开发者控制台核对两件事——
-你账号可用的 `model_name`（默认 `kling-v2-1`；kling.ai 网页端的
-“Kling 3.0”品牌名和 API 的 model_name 不一定一一对应），以及当时的
-计价和预付资源包规则（网页订阅的积分不能用于 API，API 要单独预付）。
+**千万不要把真实密钥提交到 Git，也不要发到聊天里。** `.env*` 已在
+`.gitignore` 里，仓库里只有 `.env.example`（空值占位）。
+付款/调用前务必在可灵开发者控制台核对 `model_name`、计价和预付包规则，
+以官方控制台为准。`negative_prompt` 为旧版文档字段，部分第三方文档称
+3.0 可能不支持，本站只在非空时发送，真实模式尚未实测。
 
 ## 成本参考（付款前务必再核实）
 
-按 2026 年 11 月核查的公开价格，Kling 3.0 官方 API 大约：
+按 2026-12-11 核查的公开价格，Kling 3.0 官方 API 大约：
 
-- 720p 无声约 $0.084/秒，1080p 无声约 $0.112/秒
-- 带声音约 $0.126/秒（720p）/ $0.168/秒（1080p）
+- **Standard（720p）有音频约 $0.126/秒** ← 本站真实模式默认档位
+- Standard（720p）无声约 $0.084/秒；1080p 有音频约 $0.168/秒
 
-即一条 5 秒 720p 约 $0.42，10 秒约 $0.84。价格经常变，
-**以可灵官网当时页面为准**，不要按本 README 的数字做预算。
+即一条 5 秒约 **$0.63**，10 秒约 **$1.26**（有音频）。价格经常变，
+**以可灵官方控制台当时页面为准**，不要按本 README 的数字做预算。
 
 ## 部署到 Cloudflare（Workers，OpenNext 适配器）
 
@@ -104,9 +123,10 @@ Vercel 手机号验证卡住后改走 Cloudflare。本项目用官方推荐的
    - Deploy command: `npx wrangler deploy`
    （如果界面只有一栏构建命令、部署走 wrangler 配置，就只填构建命令；
    根目录留空 / `.`，不要选静态站的输出目录）
-5. 点部署。演示模式不填环境变量即可；真实模式再在
-   Settings → Variables and Secrets 里加 `KLING_ACCESS_KEY` / `KLING_SECRET_KEY`
-   （以及可选的 `KLING_API_BASE_URL`、`KLING_MODEL`），千万不要提交进 Git。
+5. 点部署。演示模式不填环境变量即可；真实模式（Kling 3.0 Standard 有音频）
+   按上面「从演示模式切到真实模式」一节，在 Settings → Variables and Secrets
+   里加 AK/SK（Secret）和 `KLING_MODEL=kling-v3`、`KLING_SOUND=on`、
+   `KLING_API_BASE_URL`（Variable），保存后重新部署，千万不要提交进 Git。
 
 本地验证 Workers 运行时：
 

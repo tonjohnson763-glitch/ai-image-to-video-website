@@ -1,5 +1,7 @@
 // GET /api/mode：告诉前端当前是演示模式还是真实 Kling 模式。
-// 返回：{ mode: "mock" | "kling", model }
+// 返回：{ mode: "mock" | "kling", model, tier, klingMode, resolution, sound, label }
+// label 例：Kling 3.0 Standard · 720p · 有音频（真实模式配置目标；
+// mock 模式下也返回同一配置目标，但 mode=mock 表示尚未接密钥、不会真生成）。
 
 import { NextResponse } from "next/server";
 import { getKlingConfig, getMode } from "@/lib/kling";
@@ -7,10 +9,18 @@ import { getKlingConfig, getMode } from "@/lib/kling";
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
 
-
 export async function GET() {
+  const c = getKlingConfig();
+  const modelLabel = c.model === "kling-v3" ? "Kling 3.0" : `Kling ${c.model}`;
+  const tierLabel = c.tier === "std" ? "Standard" : c.tier;
+  const soundLabel = c.sound === "on" ? "有音频" : "无音频";
   return NextResponse.json({
     mode: getMode(),
-    model: getKlingConfig().model,
+    model: c.model,
+    tier: c.tier,
+    klingMode: c.tier,
+    resolution: c.resolution,
+    sound: c.sound,
+    label: `${modelLabel} ${tierLabel} · ${c.resolution} · ${soundLabel}`,
   });
 }

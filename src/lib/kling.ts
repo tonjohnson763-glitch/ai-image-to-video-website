@@ -7,9 +7,13 @@
 //   每次请求前重新签发即可（有效期 30 分钟）。
 // 接口：POST {base}/v1/videos/image2video，查询 GET {base}/v1/videos/image2video/{taskId}
 //   image 字段传不带 data: 前缀的原始 base64（传 data URI 会报 1201 错误）。
-//   model_name 由环境变量 KLING_MODEL 指定，默认 kling-v2-1（文档中出现的模型）；
-//   kling.ai 网页端的“Kling 3.0”品牌名和 API 的 model_name 不一定一一对应，
-//   付款/调用前务必在可灵开发者控制台核对你账号可用的 model_name 和计价。
+//   model_name 由环境变量 KLING_MODEL 指定，默认 kling-v3，即 Kling 3.0；
+//   mode 固定 std（Standard，720p），sound 默认 on（有音频），可用
+//   KLING_SOUND=on/off 覆盖。Kling 3.0 支持 3-15 秒，本站 UI 目前只提供 5/10 秒。
+//   成本参考（2026-12-11 核查，付款前以官方控制台为准）：
+//   Kling 3.0 Standard 720p 有音频约 $0.126/秒，5 秒约 $0.63，10 秒约 $1.26。
+//   negative_prompt 为旧版 image2video 文档字段；部分第三方文档称 2.5/2.6/3.0
+//   可能不支持，所以只在非空时发送，真实模式无 AK/SK 尚未实测。
 // 区域：全球站默认 https://api-singapore.klingai.com；中国大陆站为
 //   https://api-beijing.klingai.com（账号和密钥分开），用 KLING_API_BASE_URL 覆盖。
 // 注意：本文件只在配置了密钥时才会被调用；没配密钥时走 mock 模式，见 src/lib/mock.ts。
@@ -27,7 +31,14 @@ export function getKlingConfig() {
     apiKey: process.env.KLING_API_KEY ?? "",
     baseUrl:
       process.env.KLING_API_BASE_URL ?? "https://api-singapore.klingai.com",
-    model: process.env.KLING_MODEL ?? "kling-v2-1",
+    model: process.env.KLING_MODEL?.trim() || "kling-v3",
+    // Kling 3.0 Standard：mode=std 对应 720p；sound 默认 on（有音频）。
+    tier: "std" as const,
+    resolution: "720p" as const,
+    sound:
+      process.env.KLING_SOUND?.trim().toLowerCase() === "off"
+        ? ("off" as const)
+        : ("on" as const),
   };
 }
 
@@ -99,7 +110,8 @@ export async function submitImage2Video(
         : {}),
       duration: String(input.duration),
       aspect_ratio: input.aspect,
-      mode: "std",
+      mode: c.tier,
+      sound: c.sound,
     }),
   });
   const json = (await res.json().catch(() => ({}))) as {
