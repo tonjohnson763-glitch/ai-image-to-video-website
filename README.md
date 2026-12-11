@@ -13,6 +13,13 @@ AI 云端图生视频网站的免费版 MVP：上传图片 + 提示词 → 生�
   （真实模式以 Kling `negative_prompt` 字段发送，未实测）、生成前成本预估、
   图片尺寸与比例不一致提醒、提示词写法小贴士
 - 历史记录：最近 10 条存在浏览器 localStorage，可复用/复制提示词、下载、删除、清空
+- 无限画布（`/canvas`，首页有入口）：自研轻量实现（div 节点 + SVG 连线 +
+  transform 平移/缩放，不引入 React Flow 等重依赖）。图片/提示词/视频三类节点，
+  拖背景平移、滚轮/双指缩放、拖标题栏移动节点、点端口连线、复制/删除/清空、
+  适应全部；提示词节点复用预设/运镜/负面提示词/时长/比例，生成复用同一套
+  `/api/generate` + `/api/status/[id]`，免费额度与首页共用每天 3 次。
+  画布状态存 localStorage 刷新恢复；图片压缩到最长边 1024px 后保存，
+  图片太多可能超出浏览器存储上限，页面会提示保存失败
 - 免费额度：每个浏览器每天 3 次（localStorage 计数，没有账号，换浏览器会重置）
 - 两种运行模式（页面右上角有标注）：
   - **演示模式**（默认，没配密钥）：不调任何外部接口、不花钱，
@@ -123,6 +130,7 @@ npm run preview   # opennextjs-cloudflare build + preview（本地 Workers 运�
 
 ```
 src/app/page.tsx              首页（上传、提示词、时长/比例、进度、播放下载、历史）
+src/app/canvas/page.tsx       无限画布（图片/提示词/视频节点、连线、平移缩放、本地保存）
 src/app/layout.tsx            布局与标题（中文）
 src/app/api/generate/route.ts POST /api/generate（multipart，创建任务）
 src/app/api/status/[id]/route.ts GET /api/status/[id]（查任务状态）

@@ -250,6 +250,12 @@ export default function Home() {
             <p className="mt-1 text-sm text-neutral-400">
               上传一张图片，写一句画面描述，生成一段短视频 · 免费版
             </p>
+            <a
+              href="/canvas"
+              className="mt-3 inline-block rounded-full bg-indigo-500 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-400"
+            >
+              打开无限画布 →
+            </a>
           </div>
           <div className="flex flex-col items-end gap-2">
             <span
