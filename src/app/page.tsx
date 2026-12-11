@@ -1,0 +1,464 @@
+// 首页：免费版图生视频
+// 功能：上传图片（点选 / 拖放）→ 写提示词 → 选时长 5s/10s、比例 9:16/16:9
+//      → 生成 → 轮询进度 → 播放 + 下载 → 历史记录（localStorage）。
+// 免费额度：每个浏览器每天 3 次（localStorage 计数，免费版没有账号，
+//      换浏览器/清缓存会重置；正式版要等账号系统 + 服务端按用户限流）。
+// 演示模式：没配 Kling 密钥时，后端只模拟进度，返回的“视频”是本地
+//      公开示例视频 /demo.mp4，页面上会明确标注，不是 AI 生成的。
+
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+const DAILY_LIMIT = 3;
+const QUOTA_KEY = "i2v-quota";
+const HISTORY_KEY = "i2v-history";
+
+type TaskStatus = "queued" | "processing" | "completed" | "failed";
+
+interface HistoryItem {
+  id: string;
+  prompt: string;
+  duration: number;
+  aspect: string;
+  videoUrl: string;
+  mode: string;
+  createdAt: string;
+}
+
+function todayStr(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function readQuotaUsed(): number {
+  try {
+    const raw = localStorage.getItem(QUOTA_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as { date?: string; used?: number };
+    return parsed.date === todayStr() ? (parsed.used ?? 0) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function readHistory(): HistoryItem[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as HistoryItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function Home() {
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState("");
+  const [duration, setDuration] = useState<5 | 10>(5);
+  const [aspect, setAspect] = useState<"9:16" | "16:9">("9:16");
+  const [mode, setMode] = useState<"mock" | "kling">("mock");
+  const [model, setModel] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [status, setStatus] = useState<TaskStatus | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // 额度与历史直接在 state 初始化时读 localStorage（惰性初始化），
+  // 不要在 useEffect 里同步 setState（eslint react-hooks/set-state-in-effect 会报错）。
+  const [quotaUsed, setQuotaUsed] = useState<number>(() =>
+    typeof window === "undefined" ? 0 : readQuotaUsed(),
+  );
+  const [history, setHistory] = useState<HistoryItem[]>(() =>
+    typeof window === "undefined" ? [] : readHistory(),
+  );
+  const [dragOver, setDragOver] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // 只读运行模式（异步请求后才 setState，不触发 lint 规则）
+  useEffect(() => {
+    fetch("/api/mode")
+      .then((r) => r.json())
+      .then((d: { mode?: "mock" | "kling"; model?: string }) => {
+        if (d.mode) setMode(d.mode);
+        if (d.model) setModel(d.model);
+      })
+      .catch(() => {});
+  }, []);
+
+  const pickFile = useCallback((file: File | undefined | null) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("请选择一张图片（JPG / PNG / WebP）");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError("图片不能超过 10MB");
+      return;
+    }
+    setError(null);
+    setImageFile(file);
+    setPreview((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return URL.createObjectURL(file);
+    });
+  }, []);
+
+  // 生成中每 2 秒轮询一次任务状态
+  useEffect(() => {
+    if (!taskId || !generating) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/status/${taskId}`);
+        const data = (await res.json()) as {
+          status?: TaskStatus;
+          progress?: number;
+          videoUrl?: string | null;
+          error?: string | null;
+          prompt?: string;
+          duration?: number;
+          aspect?: string;
+          mode?: string;
+          createdAt?: string;
+        };
+        if (data.status) setStatus(data.status);
+        if (typeof data.progress === "number") setProgress(data.progress);
+        if (data.status === "completed") {
+          setGenerating(false);
+          if (data.videoUrl) {
+            setVideoUrl(data.videoUrl);
+            const item: HistoryItem = {
+              id: taskId,
+              prompt: data.prompt ?? prompt,
+              duration: data.duration ?? duration,
+              aspect: data.aspect ?? aspect,
+              videoUrl: data.videoUrl,
+              mode: data.mode ?? mode,
+              createdAt: data.createdAt ?? new Date().toISOString(),
+            };
+            setHistory((old) => {
+              const next = [item, ...old].slice(0, 10);
+              localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+              return next;
+            });
+          }
+        } else if (data.status === "failed") {
+          setGenerating(false);
+          setError(data.error ?? "生成失败，请重试");
+        }
+      } catch {
+        // 网络抖动就等下一次轮询，不直接报错
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId, generating]);
+
+  const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
+
+  async function handleGenerate() {
+    if (generating) return;
+    if (!imageFile) {
+      setError("请先上传一张图片");
+      return;
+    }
+    if (!prompt.trim()) {
+      setError("请填写画面描述（提示词）");
+      return;
+    }
+    if (remaining <= 0) {
+      setError(`今日免费次数已用完（每天 ${DAILY_LIMIT} 次），明天再来`);
+      return;
+    }
+    setError(null);
+    setVideoUrl(null);
+    setProgress(0);
+    setStatus("queued");
+    setGenerating(true);
+
+    const form = new FormData();
+    form.append("image", imageFile);
+    form.append("prompt", prompt.trim());
+    form.append("duration", String(duration));
+    form.append("aspect", aspect);
+
+    try {
+      const res = await fetch("/api/generate", { method: "POST", body: form });
+      const data = (await res.json()) as { id?: string; error?: string };
+      if (!res.ok || !data.id) {
+        setGenerating(false);
+        setError(data.error ?? "提交失败，请重试");
+        return;
+      }
+      // 提交成功才扣一次免费额度
+      const used = readQuotaUsed() + 1;
+      localStorage.setItem(
+        QUOTA_KEY,
+        JSON.stringify({ date: todayStr(), used }),
+      );
+      setQuotaUsed(used);
+      setTaskId(data.id);
+    } catch {
+      setGenerating(false);
+      setError("网络出错，请检查后重试");
+    }
+  }
+
+  const statusText =
+    status === "queued"
+      ? "已排队，正在提交…"
+      : status === "processing"
+        ? `生成中… ${progress}%`
+        : status === "completed"
+          ? "生成完成"
+          : status === "failed"
+            ? "生成失败"
+            : "";
+
+  return (
+    <main className="min-h-screen bg-neutral-950 text-neutral-100">
+      <div className="mx-auto max-w-5xl px-4 py-8">
+        {/* 顶栏 */}
+        <header className="mb-8 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold">图生视频</h1>
+            <p className="mt-1 text-sm text-neutral-400">
+              上传一张图片，写一句画面描述，生成一段短视频 · 免费版
+            </p>
+          </div>
+          <div className="flex flex-col items-end gap-2">
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-medium ${
+                mode === "mock"
+                  ? "bg-amber-500/20 text-amber-300"
+                  : "bg-emerald-500/20 text-emerald-300"
+              }`}
+            >
+              {mode === "mock"
+                ? "演示模式（未接 Kling，返回示例视频）"
+                : `真实模式 · Kling ${model}`}
+            </span>
+            <span className="rounded-full bg-neutral-800 px-3 py-1 text-xs text-neutral-300">
+              今日剩余免费次数：{remaining} / {DAILY_LIMIT}
+            </span>
+          </div>
+        </header>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          {/* 左：输入区 */}
+          <section className="rounded-2xl bg-neutral-900 p-5">
+            <h2 className="mb-3 font-semibold">1. 上传图片</h2>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => inputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") inputRef.current?.click();
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                pickFile(e.dataTransfer.files?.[0]);
+              }}
+              className={`flex min-h-44 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition ${
+                dragOver
+                  ? "border-indigo-400 bg-indigo-500/10"
+                  : "border-neutral-700 hover:border-neutral-500"
+              }`}
+            >
+              {preview ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={preview}
+                  alt="上传的图片预览"
+                  className="max-h-64 rounded-lg object-contain"
+                />
+              ) : (
+                <>
+                  <p className="text-neutral-300">点击选择图片，或拖放到这里</p>
+                  <p className="mt-1 text-xs text-neutral-500">
+                    JPG / PNG / WebP，10MB 以内
+                  </p>
+                </>
+              )}
+              <input
+                ref={inputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => pickFile(e.target.files?.[0])}
+              />
+            </div>
+            {imageFile && (
+              <p className="mt-2 text-xs text-neutral-400">
+                已选：{imageFile.name}（点击上方区域可更换）
+              </p>
+            )}
+
+            <h2 className="mb-3 mt-6 font-semibold">2. 画面描述</h2>
+            <textarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              maxLength={500}
+              rows={4}
+              placeholder="例如：女孩在夜景阳台上轻轻转身，长发飘起，镜头缓慢推进"
+              className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm outline-none focus:border-indigo-400"
+            />
+            <p className="mt-1 text-right text-xs text-neutral-500">
+              {prompt.length} / 500
+            </p>
+
+            <h2 className="mb-3 mt-6 font-semibold">3. 时长与比例</h2>
+            <div className="flex flex-wrap gap-2">
+              {([5, 10] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDuration(d)}
+                  className={`rounded-full px-4 py-2 text-sm ${
+                    duration === d
+                      ? "bg-indigo-500 text-white"
+                      : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+                  }`}
+                >
+                  {d} 秒
+                </button>
+              ))}
+              <span className="mx-1 text-neutral-700">|</span>
+              {(["9:16", "16:9"] as const).map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  onClick={() => setAspect(a)}
+                  className={`rounded-full px-4 py-2 text-sm ${
+                    aspect === a
+                      ? "bg-indigo-500 text-white"
+                      : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+                  }`}
+                >
+                  {a} {a === "9:16" ? "竖屏" : "横屏"}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGenerate}
+              disabled={generating || remaining <= 0}
+              className="mt-6 w-full rounded-xl bg-indigo-500 py-3 font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
+            >
+              {generating
+                ? "生成中…"
+                : remaining <= 0
+                  ? "今日免费次数已用完"
+                  : "生成视频"}
+            </button>
+            {error && (
+              <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">
+                {error}
+              </p>
+            )}
+          </section>
+
+          {/* 右：结果区 */}
+          <section className="rounded-2xl bg-neutral-900 p-5">
+            <h2 className="mb-3 font-semibold">生成结果</h2>
+            {!taskId && !generating && (
+              <p className="text-sm text-neutral-400">
+                还没有生成任务。上传图片、写好描述后点「生成视频」，这里会显示进度和成片。
+              </p>
+            )}
+            {taskId && status && status !== "completed" && (
+              <div>
+                <p className="text-sm text-neutral-300">{statusText}</p>
+                <div className="mt-3 h-3 overflow-hidden rounded-full bg-neutral-800">
+                  <div
+                    className="h-full bg-indigo-500 transition-all"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-neutral-500">
+                  任务号：{taskId}
+                  {mode === "mock" ? " · 演示模式约 25 秒完成" : " · 真实生成通常需要 1-3 分钟，请勿关闭页面"}
+                </p>
+              </div>
+            )}
+            {status === "completed" && videoUrl && (
+              <div>
+                <p className="mb-3 text-sm text-emerald-300">生成完成</p>
+                <video
+                  src={videoUrl}
+                  controls
+                  loop
+                  playsInline
+                  className={`mx-auto w-full rounded-xl bg-black ${
+                    aspect === "9:16" ? "max-w-60" : ""
+                  }`}
+                />
+                <a
+                  href={videoUrl}
+                  download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`}
+                  className="mt-4 block rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400"
+                >
+                  下载视频
+                </a>
+                {mode === "mock" && (
+                  <p className="mt-3 text-xs leading-relaxed text-amber-300">
+                    演示模式提示：这段是本地公开示例视频，不是 AI 生成的。
+                    配置 Kling 密钥后，这里会显示真实生成的视频。
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* 历史记录 */}
+        <section className="mt-6 rounded-2xl bg-neutral-900 p-5">
+          <h2 className="mb-3 font-semibold">最近生成（保存在本浏览器）</h2>
+          {history.length === 0 ? (
+            <p className="text-sm text-neutral-400">暂无记录，生成完成后会显示在这里。</p>
+          ) : (
+            <ul className="space-y-3">
+              {history.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-neutral-800 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm">{item.prompt}</p>
+                    <p className="mt-1 text-xs text-neutral-500">
+                      {item.duration} 秒 · {item.aspect} ·{" "}
+                      {item.mode === "mock" ? "演示" : "Kling"} ·{" "}
+                      {new Date(item.createdAt).toLocaleString("zh-CN")}
+                    </p>
+                  </div>
+                  <a
+                    href={item.videoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="shrink-0 rounded-full bg-neutral-700 px-4 py-2 text-xs hover:bg-neutral-600"
+                  >
+                    播放 / 下载
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <footer className="mt-6 text-center text-xs leading-relaxed text-neutral-500">
+          免费版骨架 · 未接支付、未做账号登录 · 演示模式不产生任何费用 ·
+          配置 Kling 密钥后按可灵官方计价扣费，付款前请先核对价格
+        </footer>
+      </div>
+    </main>
+  );
+}
