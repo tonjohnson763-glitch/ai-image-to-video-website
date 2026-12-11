@@ -27,6 +27,7 @@ export async function POST(req: NextRequest) {
     const form = await req.formData();
     const image = form.get("image");
     const prompt = String(form.get("prompt") ?? "").trim();
+    const negativePrompt = String(form.get("negativePrompt") ?? "").trim();
     const durationRaw = String(form.get("duration") ?? "5");
     const aspectRaw = String(form.get("aspect") ?? "9:16");
 
@@ -35,6 +36,9 @@ export async function POST(req: NextRequest) {
     }
     if (prompt.length > 500) {
       return NextResponse.json({ error: "提示词不能超过 500 字" }, { status: 400 });
+    }
+    if (negativePrompt.length > 200) {
+      return NextResponse.json({ error: "负面提示词不能超过 200 字" }, { status: 400 });
     }
     const duration = durationRaw === "10" ? 10 : 5;
     const aspect = aspectRaw === "16:9" ? "16:9" : "9:16";
@@ -65,6 +69,7 @@ export async function POST(req: NextRequest) {
       const providerTaskId = await submitImage2Video({
         imageBase64: buf.toString("base64"),
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
+        negativePrompt,
       });
       const task = createTask({
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",

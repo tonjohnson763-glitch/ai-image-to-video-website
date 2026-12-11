@@ -9,6 +9,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CAMERA_MOTIONS,
+  DEFAULT_NEGATIVE_PROMPT,
+  PROMPT_PRESETS,
+  PROMPT_TIPS,
+} from "@/lib/presets";
 
 const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
@@ -56,6 +62,10 @@ export default function Home() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
+  const [negativePrompt, setNegativePrompt] = useState(DEFAULT_NEGATIVE_PROMPT);
+  const [camera, setCamera] = useState(CAMERA_MOTIONS[1].name);
+  const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [duration, setDuration] = useState<5 | 10>(5);
   const [aspect, setAspect] = useState<"9:16" | "16:9">("9:16");
   const [mode, setMode] = useState<"mock" | "kling">("mock");
@@ -100,6 +110,15 @@ export default function Home() {
     }
     setError(null);
     setImageFile(file);
+    // 读图片尺寸，给竖图/横图与所选比例是否匹配一个提示（不拦截生成）
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      setImageDims({ w: img.naturalWidth, h: img.naturalHeight });
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => { setImageDims(null); URL.revokeObjectURL(url); };
+    img.src = url;
     setPreview((old) => {
       if (old) URL.revokeObjectURL(old);
       return URL.createObjectURL(file);
@@ -178,9 +197,13 @@ export default function Home() {
     setStatus("queued");
     setGenerating(true);
 
+    const cameraSuffix =
+      CAMERA_MOTIONS.find((c) => c.name === camera)?.suffix ?? "";
+    const finalPrompt = (prompt.trim() + cameraSuffix).slice(0, 500);
     const form = new FormData();
     form.append("image", imageFile);
-    form.append("prompt", prompt.trim());
+    form.append("prompt", finalPrompt);
+    form.append("negativePrompt", negativePrompt.trim());
     form.append("duration", String(duration));
     form.append("aspect", aspect);
 
@@ -298,7 +321,16 @@ export default function Home() {
             </div>
             {imageFile && (
               <p className="mt-2 text-xs text-neutral-400">
-                已选：{imageFile.name}（点击上方区域可更换）
+                已选：{imageFile.name}
+                {imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}
+                （点击上方区域可更换）
+                {imageDims &&
+                ((aspect === "9:16" && imageDims.w > imageDims.h) ||
+                  (aspect === "16:9" && imageDims.h > imageDims.w)) ? (
+                  <span className="text-amber-300">
+                    {" "}· 提醒：图片方向与所选比例不一致，生成时可能裁切画面
+                  </span>
+                ) : null}
               </p>
             )}
 
@@ -314,6 +346,34 @@ export default function Home() {
             <p className="mt-1 text-right text-xs text-neutral-500">
               {prompt.length} / 500
             </p>
+            <div className="mt-2 space-y-2">
+              {PROMPT_PRESETS.map((group) => (
+                <div key={group.category} className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-neutral-500">{group.category}</span>
+                  {group.presets.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      title={preset.prompt}
+                      onClick={() => { setPrompt(preset.prompt); setError(null); }}
+                      className="rounded-full bg-neutral-800 px-3 py-1.5 text-xs text-neutral-200 hover:bg-indigo-500 hover:text-white"
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              ))}
+              <p className="text-xs text-neutral-500">点预设填入提示词，可再自己改。</p>
+            </div>
+            <label className="mt-4 block text-xs text-neutral-400">
+              负面提示词（不想出现的画面，真实模式时发送给可灵）
+              <input
+                value={negativePrompt}
+                onChange={(e) => setNegativePrompt(e.target.value)}
+                maxLength={200}
+                className="mt-1 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm outline-none focus:border-indigo-400"
+              />
+            </label>
 
             <h2 className="mb-3 mt-6 font-semibold">3. 时长与比例</h2>
             <div className="flex flex-wrap gap-2">
@@ -347,6 +407,30 @@ export default function Home() {
                 </button>
               ))}
             </div>
+
+            <h2 className="mb-3 mt-6 font-semibold">4. 运镜</h2>
+            <div className="flex flex-wrap gap-2">
+              {CAMERA_MOTIONS.map((c) => (
+                <button
+                  key={c.name}
+                  type="button"
+                  onClick={() => setCamera(c.name)}
+                  className={`rounded-full px-3 py-2 text-sm ${
+                    camera === c.name
+                      ? "bg-indigo-500 text-white"
+                      : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+                  }`}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-neutral-500">
+              {mode === "mock"
+                ? "演示模式：不产生费用，返回示例视频。"
+                : `真实模式预估：${duration} 秒约 $${(duration * 0.084).toFixed(2)} 起（720p 无声参考价，以可灵官网为准）。`}
+              {" "}本次将消耗 1 次免费次数。
+            </p>
 
             <button
               type="button"
@@ -420,9 +504,22 @@ export default function Home() {
           </section>
         </div>
 
+        <section className="mt-6 rounded-2xl bg-neutral-900 p-5">
+          <h2 className="mb-3 font-semibold">怎么写效果更好</h2>
+          <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-300">
+            {PROMPT_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
+          </ul>
+        </section>
+
         {/* 历史记录 */}
         <section className="mt-6 rounded-2xl bg-neutral-900 p-5">
-          <h2 className="mb-3 font-semibold">最近生成（保存在本浏览器）</h2>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">最近生成（保存在本浏览器）</h2>
+            {history.length > 0 && (
+              <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }}
+                className="text-xs text-neutral-400 hover:text-red-300">清空记录</button>
+            )}
+          </div>
           {history.length === 0 ? (
             <p className="text-sm text-neutral-400">暂无记录，生成完成后会显示在这里。</p>
           ) : (
@@ -440,14 +537,20 @@ export default function Home() {
                       {new Date(item.createdAt).toLocaleString("zh-CN")}
                     </p>
                   </div>
-                  <a
-                    href={item.videoUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="shrink-0 rounded-full bg-neutral-700 px-4 py-2 text-xs hover:bg-neutral-600"
-                  >
-                    播放 / 下载
-                  </a>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <button type="button"
+                      onClick={() => { setPrompt(item.prompt); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                      className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-neutral-600">复用提示词</button>
+                    <button type="button"
+                      onClick={async () => { try { await navigator.clipboard.writeText(item.prompt); setCopiedId(item.id); } catch {} }}
+                      className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-neutral-600">
+                      {copiedId === item.id ? "已复制" : "复制提示词"}</button>
+                    <a href={item.videoUrl} download={`图生视频-${item.id.slice(0, 8)}.mp4`}
+                      className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-neutral-600">下载</a>
+                    <button type="button"
+                      onClick={() => setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; })}
+                      className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-red-500/40">删除</button>
+                  </div>
                 </li>
               ))}
             </ul>

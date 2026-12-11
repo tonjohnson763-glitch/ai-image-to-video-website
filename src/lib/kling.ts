@@ -75,6 +75,8 @@ export interface KlingSubmitInput {
   prompt: string;
   duration: 5 | 10;
   aspect: "9:16" | "16:9";
+  /** 负面提示词；非空时以 negative_prompt 字段发送（官方文档字段，未实测） */
+  negativePrompt?: string;
 }
 
 /** 提交图生视频任务，返回可灵侧的 task_id。失败时抛错，调用方把错误写进任务。 */
@@ -92,6 +94,9 @@ export async function submitImage2Video(
       model_name: c.model,
       image: input.imageBase64,
       prompt: input.prompt,
+      ...(input.negativePrompt?.trim()
+        ? { negative_prompt: input.negativePrompt.trim() }
+        : {}),
       duration: String(input.duration),
       aspect_ratio: input.aspect,
       mode: "std",

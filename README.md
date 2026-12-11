@@ -8,7 +8,11 @@ AI 云端图生视频网站的免费版 MVP：上传图片 + 提示词 → 生�
 - 首页（中文）：上传图片（点选 / 拖放，带预览）、提示词（500 字以内）、
   时长 5 秒 / 10 秒、比例 9:16 竖屏 / 16:9 横屏
 - 点「生成视频」后轮询进度（进度条 + 百分比），完成后播放 + 下载
-- 历史记录：最近 10 条存在浏览器 localStorage
+- 提示词预设（人物竖屏/产品带货/风景氛围，点选填入可改）、运镜选择
+  （固定/推进/拉远/环绕/跟随/上摇，拼到提示词末尾）、负面提示词
+  （真实模式以 Kling `negative_prompt` 字段发送，未实测）、生成前成本预估、
+  图片尺寸与比例不一致提醒、提示词写法小贴士
+- 历史记录：最近 10 条存在浏览器 localStorage，可复用/复制提示词、下载、删除、清空
 - 免费额度：每个浏览器每天 3 次（localStorage 计数，没有账号，换浏览器会重置）
 - 两种运行模式（页面右上角有标注）：
   - **演示模式**（默认，没配密钥）：不调任何外部接口、不花钱，
@@ -126,6 +130,8 @@ src/app/api/mode/route.ts     GET /api/mode（演示/真实模式）
 src/lib/tasks.ts              任务存储（进程内内存 Map，演示专用；正式版换 D1/KV/Supabase）
 src/lib/kling.ts              可灵客户端（JWT 签发、提交、单次查询；状态接口轮询时实时查）
 src/lib/mock.ts               演示模式按时间戳算进度 + MDN CC0 示例视频公开地址
+src/lib/presets.ts            原创中文提示词预设 / 运镜 / 负面提示词 / 写法小贴士
+                              （组织思路参考 GitHub 提示词合集，文字为本站原创）
 wrangler.jsonc                Cloudflare Workers 配置（nodejs_compat）
 open-next.config.ts           OpenNext Cloudflare 适配器配置
 ```

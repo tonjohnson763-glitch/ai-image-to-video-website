@@ -7,8 +7,16 @@ import "./globals.css";
 
 
 export const metadata: Metadata = {
-  title: "图生视频 | AI 云端图生视频",
-  description: "上传一张图片，写一句画面描述，生成一段短视频。免费版。",
+  title: "图生视频 | AI 云端图生视频 - 上传图片生成短视频",
+  description:
+    "上传一张图片，选一个提示词预设和运镜，生成 5/10 秒竖屏或横屏短视频。免费版每天 3 次，演示模式不收费。",
+  keywords: ["图生视频", "AI视频生成", "图片转视频", "可灵", "Kling", "短视频"],
+  openGraph: {
+    title: "图生视频 | AI 云端图生视频",
+    description: "上传一张图片，写一句画面描述，生成一段短视频。免费版每天 3 次。",
+    type: "website",
+    locale: "zh_CN",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
