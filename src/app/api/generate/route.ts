@@ -4,12 +4,11 @@
 // 之后前端用 GET /api/status/[id] 轮询进度。
 // 免费版限额说明：浏览器端用 localStorage 每天限 3 次（见首页）；
 // 服务端这里只做一个很粗的兜底——全站每天超过 200 个任务就拒绝，
-// 防止被刷爆。真正按用户限流要等账号系统 + Supabase 上线。
+// 防止被刷爆。真正按用户限流要等账号系统 + D1/KV/Supabase 上线；服务端计数仅本 isolate 内有效。
 
 import { NextRequest, NextResponse } from "next/server";
 import { countTasksToday, createTask, updateTask } from "@/lib/tasks";
-import { getMode, submitImage2Video, startKlingPolling } from "@/lib/kling";
-import { startMockSimulation } from "@/lib/mock";
+import { getMode, submitImage2Video } from "@/lib/kling";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
@@ -50,43 +49,39 @@ export async function POST(req: NextRequest) {
     }
 
     const mode = getMode();
-    const task = createTask({
-      prompt,
-      duration: duration as 5 | 10,
-      aspect: aspect as "9:16" | "16:9",
-      mode,
-      imageName: image.name,
-    });
-
     if (mode === "mock") {
-      // 演示模式：不调任何外部接口，只模拟进度。
-      startMockSimulation(task.id);
+      // 演示模式：只建任务，进度由状态接口按创建时间现算，不用定时器。
+      const task = createTask({
+        prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
+        mode, imageName: image.name,
+      });
       return NextResponse.json({ id: task.id, mode, status: task.status });
     }
 
-    // 真实模式：把图片转成原始 base64（去掉 data: 前缀）提交给可灵。
+    // 真实模式（未实测）：先提交可灵拿到 providerTaskId，再建本地任务，
+    // 这样任务 id 里能编码 providerTaskId，状态查询不依赖后台轮询/同一 isolate。
     try {
       const buf = Buffer.from(await image.arrayBuffer());
-      const base64 = buf.toString("base64");
       const providerTaskId = await submitImage2Video({
-        imageBase64: base64,
-        prompt,
-        duration: duration as 5 | 10,
-        aspect: aspect as "9:16" | "16:9",
+        imageBase64: buf.toString("base64"),
+        prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
       });
-      updateTask(task.id, {
-        status: "processing",
-        progress: 5,
-        providerTaskId,
+      const task = createTask({
+        prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
+        mode, imageName: image.name, providerTaskId,
       });
-      startKlingPolling(task.id, providerTaskId);
+      return NextResponse.json({ id: task.id, mode, status: task.status });
     } catch (e) {
+      const task = createTask({
+        prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
+        mode, imageName: image.name,
+      });
       updateTask(task.id, {
         status: "failed",
         error: e instanceof Error ? e.message : "提交给可灵时出错",
       });
+      return NextResponse.json({ id: task.id, mode, status: "failed" });
     }
-    return NextResponse.json({ id: task.id, mode, status: "processing" });
   } catch (e) {
     console.error("POST /api/generate 出错：", e);
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });

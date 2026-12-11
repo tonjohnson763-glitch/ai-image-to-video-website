@@ -1,10 +1,23 @@
 // GET /api/status/[id]：查询一个任务的状态。
+// 演示模式：按创建时间现算进度（约 25 秒完成），不用后台定时器。
+// 真实模式：每次轮询实时查询一次可灵，不用后台轮询循环（未实测，无密钥）。
 // 返回：{ id, status, progress, videoUrl, error, prompt, duration, aspect, mode, createdAt }
-// status：queued / processing / completed / failed
 
 import { NextRequest, NextResponse } from "next/server";
-import { getTask } from "@/lib/tasks";
+import { getTask, updateTask, type Task } from "@/lib/tasks";
+import { mockState } from "@/lib/mock";
+import { queryKlingTask } from "@/lib/kling";
 
+const KLING_TIMEOUT_MS = 600_000; // 10 分钟
+
+function respond(task: Task) {
+  return NextResponse.json({
+    id: task.id, status: task.status, progress: task.progress,
+    videoUrl: task.videoUrl, error: task.error, prompt: task.prompt,
+    duration: task.duration, aspect: task.aspect, mode: task.mode,
+    createdAt: task.createdAt,
+  });
+}
 
 // 注意：本版 Next.js 里动态路由的 params 是 Promise，必须 await。
 export async function GET(
@@ -16,16 +29,41 @@ export async function GET(
   if (!task) {
     return NextResponse.json({ error: "找不到这个任务" }, { status: 404 });
   }
-  return NextResponse.json({
-    id: task.id,
-    status: task.status,
-    progress: task.progress,
-    videoUrl: task.videoUrl,
-    error: task.error,
-    prompt: task.prompt,
-    duration: task.duration,
-    aspect: task.aspect,
-    mode: task.mode,
-    createdAt: task.createdAt,
-  });
+  if (task.status === "completed" || task.status === "failed") return respond(task);
+
+  if (task.mode === "mock") {
+    const state = mockState(task.createdAt);
+    return respond(updateTask(id, state) ?? { ...task, ...state });
+  }
+
+  // 真实模式（未实测）：没有 providerTaskId 说明提交阶段就失败了。
+  if (!task.providerTaskId) {
+    const failed = { status: "failed" as const, error: task.error ?? "提交给可灵时出错" };
+    return respond(updateTask(id, failed) ?? { ...task, ...failed });
+  }
+  const elapsed = Date.now() - new Date(task.createdAt).getTime();
+  if (elapsed > KLING_TIMEOUT_MS) {
+    const failed = { status: "failed" as const, error: "生成超时（10 分钟未返回结果），请重试" };
+    return respond(updateTask(id, failed) ?? { ...task, ...failed });
+  }
+  try {
+    const r = await queryKlingTask(task.providerTaskId);
+    if (r.status === "completed") {
+      const done = { status: "completed" as const, progress: 100, videoUrl: r.videoUrl,
+        error: r.videoUrl ? null : "可灵返回成功但没有视频地址" };
+      return respond(updateTask(id, done) ?? { ...task, ...done });
+    }
+    if (r.status === "failed") {
+      const failed = { status: "failed" as const, error: r.error ?? "生成失败" };
+      return respond(updateTask(id, failed) ?? { ...task, ...failed });
+    }
+    // 还在生成：按已用时间估进度，最高 95%，真正完成才到 100%。
+    const progress = Math.min(95, 5 + Math.floor((elapsed / KLING_TIMEOUT_MS) * 90));
+    const processing = { status: "processing" as const, progress };
+    return respond(updateTask(id, processing) ?? { ...task, ...processing });
+  } catch (e) {
+    const failed = { status: "failed" as const,
+      error: e instanceof Error ? e.message : "查询可灵任务时出错" };
+    return respond(updateTask(id, failed) ?? { ...task, ...failed });
+  }
 }

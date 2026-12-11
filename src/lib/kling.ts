@@ -15,7 +15,6 @@
 // 注意：本文件只在配置了密钥时才会被调用；没配密钥时走 mock 模式，见 src/lib/mock.ts。
 
 import crypto from "node:crypto";
-import { getTask, updateTask } from "./tasks";
 
 export type KlingMode = "kling" | "mock";
 
@@ -146,60 +145,6 @@ export async function queryKlingTask(
   return { status: "processing", videoUrl: null }; // submitted / processing
 }
 
-// 防止同一任务启动多个轮询循环（本地开发服务器常驻进程内有效）。
-const polling = new Set<string>();
-
-/** 后台轮询可灵任务，每 10 秒查一次，最多约 10 分钟；把结果写回本地任务。 */
-export function startKlingPolling(localTaskId: string, providerTaskId: string): void {
-  if (polling.has(localTaskId)) return;
-  polling.add(localTaskId);
-  let elapsed = 0;
-  const tick = async () => {
-    const task = getTask(localTaskId);
-    if (!task || task.status === "completed" || task.status === "failed") {
-      polling.delete(localTaskId);
-      return;
-    }
-    elapsed += 10;
-    if (elapsed > 600) {
-      updateTask(localTaskId, {
-        status: "failed",
-        error: "生成超时（10 分钟未返回结果），请重试",
-      });
-      polling.delete(localTaskId);
-      return;
-    }
-    try {
-      const r = await queryKlingTask(providerTaskId);
-      if (r.status === "completed") {
-        updateTask(localTaskId, {
-          status: "completed",
-          progress: 100,
-          videoUrl: r.videoUrl,
-          error: r.videoUrl ? null : "可灵返回成功但没有视频地址",
-        });
-        polling.delete(localTaskId);
-        return;
-      }
-      if (r.status === "failed") {
-        updateTask(localTaskId, { status: "failed", error: r.error ?? "生成失败" });
-        polling.delete(localTaskId);
-        return;
-      }
-      // 还在跑：进度缓慢推进，最多到 95%，等真正完成再到 100%
-      updateTask(localTaskId, {
-        status: "processing",
-        progress: Math.min(95, (task.progress ?? 0) + 5),
-      });
-    } catch (e) {
-      updateTask(localTaskId, {
-        status: "failed",
-        error: e instanceof Error ? e.message : "查询可灵任务时出错",
-      });
-      polling.delete(localTaskId);
-      return;
-    }
-    setTimeout(tick, 10_000);
-  };
-  setTimeout(tick, 10_000);
-}
+// 真实模式不再用后台 setTimeout 轮询（Cloudflare Workers 上不可靠）：
+// /api/status/[id] 每次被前端轮询时，实时调用上面的 queryKlingTask 查一次。
+// 注意：真实模式没有密钥可测，本文件按可灵官方文档写，尚未实测。

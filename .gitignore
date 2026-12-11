@@ -34,8 +34,9 @@ yarn-error.log*
 .env*
 !.env.example
 
-# MVP 本地任务数据（运行时生成，正式版改用 Supabase 后删除）
+# 旧版本地任务数据目录（现已改内存 Map，正式版改用 D1/KV/Supabase）
 /data/
+# cloudflare / opennext
 
 # vercel
 .vercel
@@ -43,3 +44,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+/.open-next/
+/.wrangler/
+.dev.vars*
+!.dev.vars.example

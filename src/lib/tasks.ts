@@ -1,12 +1,12 @@
-// 任务存储（MVP 简化版）
-// 注意：这只是免费版骨架用的本地 JSON 文件存储，存在 website/data/tasks.json。
-// 正式上线前必须换成 Supabase / 数据库：文件存储不支持多实例、
-// Vercel Serverless 下不可靠（每次调用可能落在不同实例、文件系统是临时的），
-// 也没有按用户隔离、鉴权和备份。
-
-import fs from "node:fs";
-import path from "node:path";
-import { randomUUID } from "node:crypto";
+// 任务存储（MVP / Cloudflare 演示版）
+// Cloudflare Workers 没有可写文件系统，多个请求也可能落到不同 isolate，
+// 所以这里用进程内 Map，而不是以前的 data/tasks.json 文件存储。
+// 为了让演示模式跨 isolate 也能查到任务，任务 id 里编码了创建时间
+// （mock.<创建时间毫秒>.<随机串>；kling.<providerTaskId 的 base64url>.<创建时间毫秒>），
+// getTask 在 Map 里找不到时可以从 id 还原一个任务壳，状态再由
+// /api/status/[id] 按时间戳（演示）或实时查询可灵（真实）算出来。
+// 注意：Map 仍只是演示用——重启/回收后 prompt 等详情会丢，正式版必须换
+// D1 / KV / Supabase 等持久化存储，并做按用户隔离、鉴权和备份。
 
 export type TaskStatus = "queued" | "processing" | "completed" | "failed";
 export type TaskMode = "mock" | "kling";
@@ -18,7 +18,7 @@ export interface Task {
   aspect: "9:16" | "16:9";
   mode: TaskMode;
   status: TaskStatus;
-  progress: number; // 0-100
+  progress: number;
   videoUrl: string | null;
   imageName: string | null;
   providerTaskId: string | null;
@@ -27,70 +27,77 @@ export interface Task {
   updatedAt: string;
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const DATA_FILE = path.join(DATA_DIR, "tasks.json");
+const globalStore = globalThis as typeof globalThis & { __i2vTasks?: Map<string, Task> };
+const store: Map<string, Task> = (globalStore.__i2vTasks ??= new Map());
 
-function readAll(): Task[] {
-  try {
-    if (!fs.existsSync(DATA_FILE)) return [];
-    const raw = fs.readFileSync(DATA_FILE, "utf-8");
-    if (!raw.trim()) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Task[]) : [];
-  } catch {
-    return [];
-  }
+function toBase64Url(text: string): string {
+  return Buffer.from(text, "utf-8").toString("base64").replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
-
-function writeAll(tasks: Task[]): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(DATA_FILE, JSON.stringify(tasks, null, 2), "utf-8");
+function fromBase64Url(text: string): string | null {
+  try {
+    return Buffer.from(text.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf-8") || null;
+  } catch { return null; }
 }
 
 export function createTask(input: {
-  prompt: string;
-  duration: 5 | 10;
-  aspect: "9:16" | "16:9";
-  mode: TaskMode;
-  imageName: string | null;
+  prompt: string; duration: 5 | 10; aspect: "9:16" | "16:9";
+  mode: TaskMode; imageName: string | null; providerTaskId?: string | null;
 }): Task {
-  const now = new Date().toISOString();
+  const createdMs = Date.now();
+  const now = new Date(createdMs).toISOString();
+  const providerTaskId = input.providerTaskId ?? null;
+  const id = input.mode === "mock"
+    ? `mock.${createdMs}.${crypto.randomUUID()}`
+    : providerTaskId
+      ? `kling.${toBase64Url(providerTaskId)}.${createdMs}`
+      : `kling.${createdMs}.${crypto.randomUUID()}`;
   const task: Task = {
-    id: randomUUID(),
-    prompt: input.prompt,
-    duration: input.duration,
-    aspect: input.aspect,
-    mode: input.mode,
-    status: "queued",
-    progress: 0,
-    videoUrl: null,
-    imageName: input.imageName,
-    providerTaskId: null,
-    error: null,
-    createdAt: now,
-    updatedAt: now,
+    id, prompt: input.prompt, duration: input.duration, aspect: input.aspect,
+    mode: input.mode, status: providerTaskId ? "processing" : "queued",
+    progress: providerTaskId ? 5 : 0, videoUrl: null, imageName: input.imageName,
+    providerTaskId, error: null, createdAt: now, updatedAt: now,
   };
-  const tasks = readAll();
-  tasks.unshift(task);
-  writeAll(tasks.slice(0, 200)); // 只保留最近 200 条，防止文件无限变大
+  store.set(id, task);
+  if (store.size > 200) {
+    for (const key of [...store.keys()].slice(0, store.size - 200)) store.delete(key);
+  }
   return task;
 }
 
+function shell(id: string, mode: TaskMode, createdMs: number, providerTaskId: string | null): Task | null {
+  if (!Number.isFinite(createdMs) || createdMs <= 0) return null;
+  const createdAt = new Date(createdMs).toISOString();
+  return { id, prompt: "", duration: 5, aspect: "9:16", mode,
+    status: "processing", progress: mode === "kling" ? 5 : 0, videoUrl: null,
+    imageName: null, providerTaskId, error: null, createdAt, updatedAt: createdAt };
+}
+
+function taskFromId(id: string): Task | null {
+  const parts = id.split(".");
+  if (parts[0] === "mock" && parts.length >= 3) return shell(id, "mock", Number(parts[1]), null);
+  if (parts[0] === "kling" && parts.length === 3) {
+    const providerTaskId = fromBase64Url(parts[1]);
+    return providerTaskId ? shell(id, "kling", Number(parts[2]), providerTaskId) : null;
+  }
+  return null;
+}
+
 export function getTask(id: string): Task | null {
-  return readAll().find((t) => t.id === id) ?? null;
+  return store.get(id) ?? taskFromId(id);
 }
 
 export function updateTask(id: string, patch: Partial<Task>): Task | null {
-  const tasks = readAll();
-  const idx = tasks.findIndex((t) => t.id === id);
-  if (idx === -1) return null;
-  tasks[idx] = { ...tasks[idx], ...patch, updatedAt: new Date().toISOString() };
-  writeAll(tasks);
-  return tasks[idx];
+  const current = store.get(id) ?? taskFromId(id);
+  if (!current) return null;
+  const next = { ...current, ...patch, updatedAt: new Date().toISOString() };
+  store.set(id, next);
+  return next;
 }
 
-/** 当天已创建的任务数（服务端粗粒度限流用，MVP 仅作兜底，真正按用户限流要等账号系统）。 */
+/** 当天已创建的任务数（仅本 isolate 内的粗粒度兜底；真正限流要等账号系统）。 */
 export function countTasksToday(): number {
   const today = new Date().toISOString().slice(0, 10);
-  return readAll().filter((t) => t.createdAt.slice(0, 10) === today).length;
+  let count = 0;
+  for (const task of store.values()) if (task.createdAt.slice(0, 10) === today) count += 1;
+  return count;
 }

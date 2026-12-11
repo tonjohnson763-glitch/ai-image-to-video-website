@@ -12,8 +12,9 @@ AI 云端图生视频网站的免费版 MVP：上传图片 + 提示词 → 生�
 - 免费额度：每个浏览器每天 3 次（localStorage 计数，没有账号，换浏览器会重置）
 - 两种运行模式（页面右上角有标注）：
   - **演示模式**（默认，没配密钥）：不调任何外部接口、不花钱，
-    约 25 秒后返回本地公开示例视频 `public/demo.mp4`
-    （MDN CC0 花朵延时视频，只是占位成片，不是 AI 生成的）
+    约 25 秒后返回 MDN 的 CC0 公开示例视频（花朵延时，公开地址
+    `https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4`，
+    只是占位成片，不是 AI 生成的）
   - **真实模式**：配置 Kling 密钥后，调用可灵图生视频 API 生成真实视频
 
 ## 本地运行
@@ -25,12 +26,10 @@ npm run dev
 # 打开 http://localhost:3000
 ```
 
-> 注意：GitHub 仓库里没有 `public/demo.mp4` 和 `src/app/favicon.ico` 这两个二进制文件，
-> 因为本次上传用的是 GitHub 快照推送（snapshot push），它只能推送 UTF-8 文本文件，
-> 不能推送二进制文件。从 GitHub 克隆后，演示模式需要自己放一个视频到
-> `public/demo.mp4`（任意 5 秒左右的 MP4 即可，原版是 MDN 的 CC0 花朵延时视频），
-> 否则演示模式完成时会 404；`favicon.ico` 缺失不影响运行，浏览器只会少一个图标。
-> 真实模式（配了 Kling 密钥）不需要 `demo.mp4`。
+> 注意：GitHub 仓库里没有 `public/demo.mp4` 和 `src/app/favicon.ico` 这两个二进制文件
+> （GitHub 快照推送只能推 UTF-8 文本）。演示模式现在直接用上面的 MDN CC0 公开地址，
+> 不依赖本地 `demo.mp4`，从 GitHub 导入部署也不会 404；
+> `favicon.ico` 缺失不影响运行，浏览器只会少一个图标。
 
 生产构建验证：
 
@@ -77,25 +76,46 @@ KLING_MODEL=kling-v2-1
 即一条 5 秒 720p 约 $0.42，10 秒约 $0.84。价格经常变，
 **以可灵官网当时页面为准**，不要按本 README 的数字做预算。
 
-## 部署到 Vercel
+## 部署到 Cloudflare（Workers，OpenNext 适配器）
 
-1. 把代码推到 GitHub 仓库
-2. Vercel → Add New Project → 选该仓库，框架选 Next.js，默认设置即可
-3. 在 Vercel 的 Environment Variables 里填 `KLING_ACCESS_KEY` /
-   `KLING_SECRET_KEY`（不要填进代码里）；不填就是演示模式
-4. Deploy
+Vercel 手机号验证卡住后改走 Cloudflare。本项目用官方推荐的
+`@opennextjs/cloudflare` 适配器跑在 Cloudflare Workers 上
+（Cloudflare 现在把 Next.js 全栈应用部署到 Workers，而不是旧的 Pages 静态托管）。
 
-**Vercel 部署的已知限制（MVP 阶段）：**
-- 任务状态存在 `data/tasks.json`，Vercel Serverless 的文件系统是临时的、
-  多实例之间不共享，`setTimeout` 轮询也可能随函数实例回收而中断。
-  所以 Vercel 上部署的只是“能打开、能走通演示流程”的版本，
-  真实模式要稳定跑，必须先接 Supabase + 队列 / Webhook（见下节）。
-- 本地 `npm run dev` / `npm start` 是完整可用的，轮询和 Mock 都正常。
+从 GitHub 导入（演示模式不需要任何环境变量）：
+
+1. 登录 Cloudflare 控制台 → **Workers & Pages** → **Create** →
+   **Workers** → **Connect to Git**（如界面显示 Pages 入口，选连接 Git 仓库的那个）
+2. 授权 GitHub，选仓库 `tonjohnson763-glitch/ai-image-to-video-website`，分支 `main`
+3. 项目名填 `ai-image-to-video-website`（要和 `wrangler.jsonc` 里的 `name` 一致）
+4. 构建设置：
+   - Build command: `npx opennextjs-cloudflare build`
+   - Deploy command: `npx wrangler deploy`
+   （如果界面只有一栏构建命令、部署走 wrangler 配置，就只填构建命令；
+   根目录留空 / `.`，不要选静态站的输出目录）
+5. 点部署。演示模式不填环境变量即可；真实模式再在
+   Settings → Variables and Secrets 里加 `KLING_ACCESS_KEY` / `KLING_SECRET_KEY`
+   （以及可选的 `KLING_API_BASE_URL`、`KLING_MODEL`），千万不要提交进 Git。
+
+本地验证 Workers 运行时：
+
+```bash
+npm run preview   # opennextjs-cloudflare build + preview（本地 Workers 运行时）
+# 或已构建后：npx wrangler dev
+```
+
+**Cloudflare 演示版的已知限制（MVP 阶段）：**
+- 任务状态存在进程内内存 Map（`src/lib/tasks.ts`），不是数据库：
+  演示模式的进度按创建时间现算、任务 id 编码了创建时间，所以跨实例也能查；
+  但 prompt 等详情在实例回收后会丢，正式版必须换 D1 / KV / Supabase。
+- 没有后台定时器：演示进度按时间戳算，真实模式在状态接口被轮询时实时查可灵。
+  真实模式没有密钥、尚未实测。
+- 服务端每天 200 个任务的计数只在本实例内有效，不是真正的全站限流。
 
 ## 技术栈与结构
 
 - Next.js 16（App Router）+ TypeScript + React 19 + Tailwind CSS 4
-- 没有额外依赖（除脚手架自带的 next / react / tailwind）
+- Cloudflare 适配：`@opennextjs/cloudflare` + `wrangler`（devDependency）
 
 ```
 src/app/page.tsx              首页（上传、提示词、时长/比例、进度、播放下载、历史）
@@ -103,17 +123,17 @@ src/app/layout.tsx            布局与标题（中文）
 src/app/api/generate/route.ts POST /api/generate（multipart，创建任务）
 src/app/api/status/[id]/route.ts GET /api/status/[id]（查任务状态）
 src/app/api/mode/route.ts     GET /api/mode（演示/真实模式）
-src/lib/tasks.ts              任务存储（本地 data/tasks.json，MVP 专用）
-src/lib/kling.ts              可灵客户端（JWT 签发、提交、查询、轮询）
-src/lib/mock.ts               演示模式模拟进度
-public/demo.mp4               演示模式占位视频（MDN CC0）
-data/tasks.json               运行时生成的任务记录（已忽略，不提交）
+src/lib/tasks.ts              任务存储（进程内内存 Map，演示专用；正式版换 D1/KV/Supabase）
+src/lib/kling.ts              可灵客户端（JWT 签发、提交、单次查询；状态接口轮询时实时查）
+src/lib/mock.ts               演示模式按时间戳算进度 + MDN CC0 示例视频公开地址
+wrangler.jsonc                Cloudflare Workers 配置（nodejs_compat）
+open-next.config.ts           OpenNext Cloudflare 适配器配置
 ```
 
 ## 还没做的事（下一步清单）
 
-- [ ] 账号系统 + Supabase（替代 `data/tasks.json`，做用户隔离、持久化、备份）
-- [ ] 真实模式的稳定任务推进：用队列 / Webhook 代替 `setTimeout` 轮询
+- [ ] 账号系统 + D1/KV/Supabase（替代内存 Map，做用户隔离、持久化、备份）
+- [ ] 真实模式实测（配 Kling 密钥后验证提交/查询）；量大后再考虑队列 / Webhook
 - [ ] 微信支付 / 支付宝商户号（要先办个体工商户执照，现在没有执照开不了商户号）
 - [ ] 积分 / 套餐收费（按成本 2-3 倍定价，失败的生成不扣用户钱）
 - [ ] ICP 备案（服务器放国内才需要）

@@ -4,6 +4,9 @@
 import { NextResponse } from "next/server";
 import { getKlingConfig, getMode } from "@/lib/kling";
 
+// 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
+export const dynamic = "force-dynamic";
+
 
 export async function GET() {
   return NextResponse.json({
