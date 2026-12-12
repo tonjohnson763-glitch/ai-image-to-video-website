@@ -78,6 +78,16 @@ async function openSqlite(): Promise<DatabaseLike | null> {
         expires_at TEXT NOT NULL, created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+      CREATE TABLE IF NOT EXISTS image_tasks (
+        id TEXT PRIMARY KEY, prompt TEXT NOT NULL DEFAULT '',
+        aspect TEXT NOT NULL DEFAULT '9:16', speed TEXT NOT NULL DEFAULT 'relax',
+        action TEXT NOT NULL DEFAULT 'generate', source_task_id TEXT,
+        source_index INTEGER, mode TEXT NOT NULL DEFAULT 'mock',
+        status TEXT NOT NULL DEFAULT 'queued', provider_task_id TEXT,
+        images_json TEXT, error TEXT, user_id TEXT,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_image_tasks_user ON image_tasks(user_id, created_at);
       CREATE TABLE IF NOT EXISTS hot_prompts (
         id INTEGER PRIMARY KEY AUTOINCREMENT, rank INTEGER NOT NULL,
         title TEXT NOT NULL, category TEXT NOT NULL, prompt TEXT NOT NULL,
@@ -350,4 +360,75 @@ export async function listHotPrompts(): Promise<HotPrompt[] | null> {
   } catch {
     return null;
   }
+}
+
+// ---------- MJ 出图任务（image_tasks，见 migrations/0003_image.sql） ----------
+
+export interface ImageTask {
+  id: string; prompt: string; aspect: string; speed: string;
+  action: string; sourceTaskId: string | null; sourceIndex: number | null;
+  mode: string; status: string; providerTaskId: string | null;
+  images: string[]; error: string | null; userId: string | null;
+  createdAt: string; updatedAt: string;
+}
+
+interface ImageTaskRow {
+  id: string; prompt: string; aspect: string; speed: string; action: string;
+  source_task_id: string | null; source_index: number | null; mode: string;
+  status: string; provider_task_id: string | null; images_json: string | null;
+  error: string | null; user_id: string | null;
+  created_at: string; updated_at: string;
+}
+
+function mapImageTask(row: ImageTaskRow): ImageTask {
+  let images: string[] = [];
+  try { const p = JSON.parse(row.images_json ?? "[]"); if (Array.isArray(p)) images = p.filter((x) => typeof x === "string"); } catch { /* 坏 JSON 当空 */ }
+  return {
+    id: row.id, prompt: row.prompt ?? "", aspect: row.aspect, speed: row.speed,
+    action: row.action, sourceTaskId: row.source_task_id ?? null,
+    sourceIndex: row.source_index ?? null, mode: row.mode, status: row.status,
+    providerTaskId: row.provider_task_id ?? null, images,
+    error: row.error ?? null, userId: row.user_id ?? null,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+
+export async function saveImageTask(t: ImageTask): Promise<void> {
+  try {
+    const db = await getDb();
+    if (!db) return;
+    await db.prepare(
+      `INSERT OR REPLACE INTO image_tasks
+       (id,prompt,aspect,speed,action,source_task_id,source_index,mode,status,provider_task_id,images_json,error,user_id,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).bind(t.id, t.prompt, t.aspect, t.speed, t.action, t.sourceTaskId, t.sourceIndex,
+      t.mode, t.status, t.providerTaskId, JSON.stringify(t.images), t.error, t.userId,
+      t.createdAt, t.updatedAt).run();
+  } catch { /* 数据库不可用不影响出图主流程 */ }
+}
+
+export async function getImageTask(id: string): Promise<ImageTask | null> {
+  try {
+    const db = await getDb();
+    if (!db) return null;
+    const row = await db.prepare("SELECT * FROM image_tasks WHERE id = ?").bind(id).first<ImageTaskRow>();
+    return row ? mapImageTask(row) : null;
+  } catch { return null; }
+}
+
+export async function updateImageTask(id: string, patch: Partial<ImageTask>): Promise<void> {
+  const cur = await getImageTask(id);
+  if (!cur) return;
+  await saveImageTask({ ...cur, ...patch, id, updatedAt: new Date().toISOString() });
+}
+
+export async function listUserImageTasks(userId: string): Promise<ImageTask[]> {
+  try {
+    const db = await getDb();
+    if (!db) return [];
+    const { results } = await db.prepare(
+      "SELECT * FROM image_tasks WHERE user_id = ? ORDER BY created_at DESC LIMIT 50",
+    ).bind(userId).all<ImageTaskRow>();
+    return (results ?? []).map(mapImageTask);
+  } catch { return []; }
 }

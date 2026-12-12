@@ -20,8 +20,9 @@ export function videoCredits(modelId:string, duration:number){
   return Math.round(m.credits5s*duration/5*10)/10;
 }
 export interface ImageModel { id:string; name:string; desc:string; credits:number; badge?:string; }
+// MJ V8.2 经第三方 BeatAPI 接口接入（非 Midjourney 官方 API）。
+// 成本（2026-12-12 文档）：relax $0.055/次出 4 张、fast $0.08/次、upscale $0.02/次。
 export const IMAGE_MODELS: ImageModel[] = [
-  { id:"image-relax", name:"文生图 · Relax", desc:"排队生成，适合试稿与批量出图", credits:0.3 },
-  { id:"image-fast", name:"文生图 · Fast", desc:"快速生成，日常创作主力档", badge:"推荐", credits:0.5 },
-  { id:"image-turbo", name:"文生图 · Turbo", desc:"优先通道，适合赶稿与商用交付", credits:0.7 },
+  { id:"mj-relax", name:"MJ V8.2 · Relax", desc:"一次出 4 张 · 约 2-5 分钟 · 适合试稿与批量出图", credits:0.3 },
+  { id:"mj-fast", name:"MJ V8.2 · Fast", desc:"一次出 4 张 · 约 1-3 分钟 · 日常创作主力档", badge:"推荐", credits:0.5 },
 ];

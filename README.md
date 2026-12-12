@@ -315,3 +315,30 @@ npx wrangler d1 execute ai-image-to-video-db --remote --command "SELECT rank,tit
   热门提示词种子相同，但生成任务、后续在 D1 里改的热门条目
   不会自动同步到香港服务器，反之亦然。正式切到香港后以 SQLite 为准，
   Cloudflare 演示站只作备用。
+
+## MJ 出图接入（BeatAPI 第三方接口，2026-12-12）
+
+图片页已接入 Midjourney V8.2，经第三方 BeatAPI 接口（**非 Midjourney 官方
+API**，官方无公开 API；第三方服务有停服/封号风险，正式收费前备选官方出图模型）。
+
+- 接口：`POST https://api.beatapi.io/v1/images/tasks`（model `mj-v8.2`，
+  action `generate` 一次出 4 张 / `upscale` 放大单张），
+  `GET /v1/tasks/{id}` 轮询，中位完成约 93 秒，结果图 7 天后删除。
+- 价格（2026-12-12 文档）：relax / relax_hd $0.055/次、fast $0.08/次、
+  fast_hd $0.11/次、upscale $0.02/次；失败/被拒不扣费。
+- 本站接口：`POST /api/image/generate`、`GET /api/image/status/[id]`、
+  `POST /api/image/upscale`、`GET /api/image/history`（登录云端历史）；
+  任务存 `image_tasks` 表（`migrations/0003_image.sql`，D1 与 SQLite 同结构）；
+  `/api/mode` 的 `providers.mj` 表示是否已配密钥。
+- 无密钥时演示模式：返回 4 张本地占位图并标注，不花钱。
+
+### Jordan 开通步骤
+
+1. 打开 https://beatapi.io 注册账号，充值（美元预付余额，建议先充 $5-10 试）。
+2. 在 BeatAPI Dashboard 创建 API Key（只显示一次，妥善保存，勿发聊天）。
+3. Cloudflare 后台 → Workers → `ai-image-to-video-website` → Settings →
+   Variables and Secrets → 新增 Secret：名称 `BEATAPI_API_KEY`，值填刚创建的密钥，
+   保存后重新部署（或等下次 push 自动部署）。
+4. 打开 https://keylife.cyou/api/mode 确认 `providers.mj` 为 `true`，
+   再到图片页生成一张测试（relax 一次约 $0.055）。
+5. 本地/Docker 测试：把密钥填进 `.env.local` 的 `BEATAPI_API_KEY=`（勿提交 Git）。
