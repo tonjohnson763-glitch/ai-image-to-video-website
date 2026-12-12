@@ -374,6 +374,7 @@ export default function Home() {
                       src={item.posterUrl}
                       alt={item.title}
                       loading="lazy"
+                      decoding="async"
                       className="h-28 w-full object-cover"
                     />
                   ) : (
