@@ -39,14 +39,14 @@ const globalStore = globalThis as typeof globalThis & {
   __i2vSqlite?: Promise<DatabaseLike | null>;
 };
 
-// 用 Function 构造动态 import，避免打包器（尤其 Cloudflare OpenNext）
-// 在构建时解析 node:sqlite / node:fs，Workers 上根本不会走到这里。
-const dynImport = new Function("specifier", "return import(specifier)") as (
-  specifier: string,
-) => Promise<Record<string, unknown>>;
-
 async function openSqlite(): Promise<DatabaseLike | null> {
   try {
+    // 用 Function 构造动态 import，避免打包器（尤其 Cloudflare OpenNext）
+    // 在构建时解析 node:sqlite / node:fs。必须懒构造：Workers 禁止
+    // eval/Function 构造，模块顶层执行会让所有 import 本文件的路由 500。
+    const dynImport = new Function("specifier", "return import(specifier)") as (
+      specifier: string,
+    ) => Promise<Record<string, unknown>>;
     const sqlite = await dynImport("node:sqlite");
     const fs = await dynImport("node:fs");
     const path = await dynImport("node:path");
@@ -116,7 +116,7 @@ function getSqlite(): Promise<DatabaseLike | null> {
 
 async function getBackend(): Promise<{ kind: DatabaseKind; db: DatabaseLike } | null> {
   // 显式设了 SQLITE_PATH（Docker 部署）时 SQLite 优先，避免本地影子 D1 绑定抢先
-  if (process.env.SQLITE_PATH) {
+  if (typeof process !== "undefined" && process.env?.SQLITE_PATH) {
     const sqlite = await getSqlite();
     if (sqlite) return { kind: "sqlite", db: sqlite };
   }
