@@ -26,6 +26,8 @@ export interface Task {
   error: string | null;
   createdAt: string;
   updatedAt: string;
+  /** 登录用户 id；游客任务为 null/undefined。 */
+  userId?: string | null;
 }
 
 const globalStore = globalThis as typeof globalThis & { __i2vTasks?: Map<string, Task> };

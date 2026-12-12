@@ -4,7 +4,7 @@
 //    文件路径 env SQLITE_PATH 或默认 ./data/app.db，自动建目录/建表，
 //    hot_prompts 为空时用静态 12 条种子填充。两边数据不互通。
 // 所有函数静默兜底不抛错；SQLite 懒加载，构建时不打开数据库。
-// 表结构见 migrations/0001_init.sql。
+// 表结构见 migrations/0001_init.sql（任务/热门提示词）与 0002_auth.sql（账号/会话）。
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Task, TaskMode, TaskStatus } from "@/lib/tasks";
@@ -65,9 +65,19 @@ async function openSqlite(): Promise<DatabaseLike | null> {
         aspect TEXT NOT NULL, mode TEXT NOT NULL, model TEXT,
         status TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0,
         video_url TEXT, image_name TEXT, provider_task_id TEXT, error TEXT,
-        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, user_id TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_tasks_created ON generation_tasks(created_at);
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL, salt TEXT NOT NULL,
+        credits INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+        expires_at TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
       CREATE TABLE IF NOT EXISTS hot_prompts (
         id INTEGER PRIMARY KEY AUTOINCREMENT, rank INTEGER NOT NULL,
         title TEXT NOT NULL, category TEXT NOT NULL, prompt TEXT NOT NULL,
@@ -78,6 +88,9 @@ async function openSqlite(): Promise<DatabaseLike | null> {
         author TEXT, source_url TEXT, poster_url TEXT, code TEXT
       );
     `);
+    // 旧 SQLite 库没有 user_id 列时补列（新库建表已含，重复执行会报错，忽略）
+    try { raw.exec("ALTER TABLE generation_tasks ADD COLUMN user_id TEXT;"); } catch { /* 已有该列 */ }
+    try { raw.exec("CREATE INDEX IF NOT EXISTS idx_tasks_user ON generation_tasks(user_id, created_at);"); } catch { /* 忽略 */ }
     const count = raw.prepare("SELECT COUNT(*) AS n FROM hot_prompts").get() as { n: number };
     if (!count || count.n === 0) {
       const insert = raw.prepare(
@@ -143,25 +156,42 @@ export async function hasDatabase(): Promise<boolean> {
   return (await getBackend()) !== null;
 }
 
-export async function saveTaskToDb(task: Task): Promise<void> {
+export async function saveTaskToDb(task: Task, userId?: string | null): Promise<void> {
   try {
     const db = await getDb();
     if (!db) return;
     await db
       .prepare(
         `INSERT OR REPLACE INTO generation_tasks
-         (id,prompt,duration,aspect,mode,model,status,progress,video_url,image_name,provider_task_id,error,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         (id,prompt,duration,aspect,mode,model,status,progress,video_url,image_name,provider_task_id,error,created_at,updated_at,user_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .bind(
         task.id, task.prompt, task.duration, task.aspect, task.mode,
         task.model ?? null, task.status, task.progress, task.videoUrl,
         task.imageName, task.providerTaskId, task.error,
-        task.createdAt, task.updatedAt,
+        task.createdAt, task.updatedAt, userId ?? task.userId ?? null,
       )
       .run();
   } catch {
     // 数据库不可用不影响生成主流程
+  }
+}
+
+/** 登录用户的云端历史：最近 50 条生成任务（跨设备）。 */
+export async function listUserTasks(userId: string): Promise<Task[]> {
+  try {
+    const db = await getDb();
+    if (!db) return [];
+    const { results } = await db
+      .prepare(
+        "SELECT * FROM generation_tasks WHERE user_id = ? ORDER BY created_at DESC LIMIT 50",
+      )
+      .bind(userId)
+      .all<TaskRow>();
+    return (results ?? []).map(rowToTask);
+  } catch {
+    return [];
   }
 }
 
@@ -218,6 +248,29 @@ interface TaskRow {
   error: string | null;
   created_at: string;
   updated_at: string;
+  user_id?: string | null;
+}
+
+function rowToTask(row: TaskRow): Task {
+  return {
+    id: row.id,
+    prompt: row.prompt ?? "",
+    duration: row.duration === 10 ? 10 : 5,
+    aspect: row.aspect === "16:9" ? "16:9" : "9:16",
+    mode: (["mock", "kling", "seedance"].includes(row.mode) ? row.mode : "mock") as TaskMode,
+    status: (["queued", "processing", "completed", "failed"].includes(row.status)
+      ? row.status
+      : "processing") as TaskStatus,
+    progress: typeof row.progress === "number" ? row.progress : 0,
+    videoUrl: row.video_url ?? null,
+    imageName: row.image_name ?? null,
+    providerTaskId: row.provider_task_id ?? null,
+    model: row.model ?? undefined,
+    error: row.error ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    userId: row.user_id ?? null,
+  };
 }
 
 export async function getTaskFromDb(id: string): Promise<Task | null> {
@@ -228,25 +281,7 @@ export async function getTaskFromDb(id: string): Promise<Task | null> {
       .prepare("SELECT * FROM generation_tasks WHERE id = ?")
       .bind(id)
       .first<TaskRow>();
-    if (!row) return null;
-    return {
-      id: row.id,
-      prompt: row.prompt ?? "",
-      duration: row.duration === 10 ? 10 : 5,
-      aspect: row.aspect === "16:9" ? "16:9" : "9:16",
-      mode: (["mock", "kling", "seedance"].includes(row.mode) ? row.mode : "mock") as TaskMode,
-      status: (["queued", "processing", "completed", "failed"].includes(row.status)
-        ? row.status
-        : "processing") as TaskStatus,
-      progress: typeof row.progress === "number" ? row.progress : 0,
-      videoUrl: row.video_url ?? null,
-      imageName: row.image_name ?? null,
-      providerTaskId: row.provider_task_id ?? null,
-      model: row.model ?? undefined,
-      error: row.error ?? null,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
+    return row ? rowToTask(row) : null;
   } catch {
     return null;
   }

@@ -12,6 +12,7 @@ import { isKlingConfigured, submitImage2Video } from "@/lib/kling";
 import { isSeedanceConfigured, submitSeedance } from "@/lib/seedance";
 import { VIDEO_MODELS } from "@/lib/models";
 import { saveTaskToDb } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
@@ -27,6 +28,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // 登录用户任务绑定 user_id 进云端历史；游客保持原样（每天 3 次浏览器限额）
+    const user = await getCurrentUser(req).catch(() => null);
     const form = await req.formData();
     const image = form.get("image");
     const prompt = String(form.get("prompt") ?? "").trim();
@@ -68,7 +71,7 @@ export async function POST(req: NextRequest) {
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
         mode, imageName: image.name, model: modelDef.id,
       });
-      await saveTaskToDb(task);
+      await saveTaskToDb(task, user?.id ?? null);
       return NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
     }
 
@@ -91,7 +94,7 @@ export async function POST(req: NextRequest) {
         prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
         mode, imageName: image.name, providerTaskId, model: modelDef.id,
       });
-      await saveTaskToDb(task);
+      await saveTaskToDb(task, user?.id ?? null);
       return NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
     } catch (e) {
       const task = createTask({
@@ -102,7 +105,7 @@ export async function POST(req: NextRequest) {
         status: "failed",
         error: e instanceof Error ? e.message : "提交给模型服务时出错",
       });
-      await saveTaskToDb(failedTask ?? task);
+      await saveTaskToDb(failedTask ?? task, user?.id ?? null);
       return NextResponse.json({ id: task.id, mode, status: "failed" });
     }
   } catch (e) {

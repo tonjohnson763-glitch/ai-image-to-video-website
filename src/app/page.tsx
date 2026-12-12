@@ -16,6 +16,7 @@ import {
   PROMPT_TIPS,
 } from "@/lib/presets";
 import { VIDEO_MODELS, videoCredits } from "@/lib/models";
+import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import {
   HOT_PROMPTS_FALLBACK,
   HOT_PROMPTS_SOURCE,
@@ -33,8 +34,9 @@ interface HistoryItem {
   prompt: string;
   duration: number;
   aspect: string;
-  videoUrl: string;
+  videoUrl: string | null;
   mode: string;
+  status?: string;
   createdAt: string;
 }
 
@@ -95,7 +97,30 @@ export default function Home() {
   );
   const [dragOver, setDragOver] = useState(false);
   const [hotPrompts, setHotPrompts] = useState<HotPrompt[]>(HOT_PROMPTS_FALLBACK);
+  const [user, setUser] = useState<AuthUserInfo | null>(null);
+
+  // 登录后历史从云端加载（跨设备）；退出恢复本浏览器 localStorage 记录。
+  // 本地旧记录不强制迁移到账号。
+  const loadCloudHistory = useCallback(async () => {
+    try {
+      const res = await fetch("/api/history");
+      if (!res.ok) return;
+      const data = (await res.json()) as { items?: HistoryItem[] };
+      if (Array.isArray(data.items)) setHistory(data.items);
+    } catch { /* 网络抖动保留现有列表 */ }
+  }, []);
+
+  const handleAuthChange = useCallback((next: AuthUserInfo | null) => {
+    setUser(next);
+    userRef.current = next;
+    if (next) {
+      loadCloudHistory();
+    } else {
+      setHistory(readHistory());
+    }
+  }, [loadCloudHistory]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const userRef = useRef<AuthUserInfo | null>(null);
 
   // 只读运行模式（异步请求后才 setState，不触发 lint 规则）
   useEffect(() => {
@@ -187,11 +212,15 @@ export default function Home() {
               mode: data.mode ?? mode,
               createdAt: data.createdAt ?? new Date().toISOString(),
             };
-            setHistory((old) => {
-              const next = [item, ...old].slice(0, 10);
-              localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
-              return next;
-            });
+            if (userRef.current) {
+              loadCloudHistory();
+            } else {
+              setHistory((old) => {
+                const next = [item, ...old].slice(0, 10);
+                localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+                return next;
+              });
+            }
           }
         } else if (data.status === "failed") {
           setGenerating(false);
@@ -290,6 +319,7 @@ export default function Home() {
             </a>
           </div>
           <div className="flex flex-col items-end gap-2">
+            <AuthBar user={user} onAuthChange={handleAuthChange} />
             <span
               className={`rounded-full px-3 py-1 text-xs font-medium ${
                 mode === "mock"
@@ -640,14 +670,18 @@ export default function Home() {
         {/* 历史记录 */}
         <section className="mt-6 rounded-2xl bg-[#1a1712] p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">最近生成（保存在本浏览器）</h2>
-            {history.length > 0 && (
+            <h2 className="font-semibold">
+              {user ? "我的生成记录（云端保存，跨设备）" : "最近生成（保存在本浏览器）"}
+            </h2>
+            {!user && history.length > 0 && (
               <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }}
                 className="text-xs text-neutral-400 hover:text-red-300">清空记录</button>
             )}
           </div>
           {history.length === 0 ? (
-            <p className="text-sm text-neutral-400">暂无记录，生成完成后会显示在这里。</p>
+            <p className="text-sm text-neutral-400">
+              {user ? "暂无云端记录，生成完成后会保存在这里，换设备登录也能看到。" : "暂无记录，生成完成后会显示在这里。登录账号后记录保存在云端，换设备也能看。"}
+            </p>
           ) : (
             <ul className="space-y-3">
               {history.map((item) => (
@@ -659,7 +693,8 @@ export default function Home() {
                     <p className="truncate text-sm">{item.prompt}</p>
                     <p className="mt-1 text-xs text-neutral-500">
                       {item.duration} 秒 · {item.aspect} ·{" "}
-                      {item.mode === "mock" ? "演示" : item.mode} ·{" "}
+                      {item.mode === "mock" ? "演示" : item.mode}
+                      {item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} ·{" "}
                       {new Date(item.createdAt).toLocaleString("zh-CN")}
                     </p>
                   </div>
@@ -671,11 +706,15 @@ export default function Home() {
                       onClick={async () => { try { await navigator.clipboard.writeText(item.prompt); setCopiedId(item.id); } catch {} }}
                       className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-neutral-600">
                       {copiedId === item.id ? "已复制" : "复制提示词"}</button>
-                    <a href={item.videoUrl} download={`图生视频-${item.id.slice(0, 8)}.mp4`}
-                      className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-neutral-600">下载</a>
-                    <button type="button"
-                      onClick={() => setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; })}
-                      className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-red-500/40">删除</button>
+                    {item.videoUrl && (
+                      <a href={item.videoUrl} download={`图生视频-${item.id.slice(0, 8)}.mp4`}
+                        className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-neutral-600">下载</a>
+                    )}
+                    {!user && (
+                      <button type="button"
+                        onClick={() => setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; })}
+                        className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-red-500/40">删除</button>
+                    )}
                   </div>
                 </li>
               ))}
@@ -684,7 +723,7 @@ export default function Home() {
         </section>
 
         <footer className="mt-6 text-center text-xs leading-relaxed text-neutral-500">
-          多模型演示版 · 未接支付、未做账号登录 · 演示模式不产生任何费用 · 接通模型后按官方计价，付款前请先核对价格
+          多模型演示版 · 已支持账号登录、云端保存记录 · 未接支付 · 演示模式不产生任何费用 · 接通模型后按官方计价，付款前请先核对价格
         </footer>
       </div>
     </main>
