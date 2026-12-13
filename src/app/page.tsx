@@ -300,433 +300,280 @@ export default function Home() {
             ? "生成失败"
             : "";
 
-  return (
-    <main className="min-h-screen bg-[#12100d] text-neutral-100">
-      <div className="mx-auto max-w-5xl px-4 py-8">
-        {/* 顶栏 */}
-        <header className="mb-8 flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs tracking-[0.3em] text-amber-400">VIDEO / 生成</p>
-            <h1 className="mt-1 text-3xl font-bold">让画面动起来</h1>
-            <p className="mt-1 text-sm text-neutral-400">
-              多模型聚合创作台：选模型、传图片、写提示词，生成短视频 · 演示定价，未接支付
-            </p>
-            <a
-              href="/canvas"
-              className="mt-3 inline-block rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-400"
-            >
-              打开无限画布 →
-            </a>
-          </div>
-          <div className="flex flex-col items-end gap-2">
-            <AuthBar user={user} onAuthChange={handleAuthChange} />
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-medium ${
-                mode === "mock"
-                  ? "bg-amber-500/20 text-amber-300"
-                  : "bg-emerald-500/20 text-emerald-300"
-              }`}
-            >
-              {providers[VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance"]
-                ? `真实模式 · ${VIDEO_MODELS.find(m=>m.id===modelId)?.name}`
-                : `演示模式 · ${VIDEO_MODELS.find(m=>m.id===modelId)?.name}（未接密钥，返回示例视频）`}
-            </span>
-            <span className="rounded-full bg-neutral-800 px-3 py-1 text-xs text-neutral-300">
-              今日剩余免费次数：{remaining} / {DAILY_LIMIT}
-            </span>
-          </div>
-        </header>
+  const selectedModel = VIDEO_MODELS.find((m) => m.id === modelId);
 
-        {/* 热门提示词栏：内容来自 GitHub apimodels/muse-video-prompts，保留作者与原帖 */}
-        <section className="mb-6">
-          <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-            <h2 className="text-lg font-semibold">🔥 热门提示词</h2>
-            <p className="text-xs text-neutral-500">
-              来源{" "}
-              <a
-                href={HOT_PROMPTS_SOURCE.url}
-                target="_blank"
-                rel="noreferrer"
-                className="text-amber-400 hover:underline"
-              >
-                GitHub {HOT_PROMPTS_SOURCE.name}
-              </a>
-              （{HOT_PROMPTS_SOURCE.credit}），提示词归原作者，商用前请核对原帖
-            </p>
+  return (
+    <main className="min-h-screen bg-[#0d0d0f] text-neutral-100">
+      {/* 顶栏：项目名 / 模式 / 额度 / 账号（LibTV 式：左项目、右积分与头像） */}
+      <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#0d0d0f]/90 px-4 py-3 backdrop-blur">
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-lg font-black text-black">K</span>
+          <div>
+            <h1 className="text-base font-bold leading-tight">未命名项目 · 图生视频</h1>
+            <p className="text-xs text-neutral-500">多模型聚合创作台 · 演示定价，未接支付</p>
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            {hotPrompts.map((item) => (
-              <article
-                key={`${item.rank}-${item.code}`}
-                role="button"
-                tabIndex={0}
-                title="点击填入生成表单"
-                onClick={() => applyHotPrompt(item)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") applyHotPrompt(item);
-                }}
-                className="w-44 shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-[#1a1712] transition hover:border-amber-400/60"
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`rounded-full px-3 py-1 text-xs font-medium ${mode === "mock" ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}>
+            {providers[selectedModel?.provider ?? "seedance"]
+              ? `真实模式 · ${selectedModel?.name}`
+              : `演示模式 · ${selectedModel?.name}（未接密钥，返回示例视频）`}
+          </span>
+          <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-neutral-200">
+            ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
+          </span>
+          <AuthBar user={user} onAuthChange={handleAuthChange} />
+        </div>
+      </header>
+
+      {/* 中央画布区：点阵背景 + 图片节点 → 视频节点 */}
+      <section
+        className="relative px-4 py-8"
+        style={{ backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.13) 1px, transparent 1px)", backgroundSize: "22px 22px" }}
+      >
+        <div className="mx-auto flex max-w-5xl flex-col items-stretch justify-center gap-4 md:flex-row md:items-center">
+          {/* 图片节点 */}
+          <div className="w-full shrink-0 rounded-2xl border border-white/15 bg-[#17171a] shadow-2xl md:w-80">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
+              <span className="text-sm font-medium">🖼 图片节点</span>
+              <span className="text-xs text-neutral-500">首帧参考</span>
+            </div>
+            <div className="p-4">
+              <div
+                role="button" tabIndex={0}
+                onClick={() => inputRef.current?.click()}
+                onKeyDown={(e) => { if (e.key === "Enter") inputRef.current?.click(); }}
+                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => { e.preventDefault(); setDragOver(false); pickFile(e.dataTransfer.files?.[0]); }}
+                className={`flex min-h-52 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition ${dragOver ? "border-amber-400 bg-amber-500/10" : "border-neutral-700 hover:border-neutral-500"}`}
               >
-                <div className="relative">
-                  {item.posterUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={item.posterUrl}
-                      alt={item.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-28 w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-28 w-full items-center justify-center bg-neutral-800 text-2xl">🎬</div>
-                  )}
-                  <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-xs font-bold text-amber-300">
-                    #{item.rank}
-                  </span>
-                  <span className="absolute bottom-2 right-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-neutral-200">
-                    {item.duration}秒 · {item.aspect}
-                  </span>
+                {preview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={preview} alt="上传的图片预览" className="max-h-72 rounded-lg object-contain" />
+                ) : (
+                  <>
+                    <p className="text-3xl">＋</p>
+                    <p className="mt-2 text-sm text-neutral-300">点击或拖放图片到画布</p>
+                    <p className="mt-1 text-xs text-neutral-500">JPG / PNG / WebP，10MB 以内</p>
+                  </>
+                )}
+                <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={(e) => pickFile(e.target.files?.[0])} />
+              </div>
+              {imageFile && (
+                <p className="mt-2 text-xs text-neutral-400">
+                  已选：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}（点击上方更换）
+                  {imageDims && ((aspect === "9:16" && imageDims.w > imageDims.h) || (aspect === "16:9" && imageDims.h > imageDims.w)) ? (
+                    <span className="text-amber-300"> · 提醒：图片方向与所选比例不一致，可能裁切</span>
+                  ) : null}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* 连线箭头 */}
+          <div className="flex items-center justify-center text-amber-400">
+            <span className="hidden text-3xl md:inline">⟶</span>
+            <span className="text-2xl md:hidden">↓</span>
+          </div>
+
+          {/* 视频节点 */}
+          <div className="w-full shrink-0 rounded-2xl border border-white/15 bg-[#17171a] shadow-2xl md:w-80">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
+              <span className="text-sm font-medium">🎬 视频节点</span>
+              <span className="text-xs text-neutral-500">{selectedModel?.name} · {duration}秒 · {aspect}</span>
+            </div>
+            <div className="p-4">
+              {!taskId && !generating && (
+                <div className="flex min-h-52 flex-col items-center justify-center rounded-xl bg-black/40 p-4 text-center">
+                  <p className="text-3xl">▶</p>
+                  <p className="mt-2 text-sm text-neutral-400">在下方生成面板写好提示词，点「生成」后成片出现在这里</p>
+                  <a href="/canvas" className="mt-3 rounded-full bg-white/10 px-4 py-2 text-xs font-medium hover:bg-white/20">打开无限画布工作流 →</a>
                 </div>
-                <div className="space-y-1 p-3">
-                  <h3 className="line-clamp-2 min-h-10 text-sm font-medium leading-5">{item.title}</h3>
-                  <p className="text-xs text-neutral-400">
-                    {item.category} · {item.code}
+              )}
+              {taskId && status && status !== "completed" && (
+                <div className="flex min-h-52 flex-col justify-center">
+                  <p className="text-sm text-neutral-300">{statusText}</p>
+                  <div className="mt-3 h-3 overflow-hidden rounded-full bg-neutral-800">
+                    <div className="h-full bg-amber-500 transition-all" style={{ width: `${progress}%` }} />
+                  </div>
+                  <p className="mt-2 text-xs text-neutral-500">
+                    任务号：{taskId}{mode === "mock" ? " · 演示模式约 25 秒完成" : " · 真实生成通常 1-3 分钟，请勿关闭页面"}
                   </p>
-                  <p className="flex items-center justify-between text-xs text-neutral-500">
-                    <span className="truncate">{item.author}</span>
-                    <span>{item.uses.toLocaleString()} 次使用</span>
-                  </p>
-                  {item.sourceUrl && (
-                    <a
-                      href={item.sourceUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-block text-xs text-amber-400 hover:underline"
-                    >
-                      原帖 ↗
-                    </a>
+                </div>
+              )}
+              {status === "completed" && videoUrl && (
+                <div>
+                  <p className="mb-3 text-sm text-emerald-300">生成完成</p>
+                  <video src={videoUrl} controls loop playsInline className={`mx-auto w-full rounded-xl bg-black ${aspect === "9:16" ? "max-w-60" : ""}`} />
+                  <a href={videoUrl} download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`} className="mt-4 block rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400">下载视频</a>
+                  {mode === "mock" && (
+                    <p className="mt-3 text-xs leading-relaxed text-amber-300">演示模式提示：这段是公开示例视频，不是 AI 生成的。配置模型密钥后这里显示真实生成结果。</p>
                   )}
                 </div>
-              </article>
+              )}
+            </div>
+          </div>
+        </div>
+        <p className="mx-auto mt-5 max-w-5xl text-center text-xs text-neutral-600">画布式创作：图片节点 → 视频节点 · 更多节点编排去左侧「无限画布」</p>
+      </section>
+
+      {/* 底部生成面板（LibTV 式浮动控制坞） */}
+      <section className="mx-auto max-w-5xl px-4">
+        <div className="rounded-3xl border border-white/15 bg-[#17171a] p-5 shadow-2xl">
+          <div className="flex flex-wrap gap-2">
+            {VIDEO_MODELS.map((m) => (
+              <button key={m.id} type="button" onClick={() => setModelId(m.id)}
+                className={`rounded-full border px-4 py-2 text-sm transition ${modelId === m.id ? "border-amber-400 bg-amber-400/15 text-amber-200" : "border-white/10 bg-white/5 text-neutral-300 hover:border-white/30"}`}>
+                {m.name}{m.badge ? ` · ${m.badge}` : ""}{providers[m.provider] ? " · 已接通" : ""} · {videoCredits(m.id, duration)}⚡
+              </button>
             ))}
           </div>
-          <p className="text-xs text-neutral-500">点卡片把提示词、时长和比例填入下方表单，再上传图片即可生成。</p>
-        </section>
+          <p className="mt-2 text-xs text-neutral-500">{selectedModel?.desc} · {selectedModel?.maxDuration} · 积分⚡为演示标价，未接支付不扣费</p>
 
-        <div className="grid gap-6 md:grid-cols-2">
-          {/* 左：输入区 */}
-          <section className="rounded-2xl border border-white/10 bg-[#1a1712] p-5">
-            <h2 className="mb-1 font-semibold">选择模型</h2>
-            <p className="mb-3 text-xs text-neutral-500">积分⚡为演示标价，未接支付不扣费；真实成本以各官方控制台为准。</p>
-            <div className="space-y-2">
-              {VIDEO_MODELS.map(m=>(
-                <button key={m.id} type="button" onClick={()=>setModelId(m.id)}
-                  className={`w-full rounded-xl border p-3 text-left transition ${modelId===m.id?"border-amber-400 bg-amber-400/10":"border-white/10 bg-neutral-900 hover:border-white/30"}`}>
-                  <span className="flex items-center justify-between">
-                    <span className="font-medium">{m.name}{m.badge?` · ${m.badge}`:""}{providers[m.provider]?" · 已接通":""}</span>
-                    <span className="text-amber-400">{videoCredits(m.id,duration)} ⚡/{duration}秒</span>
-                  </span>
-                  <span className="mt-1 block text-xs text-neutral-400">{m.desc} · {m.maxDuration}</span>
-                </button>))}
-            </div>
-            <h2 className="mb-3 mt-6 font-semibold">1. 上传图片</h2>
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => inputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") inputRef.current?.click();
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                pickFile(e.dataTransfer.files?.[0]);
-              }}
-              className={`flex min-h-44 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition ${
-                dragOver
-                  ? "border-indigo-400 bg-amber-500/10"
-                  : "border-neutral-700 hover:border-neutral-500"
-              }`}
-            >
-              {preview ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={preview}
-                  alt="上传的图片预览"
-                  className="max-h-64 rounded-lg object-contain"
-                />
-              ) : (
-                <>
-                  <p className="text-neutral-300">点击选择图片，或拖放到这里</p>
-                  <p className="mt-1 text-xs text-neutral-500">
-                    JPG / PNG / WebP，10MB 以内
-                  </p>
-                </>
-              )}
-              <input
-                ref={inputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => pickFile(e.target.files?.[0])}
-              />
-            </div>
-            {imageFile && (
-              <p className="mt-2 text-xs text-neutral-400">
-                已选：{imageFile.name}
-                {imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}
-                （点击上方区域可更换）
-                {imageDims &&
-                ((aspect === "9:16" && imageDims.w > imageDims.h) ||
-                  (aspect === "16:9" && imageDims.h > imageDims.w)) ? (
-                  <span className="text-amber-300">
-                    {" "}· 提醒：图片方向与所选比例不一致，生成时可能裁切画面
-                  </span>
-                ) : null}
-              </p>
-            )}
-
-            <h2 className="mb-3 mt-6 font-semibold">2. 画面描述</h2>
-            <textarea
-              id="prompt-input"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              maxLength={500}
-              rows={4}
-              placeholder="例如：女孩在夜景阳台上轻轻转身，长发飘起，镜头缓慢推进"
-              className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm outline-none focus:border-amber-400"
-            />
-            <p className="mt-1 text-right text-xs text-neutral-500">
-              {prompt.length} / 500
-            </p>
-            <div className="mt-2 space-y-2">
+          <textarea
+            id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
+            maxLength={500} rows={3}
+            placeholder="描述画面怎么动：例如 女孩在夜景阳台上轻轻转身，长发飘起，镜头缓慢推进"
+            className="mt-4 w-full resize-none rounded-2xl border border-white/10 bg-black/40 p-4 text-sm outline-none focus:border-amber-400"
+          />
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
               {PROMPT_PRESETS.map((group) => (
-                <div key={group.category} className="flex flex-wrap items-center gap-2">
+                <span key={group.category} className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs text-neutral-500">{group.category}</span>
                   {group.presets.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      title={preset.prompt}
+                    <button key={preset.name} type="button" title={preset.prompt}
                       onClick={() => { setPrompt(preset.prompt); setError(null); }}
-                      className="rounded-full bg-neutral-800 px-3 py-1.5 text-xs text-neutral-200 hover:bg-amber-500 hover:text-white"
-                    >
+                      className="rounded-full bg-white/5 px-3 py-1.5 text-xs text-neutral-200 hover:bg-amber-500 hover:text-white">
                       {preset.name}
                     </button>
                   ))}
-                </div>
-              ))}
-              <p className="text-xs text-neutral-500">点预设填入提示词，可再自己改。</p>
-            </div>
-            <label className="mt-4 block text-xs text-neutral-400">
-              负面提示词（不想出现的画面，真实模式时发送给可灵）
-              <input
-                value={negativePrompt}
-                onChange={(e) => setNegativePrompt(e.target.value)}
-                maxLength={200}
-                className="mt-1 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm outline-none focus:border-amber-400"
-              />
-            </label>
-
-            <h2 className="mb-3 mt-6 font-semibold">3. 时长与比例</h2>
-            <div className="flex flex-wrap gap-2">
-              {([5, 10] as const).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDuration(d)}
-                  className={`rounded-full px-4 py-2 text-sm ${
-                    duration === d
-                      ? "bg-amber-500 text-white"
-                      : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
-                  }`}
-                >
-                  {d} 秒
-                </button>
-              ))}
-              <span className="mx-1 text-neutral-700">|</span>
-              {(["9:16", "16:9"] as const).map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  onClick={() => setAspect(a)}
-                  className={`rounded-full px-4 py-2 text-sm ${
-                    aspect === a
-                      ? "bg-amber-500 text-white"
-                      : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
-                  }`}
-                >
-                  {a} {a === "9:16" ? "竖屏" : "横屏"}
-                </button>
+                </span>
               ))}
             </div>
+            <span className="text-xs text-neutral-500">{prompt.length} / 500</span>
+          </div>
 
-            <h2 className="mb-3 mt-6 font-semibold">4. 运镜</h2>
-            <div className="flex flex-wrap gap-2">
-              {CAMERA_MOTIONS.map((c) => (
-                <button
-                  key={c.name}
-                  type="button"
-                  onClick={() => setCamera(c.name)}
-                  className={`rounded-full px-3 py-2 text-sm ${
-                    camera === c.name
-                      ? "bg-amber-500 text-white"
-                      : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
-                  }`}
-                >
-                  {c.name}
-                </button>
-              ))}
-            </div>
-            <p className="mt-3 text-xs text-neutral-500">
-              {`本次演示标价 ${videoCredits(modelId,duration)} ⚡（未接支付不扣费）。未接对应模型密钥时为演示模式，返回示例视频；接通后按官方 API 成本计费。`}
-              {" "}本次将消耗 1 次免费次数。
-            </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {([5, 10] as const).map((d) => (
+              <button key={d} type="button" onClick={() => setDuration(d)}
+                className={`rounded-full px-4 py-2 text-sm ${duration === d ? "bg-amber-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
+            ))}
+            {(["9:16", "16:9"] as const).map((a) => (
+              <button key={a} type="button" onClick={() => setAspect(a)}
+                className={`rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-amber-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{a} {a === "9:16" ? "竖屏" : "横屏"}</button>
+            ))}
+            <span className="mx-1 hidden text-neutral-700 sm:inline">|</span>
+            {CAMERA_MOTIONS.map((c) => (
+              <button key={c.name} type="button" onClick={() => setCamera(c.name)}
+                className={`rounded-full px-3 py-2 text-sm ${camera === c.name ? "bg-white text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{c.name}</button>
+            ))}
+          </div>
 
-            <button
-              type="button"
-              onClick={handleGenerate}
-              disabled={generating || remaining <= 0}
-              className="mt-6 w-full rounded-xl bg-amber-500 py-3 font-semibold text-white transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
-            >
-              {generating
-                ? "生成中…"
-                : remaining <= 0
-                  ? "今日免费次数已用完"
-                  : "生成视频"}
+          <label className="mt-4 block text-xs text-neutral-400">
+            负面提示词（不想出现的画面）
+            <input value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)} maxLength={200}
+              className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 p-3 text-sm outline-none focus:border-amber-400" />
+          </label>
+
+          <div className="mt-5 flex flex-wrap items-center gap-4">
+            <button type="button" onClick={handleGenerate} disabled={generating || remaining <= 0}
+              className="rounded-full bg-amber-500 px-10 py-3.5 text-base font-bold text-black transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400">
+              {generating ? "生成中…" : remaining <= 0 ? "今日免费次数已用完" : `✦ 生成 · ${videoCredits(modelId, duration)}⚡`}
             </button>
-            {error && (
-              <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">
-                {error}
-              </p>
-            )}
-          </section>
+            <p className="text-xs text-neutral-500">本次消耗 1 次免费次数 · 未接密钥时演示模式返回示例视频</p>
+          </div>
+          {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
+        </div>
+      </section>
 
-          {/* 右：结果区 */}
-          <section className="rounded-2xl bg-[#1a1712] p-5">
-            <h2 className="mb-3 font-semibold">生成结果</h2>
-            {!taskId && !generating && (
-              <p className="text-sm text-neutral-400">
-                还没有生成任务。上传图片、写好描述后点「生成视频」，这里会显示进度和成片。
-              </p>
-            )}
-            {taskId && status && status !== "completed" && (
-              <div>
-                <p className="text-sm text-neutral-300">{statusText}</p>
-                <div className="mt-3 h-3 overflow-hidden rounded-full bg-neutral-800">
-                  <div
-                    className="h-full bg-amber-500 transition-all"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-                <p className="mt-2 text-xs text-neutral-500">
-                  任务号：{taskId}
-                  {mode === "mock" ? " · 演示模式约 25 秒完成" : " · 真实生成通常需要 1-3 分钟，请勿关闭页面"}
-                </p>
+      {/* 创作精选：热门提示词网格 */}
+      <section className="mx-auto max-w-5xl px-4 py-10">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-xl font-bold">创作精选 · 热门提示词</h2>
+          <p className="text-xs text-neutral-500">
+            来源 <a href={HOT_PROMPTS_SOURCE.url} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline">GitHub {HOT_PROMPTS_SOURCE.name}</a>
+            （{HOT_PROMPTS_SOURCE.credit}），提示词归原作者，商用前请核对原帖 · 点卡片填入生成面板
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {hotPrompts.map((item) => (
+            <article key={`${item.rank}-${item.code}`} role="button" tabIndex={0} title="点击填入生成面板"
+              onClick={() => applyHotPrompt(item)}
+              onKeyDown={(e) => { if (e.key === "Enter") applyHotPrompt(item); }}
+              className="cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-[#17171a] transition hover:border-amber-400/60">
+              <div className="relative">
+                {item.posterUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={item.posterUrl} alt={item.title} loading="lazy" decoding="async" className="aspect-[4/5] w-full object-cover" />
+                ) : (
+                  <div className="flex aspect-[4/5] w-full items-center justify-center bg-neutral-800 text-3xl">🎬</div>
+                )}
+                <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-xs font-bold text-amber-300">#{item.rank}</span>
+                <span className="absolute bottom-2 right-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-neutral-200">{item.duration}秒 · {item.aspect}</span>
               </div>
-            )}
-            {status === "completed" && videoUrl && (
-              <div>
-                <p className="mb-3 text-sm text-emerald-300">生成完成</p>
-                <video
-                  src={videoUrl}
-                  controls
-                  loop
-                  playsInline
-                  className={`mx-auto w-full rounded-xl bg-black ${
-                    aspect === "9:16" ? "max-w-60" : ""
-                  }`}
-                />
-                <a
-                  href={videoUrl}
-                  download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`}
-                  className="mt-4 block rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400"
-                >
-                  下载视频
-                </a>
-                {mode === "mock" && (
-                  <p className="mt-3 text-xs leading-relaxed text-amber-300">
-                    演示模式提示：这段是本地公开示例视频，不是 AI 生成的。
-                    配置 Seedance / Kling 密钥后，这里会显示真实生成的视频。
-                  </p>
+              <div className="space-y-1 p-3">
+                <h3 className="line-clamp-2 min-h-10 text-sm font-medium leading-5">{item.title}</h3>
+                <p className="text-xs text-neutral-400">{item.category} · {item.code}</p>
+                <p className="flex items-center justify-between text-xs text-neutral-500">
+                  <span className="truncate">{item.author}</span>
+                  <span>{item.uses.toLocaleString()} 次使用</span>
+                </p>
+                {item.sourceUrl && (
+                  <a href={item.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-block text-xs text-amber-400 hover:underline">原帖 ↗</a>
                 )}
               </div>
-            )}
-          </section>
+            </article>
+          ))}
         </div>
+      </section>
 
-        <section className="mt-6 rounded-2xl bg-[#1a1712] p-5">
-          <h2 className="mb-3 font-semibold">怎么写效果更好</h2>
-          <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-300">
-            {PROMPT_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
-          </ul>
-        </section>
-
-        {/* 历史记录 */}
-        <section className="mt-6 rounded-2xl bg-[#1a1712] p-5">
+      {/* 历史记录 */}
+      <section className="mx-auto max-w-5xl px-4 pb-10">
+        <div className="rounded-3xl border border-white/10 bg-[#17171a] p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">
-              {user ? "我的生成记录（云端保存，跨设备）" : "最近生成（保存在本浏览器）"}
-            </h2>
+            <h2 className="font-semibold">{user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
             {!user && history.length > 0 && (
-              <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }}
-                className="text-xs text-neutral-400 hover:text-red-300">清空记录</button>
+              <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }} className="text-xs text-neutral-400 hover:text-red-300">清空记录</button>
             )}
           </div>
           {history.length === 0 ? (
-            <p className="text-sm text-neutral-400">
-              {user ? "暂无云端记录，生成完成后会保存在这里，换设备登录也能看到。" : "暂无记录，生成完成后会显示在这里。登录账号后记录保存在云端，换设备也能看。"}
-            </p>
+            <p className="text-sm text-neutral-400">{user ? "暂无云端记录，生成完成后保存在这里，换设备登录也能看。" : "暂无记录。登录账号后记录保存在云端，换设备也能看。"}</p>
           ) : (
             <ul className="space-y-3">
               {history.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-neutral-800 px-4 py-3"
-                >
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-black/30 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm">{item.prompt}</p>
                     <p className="mt-1 text-xs text-neutral-500">
-                      {item.duration} 秒 · {item.aspect} ·{" "}
-                      {item.mode === "mock" ? "演示" : item.mode}
-                      {item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} ·{" "}
-                      {new Date(item.createdAt).toLocaleString("zh-CN")}
+                      {item.duration} 秒 · {item.aspect} · {item.mode === "mock" ? "演示" : item.mode}
+                      {item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} · {new Date(item.createdAt).toLocaleString("zh-CN")}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
-                    <button type="button"
-                      onClick={() => { setPrompt(item.prompt); window.scrollTo({ top: 0, behavior: "smooth" }); }}
-                      className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-neutral-600">复用提示词</button>
-                    <button type="button"
-                      onClick={async () => { try { await navigator.clipboard.writeText(item.prompt); setCopiedId(item.id); } catch {} }}
-                      className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-neutral-600">
-                      {copiedId === item.id ? "已复制" : "复制提示词"}</button>
-                    {item.videoUrl && (
-                      <a href={item.videoUrl} download={`图生视频-${item.id.slice(0, 8)}.mp4`}
-                        className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-neutral-600">下载</a>
-                    )}
+                    <button type="button" onClick={() => { setPrompt(item.prompt); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="rounded-full bg-white/10 px-3 py-2 text-xs hover:bg-white/20">复用提示词</button>
+                    <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(item.prompt); setCopiedId(item.id); } catch {} }} className="rounded-full bg-white/10 px-3 py-2 text-xs hover:bg-white/20">{copiedId === item.id ? "已复制" : "复制提示词"}</button>
+                    {item.videoUrl && <a href={item.videoUrl} download={`图生视频-${item.id.slice(0, 8)}.mp4`} className="rounded-full bg-white/10 px-3 py-2 text-xs hover:bg-white/20">下载</a>}
                     {!user && (
-                      <button type="button"
-                        onClick={() => setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; })}
-                        className="rounded-full bg-neutral-700 px-3 py-2 text-xs hover:bg-red-500/40">删除</button>
+                      <button type="button" onClick={() => setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; })} className="rounded-full bg-white/10 px-3 py-2 text-xs hover:bg-red-500/40">删除</button>
                     )}
                   </div>
                 </li>
               ))}
             </ul>
           )}
-        </section>
-
-        <footer className="mt-6 text-center text-xs leading-relaxed text-neutral-500">
-          多模型演示版 · 已支持账号登录、云端保存记录 · 未接支付 · 演示模式不产生任何费用 · 接通模型后按官方计价，付款前请先核对价格
+          <details className="mt-5">
+            <summary className="cursor-pointer text-sm text-neutral-300">怎么写效果更好</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-400">
+              {PROMPT_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
+            </ul>
+          </details>
+        </div>
+        <footer className="mt-6 text-center text-xs leading-relaxed text-neutral-600">
+          多模型演示版 · 已支持账号登录、云端保存记录 · 未接支付 · 演示模式不产生任何费用
         </footer>
-      </div>
+      </section>
     </main>
   );
 }
