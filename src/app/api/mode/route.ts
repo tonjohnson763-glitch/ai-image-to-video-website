@@ -11,6 +11,7 @@ import { isBailianConfigured } from "@/lib/bailian";
 import { VIDEO_MODELS, IMAGE_MODELS } from "@/lib/models";
 import { hasDatabase } from "@/lib/db";
 import { isMjConfigured } from "@/lib/mj";
+import { isDeepSeekConfigured } from "@/lib/deepseek";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ export async function GET() {
     resolution: c.resolution,
     sound: c.sound,
     label: `${modelLabel} ${tierLabel} · ${c.resolution} · ${soundLabel}`,
-    providers: { seedance: isSeedanceConfigured() || isApimodelsConfigured(), apimodels: isApimodelsConfigured(), kling: isKlingConfigured(), wan: isBailianConfigured(), bailian: isBailianConfigured(), mj: isMjConfigured() },
+    providers: { seedance: isSeedanceConfigured() || isApimodelsConfigured(), apimodels: isApimodelsConfigured(), kling: isKlingConfigured(), wan: isBailianConfigured(), bailian: isBailianConfigured(), mj: isMjConfigured(), deepseek: isDeepSeekConfigured() },
     database: await hasDatabase(),
     videoModels: VIDEO_MODELS, imageModels: IMAGE_MODELS,
   });

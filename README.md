@@ -248,7 +248,9 @@ docker compose logs -f web
   Kling 3.0 Standard 9⚡/5秒、Wan2.2 开源档 3⚡/5秒（无声，筹备中）
 - 图片页：文生图 Relax 0.3⚡ / Fast 0.5⚡ / Turbo 0.7⚡ 每张，
   演示模式返回本地占位图并明确标注，不是 AI 生成、不是 MidJourney 官方服务
-- 助手页：本地模板拼提示词（舞蹈/带货/短剧/风景/文生图），
+- 助手页：文字模式 DeepSeek 真对话（`DEEPSEEK_API_KEY`，深度思考切 v4-pro，
+  无 Key 回退本地模板；游客 20 条/IP/天），「我的 Skill」本地存储
+  （新建/编辑/删除、导出/导入 JSON，预置舞蹈/带货/短剧），模板拼提示词（舞蹈/带货/短剧/风景/文生图），
   可复制或带到视频/图片页，不调外部接口
 - 后端按所选模型选 provider：Seedance 走火山方舟适配层
   `src/lib/seedance.ts`（`ARK_API_KEY`，模型默认

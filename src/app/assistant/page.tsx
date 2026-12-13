@@ -23,6 +23,21 @@ type Msg = { role: "user" | "ai"; text: string; typeLabel?: string; mode?: Mode}
 type Session = { id: string; title: string; msgs: Msg[]; updated: number; mode?: Mode};
 
 const LS_KEY = "assistant-sessions-v1";
+const LS_SKILL = "assistant-skills-v1";
+type Skill = { id: string; name: string; content: string };
+const PRESET_SKILLS: Skill[] = [
+{ id: "preset-dance", name: "舞蹈提示词", content: "你专写舞蹈视频生成提示词：先写人物与服装，再写动作分段（开场/中段/结尾定格）、表情、发丝与裙摆动态、背景、运镜、竖屏9:16。只输出一条可直接复制的提示词。" },
+{ id: "preset-commerce", name: "带货脚本", content: "你专写带货短视频脚本：3秒钩子开场、痛点、产品展示动作、卖点特写、结尾行动号召。输出分镜表（时间/画面/台词/字幕），口语化、不夸大功效。" },
+{ id: "preset-drama", name: "短剧分镜", content: "你专写短剧分镜提示词：每镜写景别、人物动作表情、台词、光影氛围、运镜，音画同步。输出编号分镜列表，每条可直接用于视频生成。" },
+];
+function loadSkills(): Skill[] {
+try {
+const raw = localStorage.getItem(LS_SKILL);
+if (!raw) return PRESET_SKILLS;
+const arr = JSON.parse(raw);
+return Array.isArray(arr) && arr.length ? arr : PRESET_SKILLS;
+} catch { return PRESET_SKILLS; }
+}
 const now = () => Date.now();
 
 function loadSessions(): Session[] {
@@ -48,6 +63,11 @@ const [voiceTip, setVoiceTip] = useState("");
 const [input, setInput] = useState("");
 const [sidebarOpen, setSidebarOpen] = useState(false);
 const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+const [skills, setSkills] = useState<Skill[]>(PRESET_SKILLS);
+const [activeSkillId, setActiveSkillId] = useState<string | null>(null);
+const [skillEditor, setSkillEditor] = useState<Skill | null>(null);
+const [sending, setSending] = useState(false);
+const importRef = useRef<HTMLInputElement>(null);
 const scrollRef = useRef<HTMLDivElement>(null);
 const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -55,6 +75,7 @@ useEffect(() => {
 const t = setTimeout(() => {
 const s = loadSessions();
 setSessions(s);
+setSkills(loadSkills());
 if (s.length) { setActiveId(s[0].id); if (s[0].mode) setMode(s[0].mode);}
 }, 0);
 return () => clearTimeout(t);
@@ -83,6 +104,36 @@ function deleteSession(id: string) {
 const next = sessions.filter((s) => s.id!== id);
 persist(next);
 if (activeId === id) setActiveId(next[0]?.id?? null);
+}
+
+const activeSkill = skills.find((k) => k.id === activeSkillId) ?? null;
+function persistSkills(next: Skill[]) {
+setSkills(next);
+try { localStorage.setItem(LS_SKILL, JSON.stringify(next)); } catch { /* ignore */ }
+}
+function saveSkill() {
+if (!skillEditor || !skillEditor.name.trim() || !skillEditor.content.trim()) return;
+const exists = skills.some((k) => k.id === skillEditor.id);
+persistSkills(exists ? skills.map((k) => k.id === skillEditor.id ? skillEditor : k) : [...skills, skillEditor]);
+setActiveSkillId(skillEditor.id);
+setSkillEditor(null);
+}
+function exportSkills() {
+const blob = new Blob([JSON.stringify(skills, null, 2)], { type: "application/json" });
+const a = document.createElement("a");
+a.href = URL.createObjectURL(blob);
+a.download = "keylife-skills.json";
+a.click();
+URL.revokeObjectURL(a.href);
+}
+async function importSkills(file: File) {
+try {
+const arr = JSON.parse(await file.text());
+if (!Array.isArray(arr)) return;
+const valid = arr.filter((k) => k && typeof k.name === "string" && typeof k.content === "string")
+.map((k, i) => ({ id: `import-${Date.now()}-${i}`, name: k.name.slice(0, 40), content: k.content.slice(0, 4000) }));
+if (valid.length) persistSkills([...skills, ...valid]);
+} catch { /* ignore */ }
 }
 
 function speak(text: string) {
@@ -139,6 +190,27 @@ return;
 } catch { /* 落回模板 */}
 }
 
+if (mode === "text") {
+// 文字模式走 DeepSeek 真对话（带当前 Skill 系统提示词）；无 Key 回退本地模板
+setSending(true);
+try {
+const history = msgs.slice(-11).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text.slice(0, 2000) }));
+const r = await fetch("/api/assistant/chat", {
+method: "POST", headers: { "Content-Type": "application/json" },
+body: JSON.stringify({ messages: [...history, { role: "user", content: subject }], deepThink, system: activeSkill?.content }),
+});
+const d = await r.json().catch(() => ({}));
+if (r.ok && d.text) { appendMsgs(userMsg, { role: "ai", text: d.text, mode }); return; }
+if (!d.demo) { appendMsgs(userMsg, { role: "ai", text: `⚠️ ${d.error || "助手暂时不可用"}`, mode }); return; }
+// demo：落回本地模板，下方加提示
+const demoNote = "（演示模式：未配置 DeepSeek 密钥，以下为本地模板）\n\n";
+appendMsgs(userMsg, { role: "ai", text: demoNote + t.tpl(subject), mode });
+return;
+} catch {
+appendMsgs(userMsg, { role: "ai", text: t.tpl(subject), mode });
+return;
+} finally { setSending(false); }
+}
 let prompt = t.tpl(subject);
 if (deepThink) {
 prompt += `\n\n主体：${subject}；动作分三段：开场定格建立画面 → 中段核心动作展开 → 结尾回眸/收势定格；环境层次：前景虚化点缀、中景主体、背景纵深；光线：主光方向明确、轮廓光勾边、环境光柔和填充；运镜：先固定 1 秒，再缓慢推进/环绕，结尾轻微拉远；质感：真实皮肤与布料纹理、发丝动态自然、画面稳定无抖动；负面：不要多余手指、不要面部变形、不要文字水印。`;
@@ -197,7 +269,32 @@ className="shrink-0 rounded px-1 text-neutral-500 opacity-0 hover:text-red-400 g
 </div>
 ))}
 </div>
-<div className="border-t border-white/10 p-3 text-xs text-neutral-500">本地模板生成，不调外部接口、不花钱。</div>
+<div className="border-t border-white/10 px-3 py-2.5">
+<div className="flex items-center justify-between">
+<p className="text-[11px] tracking-wider text-neutral-500">我的 Skill（本地存储）</p>
+<button type="button" onClick={() => setSkillEditor({ id: `skill-${Date.now()}`, name: "", content: "" })}
+className="text-xs text-blue-400 hover:text-blue-300">＋ 新建</button>
+</div>
+<div className="mt-1.5 max-h-36 space-y-0.5 overflow-y-auto">
+<button type="button" onClick={() => setActiveSkillId(null)}
+className={`block w-full truncate rounded-lg px-2 py-1.5 text-left text-sm ${!activeSkillId ? "bg-white/10 text-neutral-100" : "text-neutral-400 hover:bg-white/5"}`}>不使用 Skill</button>
+{skills.map((k) => (
+<div key={k.id} className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm ${k.id === activeSkillId ? "bg-blue-600/20 text-blue-300" : "text-neutral-400 hover:bg-white/5"}`}>
+<button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => setActiveSkillId(k.id)}>{k.name}</button>
+<button type="button" aria-label="编辑 Skill" onClick={() => setSkillEditor(k)} className="shrink-0 px-0.5 text-xs text-neutral-500 opacity-0 hover:text-neutral-200 group-hover:opacity-100">✎</button>
+<button type="button" aria-label="删除 Skill" onClick={() => { persistSkills(skills.filter((x) => x.id !== k.id)); if (activeSkillId === k.id) setActiveSkillId(null); }}
+className="shrink-0 px-0.5 text-neutral-500 opacity-0 hover:text-red-400 group-hover:opacity-100">✕</button>
+</div>
+))}
+</div>
+<div className="mt-1.5 flex gap-2">
+<button type="button" onClick={exportSkills} className="rounded-full bg-neutral-800 px-3 py-1 text-xs hover:bg-neutral-700">导出 JSON</button>
+<button type="button" onClick={() => importRef.current?.click()} className="rounded-full bg-neutral-800 px-3 py-1 text-xs hover:bg-neutral-700">导入 JSON</button>
+<input ref={importRef} type="file" accept="application/json" className="hidden"
+onChange={(e) => { const f = e.target.files?.[0]; if (f) importSkills(f); e.target.value = ""; }} />
+</div>
+</div>
+<div className="border-t border-white/10 p-3 text-xs text-neutral-500">文字模式 DeepSeek 真对话（深度思考=v4-pro）；Skill 与会话存本机浏览器。</div>
 </div>
 );
 
@@ -337,11 +434,29 @@ className={`flex h-10 w-10 items-center justify-center rounded-full border text-
 </div>
 </div>
 <p className="mt-1.5 text-center text-[11px] text-neutral-600">
-{voiceTip || `${MODES.find((m) => m.id === mode)?.label} · ${TYPES.find((t) => t.id === type)?.label}模板${deepThink? " · 深度细化": ""}${smartSearch? " · 搜热门提示词库": ""} · 回车发送`}
+{sending ? "DeepSeek 思考中…" : voiceTip || `${MODES.find((m) => m.id === mode)?.label}${activeSkill ? ` · Skill「${activeSkill.name}」` : ""} · ${TYPES.find((t) => t.id === type)?.label}模板${deepThink? " · 深度思考 v4-pro": ""}${smartSearch? " · 搜热门提示词库": ""} · 回车发送`}
 </p>
 </div>
 </div>
 </section>
+{skillEditor && (
+<div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 p-3 sm:items-center" onClick={() => setSkillEditor(null)}>
+<div className="w-full max-w-lg rounded-3xl bg-[#1c1c1e] p-5" onClick={(e) => e.stopPropagation()}>
+<h2 className="text-base font-medium">{skills.some((k) => k.id === skillEditor.id) ? "编辑 Skill" : "新建 Skill"}</h2>
+<input value={skillEditor.name} maxLength={40} placeholder="Skill 名称，如：舞蹈提示词"
+onChange={(e) => setSkillEditor({ ...skillEditor, name: e.target.value })}
+className="mt-3 w-full rounded-xl bg-black/50 px-3.5 py-2.5 text-sm outline-none placeholder:text-neutral-500" />
+<textarea value={skillEditor.content} rows={6} maxLength={4000} placeholder="系统提示词：告诉 AI 它是谁、按什么格式输出…"
+onChange={(e) => setSkillEditor({ ...skillEditor, content: e.target.value })}
+className="mt-2.5 w-full resize-none rounded-xl bg-black/50 px-3.5 py-2.5 text-sm outline-none placeholder:text-neutral-500" />
+<p className="mt-1.5 text-[11px] text-neutral-500">存浏览器 localStorage，可导出 JSON 备份；选中后对话自动带此设定。</p>
+<div className="mt-4 flex justify-end gap-2">
+<button type="button" onClick={() => setSkillEditor(null)} className="rounded-full bg-neutral-800 px-4 py-2 text-sm hover:bg-neutral-700">取消</button>
+<button type="button" onClick={saveSkill} className="rounded-full bg-blue-600 px-4 py-2 text-sm font-medium text-white">保存并启用</button>
+</div>
+</div>
+</div>
+)}
 </main>
 );
 }
