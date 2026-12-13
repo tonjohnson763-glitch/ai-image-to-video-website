@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { getKlingConfig, getMode, isKlingConfigured } from "@/lib/kling";
 import { isSeedanceConfigured } from "@/lib/seedance";
 import { isApimodelsConfigured } from "@/lib/apimodels";
+import { isBailianConfigured } from "@/lib/bailian";
 import { VIDEO_MODELS, IMAGE_MODELS } from "@/lib/models";
 import { hasDatabase } from "@/lib/db";
 import { isMjConfigured } from "@/lib/mj";
@@ -27,7 +28,7 @@ export async function GET() {
     resolution: c.resolution,
     sound: c.sound,
     label: `${modelLabel} ${tierLabel} · ${c.resolution} · ${soundLabel}`,
-    providers: { seedance: isSeedanceConfigured() || isApimodelsConfigured(), apimodels: isApimodelsConfigured(), kling: isKlingConfigured(), wan: false, mj: isMjConfigured() },
+    providers: { seedance: isSeedanceConfigured() || isApimodelsConfigured(), apimodels: isApimodelsConfigured(), kling: isKlingConfigured(), wan: isBailianConfigured(), bailian: isBailianConfigured(), mj: isMjConfigured() },
     database: await hasDatabase(),
     videoModels: VIDEO_MODELS, imageModels: IMAGE_MODELS,
   });

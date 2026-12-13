@@ -342,3 +342,19 @@ API**，官方无公开 API；第三方服务有停服/封号风险，正式收�
 4. 打开 https://keylife.cyou/api/mode 确认 `providers.mj` 为 `true`，
    再到图片页生成一张测试（relax 一次约 $0.055）。
 5. 本地/Docker 测试：把密钥填进 `.env.local` 的 `BEATAPI_API_KEY=`（勿提交 Git）。
+
+## 阿里云百炼 Wan 接入（2026-12-14）
+
+Wan 档已接入阿里云百炼官方 DashScope 异步 API（`src/lib/bailian.ts`）：
+默认 `wan2.2-i2v-flash` 720P、固定 5 秒、无声，480P ¥0.10/秒、720P ¥0.20/秒
+（以百炼控制台为准）；可选 env `DASHSCOPE_WAN_MODEL=wan2.6-i2v-flash`
+（2-15 秒，本站显式关音频按无声计费）。无 Key 时 Wan 档演示模式。
+
+### Jordan 开通步骤
+
+1. 打开 https://bailian.console.aliyun.com ，用阿里云账号登录，开通百炼服务并实名。
+2. 控制台创建 API Key（北京地域，只显示一次，勿发聊天）。
+3. Cloudflare 后台 → Workers → `ai-image-to-video-website` → Settings →
+   Variables and Secrets → 新增 Secret：名称 `DASHSCOPE_API_KEY`，保存后重新部署。
+4. 打开 https://keylife.cyou/api/mode 确认 `providers.bailian` 为 `true`，
+   选 Wan 档生成一条测试（5 秒 720P 约 ¥1.00）。

@@ -9,6 +9,7 @@ import { mockState } from "@/lib/mock";
 import { queryKlingTask } from "@/lib/kling";
 import { querySeedanceTask } from "@/lib/seedance";
 import { queryApimodelsTask } from "@/lib/apimodels";
+import { queryBailianTask } from "@/lib/bailian";
 import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
@@ -66,6 +67,8 @@ export async function GET(
   try {
     const r = task.mode === "apimodels"
       ? await queryApimodelsTask(task.providerTaskId)
+      : task.mode === "bailian"
+      ? await queryBailianTask(task.providerTaskId)
       : task.mode === "seedance"
       ? await querySeedanceTask(task.providerTaskId, (task.model ?? "").includes("flash"))
       : await queryKlingTask(task.providerTaskId);

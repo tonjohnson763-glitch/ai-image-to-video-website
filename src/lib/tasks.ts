@@ -9,7 +9,7 @@
 // D1 / KV / Supabase 等持久化存储，并做按用户隔离、鉴权和备份。
 
 export type TaskStatus = "queued" | "processing" | "completed" | "failed";
-export type TaskMode = "mock" | "kling" | "seedance" | "apimodels";
+export type TaskMode = "mock" | "kling" | "seedance" | "apimodels" | "bailian";
 
 export interface Task {
   id: string;
@@ -79,7 +79,7 @@ function shell(id: string, mode: TaskMode, createdMs: number, providerTaskId: st
 function taskFromId(id: string): Task | null {
   const parts = id.split(".");
   if (parts[0] === "mock" && parts.length >= 3) return shell(id, "mock", Number(parts[1]), null);
-  if ((parts[0] === "kling" || parts[0] === "seedance" || parts[0] === "apimodels") && parts.length === 3) {
+  if ((parts[0] === "kling" || parts[0] === "seedance" || parts[0] === "apimodels" || parts[0] === "bailian") && parts.length === 3) {
     const providerTaskId = fromBase64Url(parts[1]);
     return providerTaskId ? shell(id, parts[0], Number(parts[2]), providerTaskId) : null;
   }

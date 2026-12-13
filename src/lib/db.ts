@@ -267,7 +267,7 @@ function rowToTask(row: TaskRow): Task {
     prompt: row.prompt ?? "",
     duration: row.duration === 10 ? 10 : 5,
     aspect: row.aspect === "16:9" ? "16:9" : "9:16",
-    mode: (["mock", "kling", "seedance", "apimodels"].includes(row.mode) ? row.mode : "mock") as TaskMode,
+    mode: (["mock", "kling", "seedance", "apimodels", "bailian"].includes(row.mode) ? row.mode : "mock") as TaskMode,
     status: (["queued", "processing", "completed", "failed"].includes(row.status)
       ? row.status
       : "processing") as TaskStatus,

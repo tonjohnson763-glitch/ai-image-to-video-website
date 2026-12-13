@@ -11,6 +11,7 @@ import { countTasksToday, createTask, updateTask } from "@/lib/tasks";
 import { isKlingConfigured, submitImage2Video } from "@/lib/kling";
 import { isSeedanceConfigured, submitSeedance } from "@/lib/seedance";
 import { isApimodelsConfigured, submitApimodelsSeedance } from "@/lib/apimodels";
+import { isBailianConfigured, submitBailianWan } from "@/lib/bailian";
 import { VIDEO_MODELS } from "@/lib/models";
 import { saveTaskToDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
@@ -67,6 +68,7 @@ export async function POST(req: NextRequest) {
       modelDef.provider === "seedance" && isApimodelsConfigured() ? "apimodels"
       : modelDef.provider === "seedance" && isSeedanceConfigured() ? "seedance"
       : modelDef.provider === "kling" && isKlingConfigured() ? "kling"
+      : modelDef.provider === "wan" && isBailianConfigured() ? "bailian"
       : "mock";
     if (mode === "mock") {
       // 演示模式：只建任务，进度由状态接口按创建时间现算，不用定时器。
@@ -87,6 +89,11 @@ export async function POST(req: NextRequest) {
             imageBase64: buf.toString("base64"), imageMime: image.type || "image/jpeg",
             prompt, duration: duration as 5 | 10,
             flash: modelDef.id.includes("flash"),
+          })
+        : mode === "bailian"
+        ? await submitBailianWan({
+            imageBase64: buf.toString("base64"), imageMime: image.type || "image/jpeg",
+            prompt, duration: duration as 5 | 10, negativePrompt,
           })
         : mode === "seedance"
         ? await submitSeedance({
