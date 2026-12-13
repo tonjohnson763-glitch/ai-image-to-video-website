@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useRef, useState} from "react";
-import Link from "next/link";
 
 // 助手页：参照 Jordan 提供的 DeepSeek App 截图布局（纯黑、居中问候、底部大圆角输入框），
 // 只借鉴通用布局模式，不使用其品牌 logo/商标。本地模板生成，不调外部接口。
@@ -19,7 +18,8 @@ const MODES = [
 ] as const;
 type Mode = (typeof MODES)[number]["id"];
 
-type Msg = { role: "user" | "ai"; text: string; typeLabel?: string; mode?: Mode};
+type Msg = { id?: string; role: "user" | "ai"; text: string; typeLabel?: string; mode?: Mode;
+images?: string[]; videoUrl?: string; progress?: number; demo?: boolean; attachName?: string};
 type Session = { id: string; title: string; msgs: Msg[]; updated: number; mode?: Mode};
 
 const LS_KEY = "assistant-sessions-v1";
@@ -67,10 +67,22 @@ const [skills, setSkills] = useState<Skill[]>(PRESET_SKILLS);
 const [activeSkillId, setActiveSkillId] = useState<string | null>(null);
 const [skillEditor, setSkillEditor] = useState<Skill | null>(null);
 const [sending, setSending] = useState(false);
+const [providers, setProviders] = useState<Record<string, boolean>>({});
+const [videoModel, setVideoModel] = useState("seedance-2.5");
+const [duration, setDuration] = useState(5);
+const [aspect, setAspect] = useState("9:16");
+const [speed, setSpeed] = useState<"relax" | "fast">("relax");
+const [attach, setAttach] = useState<File | null>(null);
+const [attachUrl, setAttachUrl] = useState("");
+const uploadRef = useRef<HTMLInputElement>(null);
+const sessionsRef = useRef<Session[]>([]);
+const msgSeq = useRef(0);
 const importRef = useRef<HTMLInputElement>(null);
 const scrollRef = useRef<HTMLDivElement>(null);
 const inputRef = useRef<HTMLTextAreaElement>(null);
 
+useEffect(() => { fetch("/api/mode").then((r) => r.json()).then((d) => setProviders(d.providers ?? {})).catch(() => {}); }, []);
+useEffect(() => { sessionsRef.current = sessions; }, [sessions]);
 useEffect(() => {
 const t = setTimeout(() => {
 const s = loadSessions();
@@ -146,20 +158,49 @@ speechSynthesis.speak(u);
 } catch { /* ignore */}
 }
 
-function appendMsgs(userMsg: Msg, aiMsg: Msg) {
+function appendMsgs(userMsg: Msg, aiMsg: Msg): string {
+msgSeq.current += 1;
+const aiId = aiMsg.id ?? `m-${now()}-${msgSeq.current}`;
+const u = { ...userMsg, id: userMsg.id ?? `u-${aiId}` };
+const a = { ...aiMsg, id: aiId };
+const cur = sessionsRef.current;
+const act = cur.find((x) => x.id === activeId) ?? null;
 let next: Session[];
-if (active) {
-next = sessions.map((s) => s.id === active.id
-? {...s, msgs: [...s.msgs, userMsg, aiMsg], updated: now(), mode}
-: s);
+if (act) {
+next = cur.map((x) => x.id === act.id ? { ...x, msgs: [...x.msgs, u, a], updated: now(), mode } : x);
 } else {
-const s: Session = { id: `${now()}`, title: userMsg.text.slice(0, 24), msgs: [userMsg, aiMsg], updated: now(), mode};
-next = [s,...sessions];
-setActiveId(s.id);
+const sess: Session = { id: `${now()}`, title: userMsg.text.slice(0, 24), msgs: [u, a], updated: now(), mode };
+next = [sess, ...cur];
+setActiveId(sess.id);
 }
-next.sort((a, b) => b.updated - a.updated);
+next.sort((x, y) => y.updated - x.updated);
+sessionsRef.current = next;
 persist(next);
 speak(aiMsg.text);
+return aiId;
+}
+function updateMsg(id: string, patch: Partial<Msg>) {
+const next = sessionsRef.current.map((x) => ({ ...x, msgs: x.msgs.map((m) => m.id === id ? { ...m, ...patch } : m) }));
+sessionsRef.current = next;
+persist(next);
+}
+function quotaCheck(key: string): boolean {
+try {
+const q = JSON.parse(localStorage.getItem(key) ?? "{}");
+const used = q.date === new Date().toISOString().slice(0, 10) ? (q.used ?? 0) : 0;
+if (used >= 3) return false;
+localStorage.setItem(key, JSON.stringify({ date: new Date().toISOString().slice(0, 10), used: used + 1 }));
+return true;
+} catch { return true; }
+}
+async function placeholderFrame(): Promise<File> {
+const c = document.createElement("canvas"); c.width = 720; c.height = 1280;
+const g = c.getContext("2d")!;
+const grad = g.createLinearGradient(0, 0, 720, 1280);
+grad.addColorStop(0, "#1c2333"); grad.addColorStop(1, "#0f2a2e");
+g.fillStyle = grad; g.fillRect(0, 0, 720, 1280);
+const blob = await new Promise<Blob>((res) => c.toBlob((b) => res(b!), "image/jpeg", 0.85));
+return new File([blob], "first-frame.jpg", { type: "image/jpeg" });
 }
 
 async function send(subjectRaw?: string, typeId?: string) {
@@ -215,14 +256,70 @@ let prompt = t.tpl(subject);
 if (deepThink) {
 prompt += `\n\n主体：${subject}；动作分三段：开场定格建立画面 → 中段核心动作展开 → 结尾回眸/收势定格；环境层次：前景虚化点缀、中景主体、背景纵深；光线：主光方向明确、轮廓光勾边、环境光柔和填充；运镜：先固定 1 秒，再缓慢推进/环绕，结尾轻微拉远；质感：真实皮肤与布料纹理、发丝动态自然、画面稳定无抖动；负面：不要多余手指、不要面部变形、不要文字水印。`;
 }
-if (mode === "image") prompt += `\n\n（图片生成模式：点下方「带到图片页生成」，提示词会自动填入）`;
-if (mode === "video") prompt += `\n\n（视频生成模式：点下方「带到视频页生成」，提示词会自动填入）`;
-appendMsgs(userMsg, { role: "ai", text: prompt, mode});
+if (mode === "image") {
+// 图片模式：助手内直连图片生成 API（MJ BeatAPI），无 Key 演示占位图
+if (!quotaCheck("free-quota")) { appendMsgs(userMsg, { role: "ai", text: "今日免费图片次数已用完（每天 3 次），明天再来。", mode }); return; }
+const aiId = appendMsgs(userMsg, { role: "ai", text: providers.mj ? "🎨 正在生成图片，约 1-5 分钟…" : "🎨 演示模式（未配置图片密钥）：生成占位图…", mode, progress: 5 });
+setSending(true);
+try {
+const r = await fetch("/api/image/generate", { method: "POST", headers: { "Content-Type": "application/json" },
+body: JSON.stringify({ prompt: prompt.slice(0, 1000), aspect_ratio: aspect, speed }) });
+const d = await r.json().catch(() => ({}));
+if (!r.ok) { updateMsg(aiId, { text: `⚠️ ${d.error || "图片生成失败"}`, progress: undefined }); return; }
+if (d.images?.length) {
+updateMsg(aiId, { text: d.demo ? "演示占位图（未配置 BEATAPI_API_KEY，非 AI 生成）：" : "生成完成：", images: d.images, demo: !!d.demo, progress: 100 });
+return;
+}
+for (let i = 0; i < 72; i++) {
+await new Promise((res) => setTimeout(res, 5000));
+const sr = await fetch(`/api/image/status/${d.id}`);
+const sd = await sr.json().catch(() => ({}));
+if (sd.images?.length) { updateMsg(aiId, { text: "生成完成：", images: sd.images, progress: 100 }); return; }
+if (sd.status === "failed") { updateMsg(aiId, { text: `⚠️ ${sd.error || "图片生成失败"}`, progress: undefined }); return; }
+updateMsg(aiId, { progress: Math.min(95, 10 + i * 2) });
+}
+updateMsg(aiId, { text: "⚠️ 图片生成超时，请稍后重试", progress: undefined });
+} catch { updateMsg(aiId, { text: "⚠️ 网络出错，图片生成失败", progress: undefined }); }
+finally { setSending(false); }
+return;
+}
+if (mode === "video") {
+// 视频模式：助手内直连视频生成 API（Seedance/Kling/Wan 按所选模型），首帧图可选
+if (!quotaCheck("i2v-quota")) { appendMsgs(userMsg, { role: "ai", text: "今日免费视频次数已用完（每天 3 次），明天再来。", mode }); return; }
+const modelName = videoModel === "kling-3.0" ? "Kling 3.0" : videoModel === "wan2.2" ? "Wan2.2 百炼" : videoModel.includes("flash") ? "Seedance 2.5 Flash" : "Seedance 2.5";
+const aiId = appendMsgs({ ...userMsg, attachName: attach?.name }, { role: "ai", text: `🎬 ${modelName} 正在生成视频…${attach ? "" : "（未上传首帧，用底图生成）"}`, mode, progress: 3 });
+setSending(true);
+try {
+const form = new FormData();
+form.append("image", attach ?? await placeholderFrame());
+form.append("prompt", prompt.slice(0, 500));
+form.append("duration", String(duration));
+form.append("aspect", aspect === "1:1" ? "9:16" : aspect);
+form.append("model", videoModel);
+const r = await fetch("/api/generate", { method: "POST", body: form });
+const d = await r.json().catch(() => ({}));
+if (!r.ok || !d.id) { updateMsg(aiId, { text: `⚠️ ${d.error || "视频生成提交失败"}`, progress: undefined }); return; }
+const demo = d.mode === "mock";
+if (demo) updateMsg(aiId, { text: "🎬 演示模式（未配置该模型密钥）：生成占位视频…", demo: true });
+for (let i = 0; i < 200; i++) {
+await new Promise((res) => setTimeout(res, 3000));
+const sr = await fetch(`/api/status/${d.id}`);
+const sd = await sr.json().catch(() => ({}));
+if (sd.status === "completed" && sd.videoUrl) {
+updateMsg(aiId, { text: demo ? "演示占位视频（非 AI 生成，填密钥后真生成）：" : "生成完成：", videoUrl: sd.videoUrl, progress: 100 });
+return;
+}
+if (sd.status === "failed") { updateMsg(aiId, { text: `⚠️ ${sd.error || "视频生成失败"}`, progress: undefined }); return; }
+if (typeof sd.progress === "number") updateMsg(aiId, { progress: sd.progress });
+}
+updateMsg(aiId, { text: "⚠️ 视频生成超时，请稍后重试", progress: undefined });
+} catch { updateMsg(aiId, { text: "⚠️ 网络出错，视频生成失败", progress: undefined }); }
+finally { setSending(false); }
+return;
+}
+appendMsgs(userMsg, { role: "ai", text: prompt, mode });
 }
 
-function savePrompt(text: string) {
-try { localStorage.setItem("assistant-prompt", text.replace(/\n\n（(图片|视频)生成模式：[^）]*）$/, ""));} catch { /* ignore */}
-}
 
 function startVoice() {
 type Rec = { lang: string; interimResults: boolean; onresult: ((e: { results?: { [i: number]: { [j: number]: { transcript?: string } } } }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void };
@@ -299,7 +396,7 @@ onChange={(e) => { const f = e.target.files?.[0]; if (f) importSkills(f); e.targ
 );
 
 const capsule = (on: boolean) =>
-`flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm transition ${on
+`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-2 text-[13px] transition sm:gap-1.5 sm:px-3.5 sm:text-sm ${on
 ? "border-blue-500/60 bg-blue-600/20 text-blue-400"
 : "border-white/10 bg-white/5 text-neutral-400 hover:text-neutral-200"}`;
 
@@ -355,6 +452,7 @@ className="rounded-2xl border border-white/10 bg-[#161616] p-4 text-left hover:b
 <div className="max-w-[85%] rounded-3xl bg-[#262626] px-4 py-2.5 text-sm leading-relaxed md:max-w-[75%]">
 {m.typeLabel && <span className="mb-1 block text-[11px] text-blue-400">{m.typeLabel}</span>}
 {m.text}
+{m.attachName && <span className="mt-1 block text-[11px] text-neutral-400">🖼 首帧图：{m.attachName}</span>}
 </div>
 </div>
 ): (
@@ -362,16 +460,32 @@ className="rounded-2xl border border-white/10 bg-[#161616] p-4 text-left hover:b
 <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm text-white">✦</span>
 <div className="min-w-0 flex-1">
 <p className="whitespace-pre-wrap text-sm leading-relaxed">{m.text}</p>
+{typeof m.progress === "number" && m.progress < 100 && (
+<div className="mt-2 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-neutral-800">
+<div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${m.progress}%` }} />
+</div>)}
+{m.images && m.images.length > 0 && (
+<div className="mt-2.5 grid max-w-md grid-cols-2 gap-2">
+{m.images.map((src, j) => (
+<div key={j}>
+{/* eslint-disable-next-line @next/next/no-img-element */}
+<img src={src} alt={`生成图片 ${j + 1}`} className="w-full rounded-2xl" />
+<a href={src} download={`keylife-image-${j + 1}.png`} target="_blank" rel="noreferrer"
+className="mt-1 inline-block rounded-full bg-neutral-800 px-3 py-1 text-xs hover:bg-neutral-700">⬇ 下载</a>
+</div>))}
+</div>)}
+{m.videoUrl && (
+<div className="mt-2.5 max-w-sm">
+<video src={m.videoUrl} controls playsInline className="w-full rounded-2xl bg-black" />
+<a href={m.videoUrl} download="keylife-video.mp4" target="_blank" rel="noreferrer"
+className="mt-1.5 inline-block rounded-full bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white">⬇ 下载视频</a>
+</div>)}
 <div className="mt-2.5 flex flex-wrap gap-2">
 <button type="button"
 onClick={async () => { try { await navigator.clipboard.writeText(m.text); setCopiedIdx(i);} catch { /* ignore */}}}
 className="rounded-full bg-neutral-800 px-3.5 py-1.5 text-xs hover:bg-neutral-700">
-{copiedIdx === i? "已复制": "复制提示词"}
+{copiedIdx === i? "已复制": "复制"}
 </button>
-<Link href="/" onClick={() => savePrompt(m.text)}
-className={`rounded-full px-3.5 py-1.5 text-xs ${m.mode === "video"? "bg-blue-600 font-semibold text-white": "bg-neutral-800 hover:bg-neutral-700"}`}>带到视频页生成</Link>
-<Link href="/image" onClick={() => savePrompt(m.text)}
-className={`rounded-full px-3.5 py-1.5 text-xs ${m.mode === "image"? "bg-blue-600 font-semibold text-white": "bg-neutral-800 hover:bg-neutral-700"}`}>带到图片页生成</Link>
 </div>
 </div>
 </div>
@@ -385,6 +499,10 @@ className={`rounded-full px-3.5 py-1.5 text-xs ${m.mode === "image"? "bg-blue-60
 <div className="relative mx-auto max-w-3xl">
 {plusOpen && (
 <div className="absolute bottom-full left-0 z-10 mb-2 w-56 rounded-2xl border border-white/10 bg-[#1c1c1e] p-1.5 shadow-2xl">
+<button type="button" onClick={() => { setPlusOpen(false); uploadRef.current?.click(); }}
+className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm text-neutral-200 hover:bg-white/5">
+<span>🖼️</span>上传图片{mode === "video" ? "（作首帧）" : ""}
+</button>
 <p className="px-2.5 py-1.5 text-[11px] text-neutral-500">选择模板类型</p>
 {TYPES.map((t) => (
 <button key={t.id} type="button"
@@ -401,11 +519,42 @@ className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text
 <div className="mb-2.5 flex rounded-full bg-black/50 p-1">
 {MODES.map((m) => (
 <button key={m.id} type="button" onClick={() => setMode(m.id)}
-className={`flex-1 rounded-full py-1.5 text-sm transition ${mode === m.id? "bg-blue-600 font-medium text-white": "text-neutral-400 hover:text-neutral-200"}`}>
+className={`flex-1 whitespace-nowrap rounded-full py-1.5 text-[13px] transition sm:text-sm ${mode === m.id? "bg-blue-600 font-medium text-white": "text-neutral-400 hover:text-neutral-200"}`}>
 {m.icon} {m.label}
 </button>
 ))}
 </div>
+{mode === "video" && (
+<div className="mb-2 flex flex-wrap gap-1.5">
+{[["seedance-2.5", "Seedance 2.5"], ["seedance-2.5-flash", "SD Flash"], ["kling-3.0", "Kling 3.0"], ["wan2.2", "Wan 百炼"]].map(([id, label]) => (
+<button key={id} type="button" onClick={() => setVideoModel(id)}
+className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${videoModel === id ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{label}</button>))}
+{[5, 10].map((d) => (
+<button key={d} type="button" onClick={() => setDuration(d)}
+className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${duration === d ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{d}秒</button>))}
+{["9:16", "16:9"].map((a) => (
+<button key={a} type="button" onClick={() => setAspect(a)}
+className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${aspect === a ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{a}</button>))}
+</div>)}
+{mode === "image" && (
+<div className="mb-2 flex flex-wrap gap-1.5">
+<span className="whitespace-nowrap rounded-full bg-white/5 px-2.5 py-1 text-xs text-neutral-300">MJ V8.2 · 一次 4 张</span>
+{["9:16", "1:1", "16:9"].map((a) => (
+<button key={a} type="button" onClick={() => setAspect(a)}
+className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${aspect === a ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{a}</button>))}
+{(["relax", "fast"] as const).map((sp) => (
+<button key={sp} type="button" onClick={() => setSpeed(sp)}
+className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${speed === sp ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{sp === "relax" ? "Relax" : "Fast"}</button>))}
+</div>)}
+{attach && (
+<div className="mb-2 flex items-center gap-2">
+{attachUrl && <img src={attachUrl} alt="首帧图" className="h-12 w-9 rounded-lg object-cover" />}
+<span className="max-w-[180px] truncate text-xs text-neutral-400">{attach.name}</span>
+<button type="button" aria-label="移除图片" onClick={() => { setAttach(null); setAttachUrl(""); }}
+className="rounded-full bg-white/10 px-2 py-0.5 text-xs">✕</button>
+</div>)}
+<input ref={uploadRef} type="file" accept="image/*" className="hidden"
+onChange={(e) => { const f = e.target.files?.[0]; if (f) { setAttach(f); setAttachUrl(URL.createObjectURL(f)); } e.target.value = ""; }} />
 <textarea ref={inputRef} value={input} rows={1} maxLength={200}
 onChange={(e) => setInput(e.target.value)}
 onKeyDown={(e) => { if (e.key === "Enter" &&!e.shiftKey) { e.preventDefault(); send();}}}
@@ -434,7 +583,7 @@ className={`flex h-10 w-10 items-center justify-center rounded-full border text-
 </div>
 </div>
 <p className="mt-1.5 text-center text-[11px] text-neutral-600">
-{sending ? "DeepSeek 思考中…" : voiceTip || `${MODES.find((m) => m.id === mode)?.label}${activeSkill ? ` · Skill「${activeSkill.name}」` : ""} · ${TYPES.find((t) => t.id === type)?.label}模板${deepThink? " · 深度思考 v4-pro": ""}${smartSearch? " · 搜热门提示词库": ""} · 回车发送`}
+{sending ? "生成中…" : voiceTip || `${mode === "text" ? (providers.deepseek ? "DeepSeek 已接入" : "演示模式·未填 DeepSeek 密钥") : mode === "image" ? (providers.mj ? "MJ 已接入" : "演示模式·未填图片密钥") : (providers.seedance || providers.kling || providers.bailian ? "视频模型已接入" : "演示模式·未填视频密钥")} · ` + `${MODES.find((m) => m.id === mode)?.label}${activeSkill ? ` · Skill「${activeSkill.name}」` : ""} · ${TYPES.find((t) => t.id === type)?.label}模板${deepThink? " · 深度思考 v4-pro": ""}${smartSearch? " · 搜热门提示词库": ""} · 回车发送`}
 </p>
 </div>
 </div>
