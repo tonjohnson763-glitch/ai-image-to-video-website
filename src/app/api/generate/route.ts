@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { countTasksToday, createTask, updateTask } from "@/lib/tasks";
 import { isKlingConfigured, submitImage2Video } from "@/lib/kling";
 import { isSeedanceConfigured, submitSeedance } from "@/lib/seedance";
+import { isApimodelsConfigured, submitApimodelsSeedance } from "@/lib/apimodels";
 import { VIDEO_MODELS } from "@/lib/models";
 import { saveTaskToDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
@@ -61,8 +62,10 @@ export async function POST(req: NextRequest) {
     }
 
     // 按所选模型选后端：配了对应密钥才真生成，否则演示模式（不花钱）。
+    // Seedance 优先 APIMODELS 聚合（便宜、支付宝充值），无 Key 时火山官方备用。
     const mode =
-      modelDef.provider === "seedance" && isSeedanceConfigured() ? "seedance"
+      modelDef.provider === "seedance" && isApimodelsConfigured() ? "apimodels"
+      : modelDef.provider === "seedance" && isSeedanceConfigured() ? "seedance"
       : modelDef.provider === "kling" && isKlingConfigured() ? "kling"
       : "mock";
     if (mode === "mock") {
@@ -79,7 +82,13 @@ export async function POST(req: NextRequest) {
     // 这样任务 id 里能编码 providerTaskId，状态查询不依赖后台轮询/同一 isolate。
     try {
       const buf = Buffer.from(await image.arrayBuffer());
-      const providerTaskId = mode === "seedance"
+      const providerTaskId = mode === "apimodels"
+        ? await submitApimodelsSeedance({
+            imageBase64: buf.toString("base64"), imageMime: image.type || "image/jpeg",
+            prompt, duration: duration as 5 | 10,
+            flash: modelDef.id.includes("flash"),
+          })
+        : mode === "seedance"
         ? await submitSeedance({
             imageBase64: buf.toString("base64"), imageMime: image.type || "image/jpeg",
             prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",

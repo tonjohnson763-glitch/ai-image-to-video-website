@@ -8,6 +8,7 @@ import { getTask, updateTask, type Task } from "@/lib/tasks";
 import { mockState } from "@/lib/mock";
 import { queryKlingTask } from "@/lib/kling";
 import { querySeedanceTask } from "@/lib/seedance";
+import { queryApimodelsTask } from "@/lib/apimodels";
 import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
@@ -63,7 +64,9 @@ export async function GET(
     return respond(await persist(id, failed, task));
   }
   try {
-    const r = task.mode === "seedance"
+    const r = task.mode === "apimodels"
+      ? await queryApimodelsTask(task.providerTaskId)
+      : task.mode === "seedance"
       ? await querySeedanceTask(task.providerTaskId, (task.model ?? "").includes("flash"))
       : await queryKlingTask(task.providerTaskId);
     if (r.status === "completed") {
