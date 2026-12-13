@@ -1,925 +1,903 @@
-// 无限画布：图片节点 + 提示词节点 -> 视频节点
-// 自研轻量实现（div 节点 + SVG 连线 + transform 平移/缩放），不引入
-// React Flow 等重依赖，避免增加包体积和 Cloudflare OpenNext 构建风险；
-// 节点交互需求（拖拽、连线、缩放）用原生 Pointer Events 即可满足。
-// 生成复用首页同一套接口 /api/generate + /api/status/[id]，演示/真实模式一致；
-// 免费额度与首页共用同一个 localStorage 计数（每天 3 次）。
-// 画布状态（节点/连线/位置/视口）存 localStorage，刷新后恢复；
-// 图片会压缩到最长边 1024px 后以 data URL 保存，仍可能超出浏览器存储上限，
-// 保存失败时页面会提示，不会崩溃。
+// 无限画布（LibTV 式布局借鉴）：左竖排工具栏 + 顶栏项目/画布标签 +
+// 深色点阵画布 + 双击创建节点菜单 + 中央空状态四卡与 AI 输入条。
+// 只借鉴通用布局模式，不复制 LibTV 品牌/文案/素材。
+// 节点：文本/脚本/图片/视频/音频，div 节点 + SVG 连线 + Pointer Events
+// 平移缩放，不引 React Flow。生成复用现有接口：视频 /api/generate +
+// /api/status/[id]，图片 /api/image/generate + /api/image/status/[id]；
+// 无密钥时后端返回演示占位并明确标注。画布状态存 localStorage。
 
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  CAMERA_MOTIONS,
-  DEFAULT_NEGATIVE_PROMPT,
-  PROMPT_PRESETS,
-} from "@/lib/presets";
+import { useCallback, useEffect, useRef, useState} from "react";
+import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
+import { VIDEO_MODELS} from "@/lib/models";
 
 const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
 const CANVAS_KEY = "i2v-canvas-v1";
+const HISTORY_KEY = "i2v-history";
 const NODE_W = 300;
 
-type NodeKind = "image" | "prompt" | "video";
+type NodeKind = "text" | "script" | "image" | "video" | "audio";
 type TaskStatus = "queued" | "processing" | "completed" | "failed";
 
 interface NodeData {
-  imageDataUrl?: string;
-  imageName?: string;
-  prompt?: string;
-  negativePrompt?: string;
-  camera?: string;
-  duration?: 5 | 10;
-  aspect?: "9:16" | "16:9";
-  videoUrl?: string;
-  status?: TaskStatus;
-  progress?: number;
-  taskId?: string;
-  error?: string;
+text?: string;
+imageDataUrl?: string;
+imageName?: string;
+images?: string[];
+prompt?: string;
+negativePrompt?: string;
+camera?: string;
+duration?: 5 | 10;
+aspect?: string;
+speed?: "relax" | "fast";
+model?: string;
+videoUrl?: string;
+audioDataUrl?: string;
+audioName?: string;
+status?: TaskStatus | "succeeded";
+progress?: number;
+taskId?: string;
+error?: string;
+demo?: boolean;
 }
 
-interface CNode {
-  id: string;
-  kind: NodeKind;
-  x: number;
-  y: number;
-  data: NodeData;
-}
+interface CNode { id: string; kind: NodeKind; x: number; y: number; data: NodeData}
+interface CEdge { id: string; from: string; to: string}
+interface Viewport { x: number; y: number; k: number}
+interface CanvasState { nodes: CNode[]; edges: CEdge[]; viewport: Viewport; projectName?: string}
 
-interface CEdge {
-  id: string;
-  from: string;
-  to: string;
-}
-
-interface Viewport {
-  x: number;
-  y: number;
-  k: number;
-}
-
-interface CanvasState {
-  nodes: CNode[];
-  edges: CEdge[];
-  viewport: Viewport;
-}
+const KIND_LABEL: Record<NodeKind, string> = {
+text: "文本", script: "脚本", image: "图片", video: "视频", audio: "音频",
+};
+const KIND_ICON: Record<NodeKind, string> = {
+text: "▤", script: "✎", image: "▦", video: "▶", audio: "♪",
+};
+const KIND_COLOR: Record<NodeKind, string> = {
+text: "border-violet-500/60", script: "border-amber-500/60",
+image: "border-sky-500/60", video: "border-emerald-500/60", audio: "border-pink-500/60",
+};
+const SCRIPT_TEMPLATES = [
+{ name: "原创剧本", text: "夜景阳台，城市灯光虚化\n女主推开木门走进烛光摇曳的阁楼\n缓步向前，回眸微笑\n中近景缓慢推进\n无"},
+{ name: "舞蹈分镜", text: "舞台暖光\n舞者居中\n转身、抬手、定格\n固定中景，轻微推近\n跟随音乐鼓点"},
+{ name: "带货脚本", text: "产品特写推近\n展示使用效果\n手持产品微笑介绍\n品牌定格"},
+];
 
 function uid(): string {
-  return Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+return Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
 }
-
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
+function todayStr(): string { return new Date().toISOString().slice(0, 10);}
 function readQuotaUsed(): number {
-  try {
-    const raw = localStorage.getItem(QUOTA_KEY);
-    if (!raw) return 0;
-    const parsed = JSON.parse(raw) as { date?: string; used?: number };
-    return parsed.date === todayStr() ? (parsed.used ?? 0) : 0;
-  } catch {
-    return 0;
-  }
+try {
+const raw = localStorage.getItem(QUOTA_KEY);
+if (!raw) return 0;
+const p = JSON.parse(raw) as { date?: string; used?: number};
+return p.date === todayStr()? (p.used?? 0): 0;
+} catch { return 0;}
 }
 
-function defaultState(): CanvasState {
-  const img = uid();
-  const pr = uid();
-  const vid = uid();
-  return {
-    nodes: [
-      { id: img, kind: "image", x: 40, y: 80, data: {} },
-      {
-        id: pr,
-        kind: "prompt",
-        x: 40,
-        y: 380,
-        data: {
-          prompt: "",
-          negativePrompt: DEFAULT_NEGATIVE_PROMPT,
-          camera: CAMERA_MOTIONS[1].name,
-          duration: 5,
-          aspect: "9:16",
-        },
-      },
-      { id: vid, kind: "video", x: 460, y: 200, data: {} },
-    ],
-    edges: [
-      { id: uid(), from: img, to: vid },
-      { id: uid(), from: pr, to: vid },
-    ],
-    viewport: { x: 0, y: 0, k: 1 },
-  };
+function emptyState(): CanvasState {
+return { nodes: [], edges: [], viewport: { x: 0, y: 0, k: 1}, projectName: "未命名项目"};
 }
 
 function loadState(): CanvasState {
-  try {
-    const raw = localStorage.getItem(CANVAS_KEY);
-    if (!raw) return defaultState();
-    const parsed = JSON.parse(raw) as CanvasState;
-    if (!Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) {
-      return defaultState();
-    }
-    return {
-      nodes: parsed.nodes,
-      edges: parsed.edges,
-      viewport: parsed.viewport ?? { x: 0, y: 0, k: 1 },
-    };
-  } catch {
-    return defaultState();
-  }
+try {
+const raw = localStorage.getItem(CANVAS_KEY);
+if (!raw) return emptyState();
+const parsed = JSON.parse(raw) as CanvasState & { nodes: (CNode & { kind: string})[]};
+if (!Array.isArray(parsed.nodes) ||!Array.isArray(parsed.edges)) return emptyState();
+// 旧版 prompt 节点迁移为文本节点
+const nodes = parsed.nodes.map((n) => ({
+...n,
+kind: ((n.kind as string) === "prompt" ? "text" : n.kind) as NodeKind,
+data: {...n.data, text: n.data.text?? n.data.prompt?? ""},
+}));
+return { nodes, edges: parsed.edges, viewport: parsed.viewport?? { x: 0, y: 0, k: 1}, projectName: parsed.projectName?? "未命名项目"};
+} catch { return emptyState();}
 }
 
-const KIND_LABEL: Record<NodeKind, string> = {
-  image: "图片节点",
-  prompt: "提示词节点",
-  video: "视频节点",
+function defaultData(kind: NodeKind): NodeData {
+if (kind === "text") return { text: ""};
+if (kind === "script") return { text: SCRIPT_TEMPLATES[0].text};
+if (kind === "image") return { prompt: "", aspect: "9:16", speed: "relax"};
+if (kind === "video") return {
+prompt: "", negativePrompt: DEFAULT_NEGATIVE_PROMPT,
+camera: CAMERA_MOTIONS[1].name, duration: 5, aspect: "9:16", model: VIDEO_MODELS[0].id,
 };
+return {};
+}
 
-const KIND_COLOR: Record<NodeKind, string> = {
-  image: "border-sky-500/60",
-  prompt: "border-violet-500/60",
-  video: "border-emerald-500/60",
-};
+interface HistoryItem { id: string; prompt: string; videoUrl: string | null; createdAt: string}
+interface HotPrompt { title?: string; prompt?: string; category?: string}
 
 export default function CanvasPage() {
-  const [state, setState] = useState<CanvasState>(() =>
-    typeof window === "undefined" ? defaultState() : loadState(),
-  );
-  const [selected, setSelected] = useState<string | null>(null);
-  const [pendingFrom, setPendingFrom] = useState<string | null>(null);
-  const [mode, setMode] = useState<"mock" | "kling">("mock");
-  const [modelLabel, setModelLabel] = useState(
-    "Kling 3.0 Standard · 720p · 有音频",
-  );
-  const [quotaUsed, setQuotaUsed] = useState<number>(() =>
-    typeof window === "undefined" ? 0 : readQuotaUsed(),
-  );
-  const [saveWarn, setSaveWarn] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+const [state, setState] = useState<CanvasState>(() =>
+typeof window === "undefined"? emptyState(): loadState());
+const [selected, setSelected] = useState<string | null>(null);
+const [pendingFrom, setPendingFrom] = useState<string | null>(null);
+const [providers, setProviders] = useState<Record<string, boolean>>({});
+const [quotaUsed, setQuotaUsed] = useState<number>(() =>
+typeof window === "undefined"? 0: readQuotaUsed());
+const [saveWarn, setSaveWarn] = useState(false);
+const [notice, setNotice] = useState<string | null>(null);
+const [menu, setMenu] = useState<{ sx: number; sy: number; wx: number; wy: number} | null>(null);
+const [panel, setPanel] = useState<null | "nodes" | "square" | "assets" | "all">(null);
+const [aiInput, setAiInput] = useState("");
+const [history] = useState<HistoryItem[]>(() => {
+if (typeof window === "undefined") return [];
+try { const raw = localStorage.getItem(HISTORY_KEY); return raw ? (JSON.parse(raw) as HistoryItem[]) : []; } catch { return []; }
+});
+const [hot, setHot] = useState<HotPrompt[]>([]);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
-  const panRef = useRef<{ startX: number; startY: number; vp: Viewport } | null>(null);
-  const pinchRef = useRef<{ dist: number; vp: Viewport; cx: number; cy: number } | null>(null);
-  const dragRef = useRef<{ id: string; startX: number; startY: number; nx: number; ny: number } | null>(null);
+const containerRef = useRef<HTMLDivElement>(null);
+const pointersRef = useRef(new Map<number, { x: number; y: number}>());
+const panRef = useRef<{ startX: number; startY: number; vp: Viewport} | null>(null);
+const pinchRef = useRef<{ dist: number; vp: Viewport; cx: number; cy: number} | null>(null);
+const dragRef = useRef<{ id: string; startX: number; startY: number; nx: number; ny: number} | null>(null);
+const uploadRef = useRef<HTMLInputElement>(null);
+const uploadPosRef = useRef<{ x: number; y: number} | null>(null);
 
-  const { nodes, edges, viewport } = state;
-  const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
+const { nodes, edges, viewport} = state;
+const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
+const anyReal = providers.seedance || providers.kling || providers.bailian || providers.mj;
 
-  useEffect(() => {
-    fetch("/api/mode")
-      .then((r) => r.json())
-      .then((d: { mode?: "mock" | "kling"; label?: string }) => {
-        if (d.mode) setMode(d.mode);
-        if (d.label) setModelLabel(d.label);
-      })
-      .catch(() => {});
-  }, []);
+useEffect(() => {
+fetch("/api/mode").then((r) => r.json())
+.then((d: { providers?: Record<string, boolean>}) => setProviders(d.providers?? {}))
+.catch(() => {});
+}, []);
 
-  // 持久化（防抖；图片 data URL 太大时会超 localStorage 上限，提示但不崩溃）
-  useEffect(() => {
-    const t = setTimeout(() => {
-      try {
-        localStorage.setItem(CANVAS_KEY, JSON.stringify(state));
-        setSaveWarn(false);
-      } catch {
-        setSaveWarn(true);
-      }
-    }, 400);
-    return () => clearTimeout(t);
-  }, [state]);
+useEffect(() => {
+if (panel!== "square" || hot.length) return;
+fetch("/api/hot-prompts").then((r) => r.json())
+.then((d: { items?: HotPrompt[]} | HotPrompt[]) => {
+setHot(Array.isArray(d)? d: (d.items?? []));
+}).catch(() => {});
+}, [panel, hot.length]);
 
-  const updateNode = useCallback((id: string, patch: Partial<NodeData>) => {
-    setState((s) => ({
-      ...s,
-      nodes: s.nodes.map((n) =>
-        n.id === id ? { ...n, data: { ...n.data, ...patch } } : n,
-      ),
-    }));
-  }, []);
+useEffect(() => {
+const t = setTimeout(() => {
+try {
+localStorage.setItem(CANVAS_KEY, JSON.stringify(state));
+setSaveWarn(false);
+} catch { setSaveWarn(true);}
+}, 400);
+return () => clearTimeout(t);
+}, [state]);
 
-  // 轮询所有生成中的视频节点
-  const generatingKey = nodes
-    .filter((n) => n.kind === "video" && n.data.taskId &&
-      (n.data.status === "queued" || n.data.status === "processing"))
-    .map((n) => `${n.id}:${n.data.taskId}`)
-    .join(",");
-  useEffect(() => {
-    if (!generatingKey) return;
-    const timer = setInterval(async () => {
-      for (const pair of generatingKey.split(",")) {
-        const [nodeId, taskId] = pair.split(":");
-        try {
-          const res = await fetch(`/api/status/${taskId}`);
-          const data = (await res.json()) as {
-            status?: TaskStatus;
-            progress?: number;
-            videoUrl?: string | null;
-            error?: string | null;
-          };
-          updateNode(nodeId, {
-            status: data.status,
-            progress: data.progress ?? 0,
-            videoUrl: data.videoUrl ?? undefined,
-            error: data.status === "failed" ? (data.error ?? "生成失败，请重试") : undefined,
-          });
-        } catch {
-          // 网络抖动等下一次轮询
-        }
-      }
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [generatingKey, updateNode]);
+const updateNode = useCallback((id: string, patch: Partial<NodeData>) => {
+setState((s) => ({...s, nodes: s.nodes.map((n) => n.id === id? {...n, data: {...n.data,...patch}}: n)}));
+}, []);
 
-  // Delete 键删除选中节点（输入框里打字时不触发）
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.key !== "Delete" && e.key !== "Backspace") || !selected) return;
-      const target = e.target as HTMLElement | null;
-      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      deleteNode(selected);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected]);
+// 轮询生成中的视频/图片节点
+const genKey = nodes
+.filter((n) => n.data.taskId && (n.data.status === "queued" || n.data.status === "processing"))
+.map((n) => `${n.id}:${n.kind}:${n.data.taskId}`).join(",");
+useEffect(() => {
+if (!genKey) return;
+const timer = setInterval(async () => {
+for (const part of genKey.split(",")) {
+const [nodeId, kind, taskId] = part.split(":");
+try {
+if (kind === "video") {
+const data = await (await fetch(`/api/status/${taskId}`)).json() as {
+status?: TaskStatus; progress?: number; videoUrl?: string | null; error?: string | null; demo?: boolean;
+};
+updateNode(nodeId, {
+status: data.status, progress: data.progress?? 0,
+videoUrl: data.videoUrl?? undefined, demo: data.demo,
+error: data.status === "failed"? (data.error?? "生成失败，请重试"): undefined,
+});
+} else if (kind === "image") {
+const data = await (await fetch(`/api/image/status/${taskId}`)).json() as {
+status?: string; images?: string[]; error?: string | null; demo?: boolean;
+};
+updateNode(nodeId, {
+status: data.status === "succeeded"? "succeeded": data.status === "failed"? "failed": "processing",
+images: data.images?.length? data.images: undefined,
+imageDataUrl: data.images?.[0],
+demo: data.demo,
+error: data.status === "failed"? (data.error?? "出图失败，请重试"): undefined,
+});
+}
+} catch { /* 下次轮询 */}
+}
+}, 2500);
+return () => clearInterval(timer);
+}, [genKey, updateNode]);
 
-  function centerWorld(): { x: number; y: number } {
-    const el = containerRef.current;
-    const w = el?.clientWidth ?? 900;
-    const h = el?.clientHeight ?? 600;
-    return {
-      x: (w / 2 - viewport.x) / viewport.k - NODE_W / 2,
-      y: (h / 2 - viewport.y) / viewport.k - 120,
-    };
-  }
+useEffect(() => {
+function onKey(e: KeyboardEvent) {
+if (e.key === "Escape") { setMenu(null); setPanel(null); setPendingFrom(null); return;}
+if ((e.key!== "Delete" && e.key!== "Backspace") ||!selected) return;
+const t = e.target as HTMLElement | null;
+if (t && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+deleteNode(selected);
+}
+window.addEventListener("keydown", onKey);
+return () => window.removeEventListener("keydown", onKey);
+// eslint-disable-next-line react-hooks/exhaustive-deps
+}, [selected]);
 
-  function addNode(kind: NodeKind) {
-    const c = centerWorld();
-    const offset = (nodes.length % 5) * 36;
-    const node: CNode = {
-      id: uid(),
-      kind,
-      x: c.x + offset,
-      y: c.y + offset,
-      data:
-        kind === "prompt"
-          ? {
-              prompt: "",
-              negativePrompt: DEFAULT_NEGATIVE_PROMPT,
-              camera: CAMERA_MOTIONS[1].name,
-              duration: 5,
-              aspect: "9:16",
-            }
-          : {},
-    };
-    setState((s) => ({ ...s, nodes: [...s.nodes, node] }));
-    setSelected(node.id);
-    setNotice(`已添加${KIND_LABEL[kind]}，拖动标题栏移动，点节点右侧圆点再点目标节点左侧圆点即可连线`);
-  }
+function centerWorld() {
+const el = containerRef.current;
+return {
+x: ((el?.clientWidth?? 900) / 2 - viewport.x) / viewport.k - NODE_W / 2,
+y: ((el?.clientHeight?? 600) / 2 - viewport.y) / viewport.k - 140,
+};
+}
 
-  function deleteNode(id: string) {
-    setState((s) => ({
-      ...s,
-      nodes: s.nodes.filter((n) => n.id !== id),
-      edges: s.edges.filter((e) => e.from !== id && e.to !== id),
-    }));
-    if (selected === id) setSelected(null);
-    if (pendingFrom === id) setPendingFrom(null);
-  }
+function addNode(kind: NodeKind, at?: { x: number; y: number}, data?: NodeData): string {
+const c = at?? centerWorld();
+const offset = at? 0: (nodes.length % 5) * 36;
+const node: CNode = { id: uid(), kind, x: c.x + offset, y: c.y + offset, data: data?? defaultData(kind)};
+setState((s) => ({...s, nodes: [...s.nodes, node]}));
+setSelected(node.id);
+setMenu(null);
+return node.id;
+}
 
-  function duplicateNode(node: CNode) {
-    const copy: CNode = {
-      id: uid(),
-      kind: node.kind,
-      x: node.x + 40,
-      y: node.y + 40,
-      data:
-        node.kind === "video"
-          ? {}
-          : { ...node.data },
-    };
-    setState((s) => ({ ...s, nodes: [...s.nodes, copy] }));
-    setSelected(copy.id);
-  }
+function deleteNode(id: string) {
+setState((s) => ({
+...s,
+nodes: s.nodes.filter((n) => n.id!== id),
+edges: s.edges.filter((e) => e.from!== id && e.to!== id),
+}));
+if (selected === id) setSelected(null);
+if (pendingFrom === id) setPendingFrom(null);
+}
 
-  function clearCanvas() {
-    if (!window.confirm("确定清空整个画布吗？节点和连线都会删除。")) return;
-    setState({ nodes: [], edges: [], viewport: { x: 0, y: 0, k: 1 } });
-    setSelected(null);
-    setPendingFrom(null);
-  }
+function duplicateNode(node: CNode) {
+const copy: CNode = {
+id: uid(), kind: node.kind, x: node.x + 40, y: node.y + 40,
+data: node.kind === "video"? {...defaultData("video"), prompt: node.data.prompt}: {...node.data, taskId: undefined, status: undefined},
+};
+setState((s) => ({...s, nodes: [...s.nodes, copy]}));
+setSelected(copy.id);
+}
 
-  function onPortClick(nodeId: string, side: "in" | "out") {
-    if (side === "out") {
-      setPendingFrom(nodeId);
-      setNotice("已选中输出端，再点目标节点左侧的圆点完成连线");
-      return;
-    }
-    if (!pendingFrom) {
-      setNotice("先点源节点右侧的圆点，再点目标节点左侧的圆点");
-      return;
-    }
-    if (pendingFrom === nodeId) {
-      setPendingFrom(null);
-      return;
-    }
-    setState((s) => {
-      if (s.edges.some((e) => e.from === pendingFrom && e.to === nodeId)) return s;
-      return { ...s, edges: [...s.edges, { id: uid(), from: pendingFrom, to: nodeId }] };
-    });
-    setPendingFrom(null);
-    setNotice("已连线");
-  }
+function clearCanvas() {
+if (!window.confirm("确定清空整个画布吗？节点和连线都会删除。")) return;
+setState((s) => ({...emptyState(), projectName: s.projectName}));
+setSelected(null); setPendingFrom(null); setMenu(null);
+}
 
-  function zoomBy(factor: number, cx?: number, cy?: number) {
-    setState((s) => {
-      const el = containerRef.current;
-      const px = cx ?? (el?.clientWidth ?? 900) / 2;
-      const py = cy ?? (el?.clientHeight ?? 600) / 2;
-      const k = Math.min(2.5, Math.max(0.2, s.viewport.k * factor));
-      const scale = k / s.viewport.k;
-      return {
-        ...s,
-        viewport: {
-          k,
-          x: px - (px - s.viewport.x) * scale,
-          y: py - (py - s.viewport.y) * scale,
-        },
-      };
-    });
-  }
+function onPortClick(nodeId: string, side: "in" | "out") {
+if (side === "out") { setPendingFrom(nodeId); setNotice("已选中输出端，再点目标节点左侧圆点完成连线"); return;}
+if (!pendingFrom) { setNotice("先点源节点右侧圆点，再点目标节点左侧圆点"); return;}
+if (pendingFrom === nodeId) { setPendingFrom(null); return;}
+setState((s) => s.edges.some((e) => e.from === pendingFrom && e.to === nodeId)? s
+: {...s, edges: [...s.edges, { id: uid(), from: pendingFrom, to: nodeId}]});
+setPendingFrom(null);
+setNotice("已连线");
+}
 
-  function fitView() {
-    if (nodes.length === 0) {
-      setState((s) => ({ ...s, viewport: { x: 0, y: 0, k: 1 } }));
-      return;
-    }
-    const el = containerRef.current;
-    const w = el?.clientWidth ?? 900;
-    const h = el?.clientHeight ?? 600;
-    const minX = Math.min(...nodes.map((n) => n.x));
-    const minY = Math.min(...nodes.map((n) => n.y));
-    const maxX = Math.max(...nodes.map((n) => n.x + NODE_W));
-    const maxY = Math.max(...nodes.map((n) => n.y + 320));
-    const k = Math.min(1.5, Math.max(0.2, Math.min(w / (maxX - minX + 80), h / (maxY - minY + 80))));
-    setState((s) => ({
-      ...s,
-      viewport: {
-        k,
-        x: (w - (maxX - minX) * k) / 2 - minX * k,
-        y: (h - (maxY - minY) * k) / 2 - minY * k,
-      },
-    }));
-  }
+function zoomBy(factor: number, cx?: number, cy?: number) {
+setState((s) => {
+const el = containerRef.current;
+const px = cx?? (el?.clientWidth?? 900) / 2;
+const py = cy?? (el?.clientHeight?? 600) / 2;
+const k = Math.min(2.5, Math.max(0.2, s.viewport.k * factor));
+const scale = k / s.viewport.k;
+return {...s, viewport: { k, x: px - (px - s.viewport.x) * scale, y: py - (py - s.viewport.y) * scale}};
+});
+}
 
-  // 背景平移 + 双指缩放（Pointer Events，鼠标/触摸通用）
-  function onBgPointerDown(e: React.PointerEvent) {
-    if ((e.target as HTMLElement).closest("[data-node]")) return;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointersRef.current.size === 2) {
-      const pts = [...pointersRef.current.values()];
-      pinchRef.current = {
-        dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
-        vp: viewport,
-        cx: (pts[0].x + pts[1].x) / 2,
-        cy: (pts[0].y + pts[1].y) / 2,
-      };
-      panRef.current = null;
-    } else {
-      panRef.current = { startX: e.clientX, startY: e.clientY, vp: viewport };
-    }
-    setSelected(null);
-  }
+function fitView() {
+if (!nodes.length) { setState((s) => ({...s, viewport: { x: 0, y: 0, k: 1}})); return;}
+const el = containerRef.current;
+const w = el?.clientWidth?? 900, h = el?.clientHeight?? 600;
+const minX = Math.min(...nodes.map((n) => n.x)), minY = Math.min(...nodes.map((n) => n.y));
+const maxX = Math.max(...nodes.map((n) => n.x + NODE_W)), maxY = Math.max(...nodes.map((n) => n.y + 340));
+const k = Math.min(1.5, Math.max(0.2, Math.min(w / (maxX - minX + 80), h / (maxY - minY + 80))));
+setState((s) => ({...s, viewport: { k, x: (w - (maxX - minX) * k) / 2 - minX * k, y: (h - (maxY - minY) * k) / 2 - minY * k}}));
+}
 
-  function onBgPointerMove(e: React.PointerEvent) {
-    if (!pointersRef.current.has(e.pointerId)) return;
-    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (pinchRef.current && pointersRef.current.size === 2) {
-      const pts = [...pointersRef.current.values()];
-      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      const { vp, cx, cy } = pinchRef.current;
-      const px = cx - (rect?.left ?? 0);
-      const py = cy - (rect?.top ?? 0);
-      const k = Math.min(2.5, Math.max(0.2, (vp.k * dist) / Math.max(1, pinchRef.current.dist)));
-      const scale = k / vp.k;
-      setState((s) => ({
-        ...s,
-        viewport: { k, x: px - (px - vp.x) * scale, y: py - (py - vp.y) * scale },
-      }));
-      return;
-    }
-    if (panRef.current) {
-      const { startX, startY, vp } = panRef.current;
-      setState((s) => ({
-        ...s,
-        viewport: { ...vp, x: vp.x + e.clientX - startX, y: vp.y + e.clientY - startY },
-      }));
-    }
-  }
+function onBgPointerDown(e: React.PointerEvent) {
+if ((e.target as HTMLElement).closest("[data-node],[data-ui]")) return;
+(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY});
+if (pointersRef.current.size === 2) {
+const pts = [...pointersRef.current.values()];
+pinchRef.current = { dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), vp: viewport, cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2};
+panRef.current = null;
+} else {
+panRef.current = { startX: e.clientX, startY: e.clientY, vp: viewport};
+}
+setSelected(null);
+}
+function onBgPointerMove(e: React.PointerEvent) {
+if (!pointersRef.current.has(e.pointerId)) return;
+pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY});
+const rect = containerRef.current?.getBoundingClientRect();
+if (pinchRef.current && pointersRef.current.size === 2) {
+const pts = [...pointersRef.current.values()];
+const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+const { vp, cx, cy} = pinchRef.current;
+const px = cx - (rect?.left?? 0), py = cy - (rect?.top?? 0);
+const k = Math.min(2.5, Math.max(0.2, (vp.k * dist) / Math.max(1, pinchRef.current.dist)));
+const scale = k / vp.k;
+setState((s) => ({...s, viewport: { k, x: px - (px - vp.x) * scale, y: py - (py - vp.y) * scale}}));
+return;
+}
+if (panRef.current) {
+const { startX, startY, vp} = panRef.current;
+setState((s) => ({...s, viewport: {...vp, x: vp.x + e.clientX - startX, y: vp.y + e.clientY - startY}}));
+}
+}
+function onBgPointerUp(e: React.PointerEvent) {
+pointersRef.current.delete(e.pointerId);
+if (pointersRef.current.size < 2) pinchRef.current = null;
+if (pointersRef.current.size === 0) panRef.current = null;
+}
+function onDoubleClick(e: React.MouseEvent) {
+if ((e.target as HTMLElement).closest("[data-node],[data-ui]")) return;
+const rect = containerRef.current?.getBoundingClientRect();
+const sx = e.clientX - (rect?.left?? 0), sy = e.clientY - (rect?.top?? 0);
+setMenu({ sx, sy, wx: (sx - viewport.x) / viewport.k, wy: (sy - viewport.y) / viewport.k});
+}
 
-  function onBgPointerUp(e: React.PointerEvent) {
-    pointersRef.current.delete(e.pointerId);
-    if (pointersRef.current.size < 2) pinchRef.current = null;
-    if (pointersRef.current.size === 0) panRef.current = null;
-  }
+function onNodeDragStart(e: React.PointerEvent, node: CNode) {
+e.stopPropagation();
+(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+dragRef.current = { id: node.id, startX: e.clientX, startY: e.clientY, nx: node.x, ny: node.y};
+setSelected(node.id);
+}
+function onNodeDragMove(e: React.PointerEvent) {
+const drag = dragRef.current;
+if (!drag) return;
+const dx = (e.clientX - drag.startX) / viewport.k;
+const dy = (e.clientY - drag.startY) / viewport.k;
+setState((s) => ({...s, nodes: s.nodes.map((n) => n.id === drag.id? {...n, x: drag.nx + dx, y: drag.ny + dy}: n)}));
+}
 
-  function onWheel(e: React.WheelEvent) {
-    const rect = containerRef.current?.getBoundingClientRect();
-    zoomBy(e.deltaY < 0 ? 1.1 : 0.9, e.clientX - (rect?.left ?? 0), e.clientY - (rect?.top ?? 0));
-  }
+async function fileToDataUrl(file: File): Promise<string> {
+const url = URL.createObjectURL(file);
+try {
+const img = new Image();
+await new Promise<void>((resolve, reject) => { img.onload = () => resolve(); img.onerror = () => reject(new Error("x")); img.src = url;});
+const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+const c = document.createElement("canvas");
+c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+return c.toDataURL("image/jpeg", 0.85);
+} finally { URL.revokeObjectURL(url);}
+}
 
-  function onNodeDragStart(e: React.PointerEvent, node: CNode) {
-    e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = { id: node.id, startX: e.clientX, startY: e.clientY, nx: node.x, ny: node.y };
-    setSelected(node.id);
-  }
+async function pickImage(nodeId: string, file: File | undefined | null) {
+if (!file) return;
+if (!file.type.startsWith("image/")) { updateNode(nodeId, { error: "请选择图片（JPG / PNG / WebP）"}); return;}
+if (file.size > 10 * 1024 * 1024) { updateNode(nodeId, { error: "图片不能超过 10MB"}); return;}
+try {
+updateNode(nodeId, { imageDataUrl: await fileToDataUrl(file), imageName: file.name, images: undefined, error: undefined});
+} catch { updateNode(nodeId, { error: "图片读取失败，请换一张"});}
+}
 
-  function onNodeDragMove(e: React.PointerEvent) {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const dx = (e.clientX - drag.startX) / viewport.k;
-    const dy = (e.clientY - drag.startY) / viewport.k;
-    setState((s) => ({
-      ...s,
-      nodes: s.nodes.map((n) =>
-        n.id === drag.id ? { ...n, x: drag.nx + dx, y: drag.ny + dy } : n,
-      ),
-    }));
-  }
+async function onUploadFile(file: File | undefined | null) {
+if (!file) return;
+const at = uploadPosRef.current?? centerWorld();
+if (file.type.startsWith("image/")) {
+const id = addNode("image", at);
+await pickImage(id, file);
+} else if (file.type.startsWith("audio/")) {
+if (file.size > 8 * 1024 * 1024) { setNotice("音频不能超过 8MB（本地保存限制）"); return;}
+const reader = new FileReader();
+reader.onload = () => addNode("audio", at, { audioDataUrl: String(reader.result), audioName: file.name});
+reader.readAsDataURL(file);
+} else {
+setNotice("只支持上传图片或音频");
+}
+uploadPosRef.current = null;
+}
 
-  async function pickImage(nodeId: string, file: File | undefined | null) {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      updateNode(nodeId, { error: "请选择一张图片（JPG / PNG / WebP）" });
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      updateNode(nodeId, { error: "图片不能超过 10MB" });
-      return;
-    }
-    // 压缩到最长边 1024px 再保存，减小 localStorage 占用
-    const url = URL.createObjectURL(file);
-    try {
-      const img = new Image();
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error("图片读取失败"));
-        img.src = url;
-      });
-      const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-      canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
-      updateNode(nodeId, {
-        imageDataUrl: canvas.toDataURL("image/jpeg", 0.85),
-        imageName: file.name,
-        error: undefined,
-      });
-    } catch {
-      updateNode(nodeId, { error: "图片读取失败，请换一张" });
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
+function connectedInputs(id: string): CNode[] {
+return edges.filter((e) => e.to === id)
+.map((e) => nodes.find((n) => n.id === e.from))
+.filter((n): n is CNode => Boolean(n));
+}
 
-  function findInputs(videoId: string): { image?: CNode; prompt?: CNode } {
-    const incoming = edges.filter((e) => e.to === videoId).map((e) => nodes.find((n) => n.id === e.from));
-    return {
-      image: incoming.find((n) => n?.kind === "image") ?? nodes.find((n) => n.kind === "image" && n.data.imageDataUrl),
-      prompt: incoming.find((n) => n?.kind === "prompt") ?? nodes.find((n) => n.kind === "prompt"),
-    };
-  }
+async function generateImage(node: CNode) {
+const promptText = (node.data.prompt?? "").trim()
+|| connectedInputs(node.id).find((n) => n.kind === "text" || n.kind === "script")?.data.text?.trim()
+|| "";
+if (!promptText) { updateNode(node.id, { error: "请填写出图提示词，或连一个文本/脚本节点进来"}); return;}
+updateNode(node.id, { error: undefined, status: "processing", images: undefined});
+try {
+const res = await fetch("/api/image/generate", {
+method: "POST", headers: { "Content-Type": "application/json"},
+body: JSON.stringify({ prompt: promptText.slice(0, 1000), aspect_ratio: node.data.aspect?? "9:16", speed: node.data.speed?? "relax"}),
+});
+const data = await res.json() as { id?: string; status?: string; images?: string[]; error?: string; demo?: boolean};
+if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "出图提交失败"}); return;}
+updateNode(node.id, {
+taskId: data.id, demo: data.demo,
+status: data.status === "succeeded"? "succeeded": "processing",
+images: data.images?.length? data.images: undefined,
+imageDataUrl: data.images?.[0]?? node.data.imageDataUrl,
+});
+} catch { updateNode(node.id, { status: "failed", error: "网络出错，请重试"});}
+}
 
-  async function generateForVideo(video: CNode) {
-    const { image, prompt: promptNode } = findInputs(video.id);
-    if (!image?.data.imageDataUrl) {
-      updateNode(video.id, { error: "请先给图片节点上传图片，并连线到这个视频节点" });
-      return;
-    }
-    const promptText = (promptNode?.data.prompt ?? "").trim();
-    if (!promptText) {
-      updateNode(video.id, { error: "请先在提示词节点填写画面描述，并连线到这个视频节点" });
-      return;
-    }
-    if (readQuotaUsed() >= DAILY_LIMIT) {
-      updateNode(video.id, { error: `今日免费次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用），明天再来` });
-      return;
-    }
-    updateNode(video.id, { error: undefined, status: "queued", progress: 0, videoUrl: undefined });
+async function generateVideo(node: CNode) {
+const inputs = connectedInputs(node.id);
+const image = inputs.find((n) => n.kind === "image" && n.data.imageDataUrl)
+?? nodes.find((n) => n.kind === "image" && n.data.imageDataUrl);
+const promptText = (node.data.prompt?? "").trim()
+|| inputs.find((n) => n.kind === "text" || n.kind === "script")?.data.text?.trim()
+|| "";
+if (!image?.data.imageDataUrl) { updateNode(node.id, { error: "请先添加图片节点上传/生成图片，并连线到视频节点"}); return;}
+if (!promptText) { updateNode(node.id, { error: "请填写视频提示词，或连一个文本/脚本节点进来"}); return;}
+if (readQuotaUsed() >= DAILY_LIMIT) { updateNode(node.id, { error: `今日免费次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用）`}); return;}
+updateNode(node.id, { error: undefined, status: "queued", progress: 0, videoUrl: undefined});
+const cameraSuffix = CAMERA_MOTIONS.find((c) => c.name === node.data.camera)?.suffix?? "";
+try {
+const blob = await (await fetch(image.data.imageDataUrl)).blob();
+const form = new FormData();
+form.append("image", blob, image.data.imageName?? "canvas-image.jpg");
+form.append("prompt", (promptText + cameraSuffix).slice(0, 500));
+form.append("negativePrompt", (node.data.negativePrompt?? "").trim());
+form.append("duration", String(node.data.duration?? 5));
+form.append("aspect", node.data.aspect === "16:9"? "16:9": "9:16");
+form.append("model", node.data.model?? VIDEO_MODELS[0].id);
+const res = await fetch("/api/generate", { method: "POST", body: form});
+const data = await res.json() as { id?: string; error?: string};
+if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "提交失败，请重试"}); return;}
+const used = readQuotaUsed() + 1;
+localStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used}));
+setQuotaUsed(used);
+updateNode(node.id, { taskId: data.id, status: "processing", progress: 0});
+} catch { updateNode(node.id, { status: "failed", error: "网络出错，请重试"});}
+}
 
-    const cameraSuffix =
-      CAMERA_MOTIONS.find((c) => c.name === promptNode?.data.camera)?.suffix ?? "";
-    const blob = await (await fetch(image.data.imageDataUrl)).blob();
-    const form = new FormData();
-    form.append("image", blob, image.data.imageName ?? "canvas-image.jpg");
-    form.append("prompt", (promptText + cameraSuffix).slice(0, 500));
-    form.append("negativePrompt", (promptNode?.data.negativePrompt ?? "").trim());
-    form.append("duration", String(promptNode?.data.duration ?? 5));
-    form.append("aspect", promptNode?.data.aspect ?? "9:16");
+function aiCreate() {
+const text = aiInput.trim();
+if (!text) return;
+addNode("video", undefined, {...defaultData("video"), prompt: text});
+setAiInput("");
+setNotice("已创建视频节点并填入提示词，再连一个图片节点即可生成");
+}
 
-    try {
-      const res = await fetch("/api/generate", { method: "POST", body: form });
-      const data = (await res.json()) as { id?: string; error?: string };
-      if (!res.ok || !data.id) {
-        updateNode(video.id, { status: "failed", error: data.error ?? "提交失败，请重试" });
-        return;
-      }
-      const used = readQuotaUsed() + 1;
-      localStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used }));
-      setQuotaUsed(used);
-      updateNode(video.id, { taskId: data.id, status: "processing", progress: 0 });
-    } catch {
-      updateNode(video.id, { status: "failed", error: "网络出错，请检查后重试" });
-    }
-  }
+const toolBtn = (active: boolean) =>
+`flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2.5 text-[11px] ${active? "bg-neutral-800 text-white": "text-neutral-400 hover:bg-neutral-800/70 hover:text-neutral-200"}`;
+const chip = (active: boolean) =>
+`rounded-full px-3 py-1.5 text-xs whitespace-nowrap ${active? "bg-indigo-500 text-white": "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`;
+const menuItem = "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800";
 
-  function generateFromPrompt(promptNode: CNode) {
-    const video: CNode = {
-      id: uid(),
-      kind: "video",
-      x: promptNode.x + 420,
-      y: promptNode.y,
-      data: {},
-    };
-    const image = nodes.find((n) => n.kind === "image" && n.data.imageDataUrl) ??
-      nodes.find((n) => n.kind === "image");
-    setState((s) => ({
-      ...s,
-      nodes: [...s.nodes, video],
-      edges: [
-        ...s.edges,
-        ...(image ? [{ id: uid(), from: image.id, to: video.id }] : []),
-        { id: uid(), from: promptNode.id, to: video.id },
-      ],
-    }));
-    setSelected(video.id);
-    // 等新节点进入状态后再生成（用最新数据直接调用，避免闭包里没有新节点）
-    setTimeout(() => {
-      setState((s) => {
-        const v = s.nodes.find((n) => n.id === video.id);
-        if (v) void generateForVideoWith(s, v);
-        return s;
-      });
-    }, 50);
-  }
+const addMenu = (at: { x: number; y: number} | null) => (
+<div data-ui className="w-56 rounded-2xl border border-neutral-700 bg-neutral-900/95 p-2 shadow-2xl backdrop-blur">
+<p className="px-3 pb-1 pt-1.5 text-xs text-neutral-500">添加节点</p>
+{(["text", "script", "image", "video"] as NodeKind[]).map((k) => (
+<button key={k} type="button" className={menuItem} onClick={() => addNode(k, at?? undefined)}>
+<span className="w-5 text-center">{KIND_ICON[k]}</span>{KIND_LABEL[k]}
+</button>
+))}
+<button type="button" className={menuItem} onClick={() => { setMenu(null); setNotice("导演台筹备中，敬请期待");}}>
+<span className="w-5 text-center">◎</span>导演台
+<span className="rounded bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold text-white">NEW</span>
+</button>
+<button type="button" className={menuItem} onClick={() => { setMenu(null); setNotice("剪辑器筹备中，敬请期待");}}>
+<span className="w-5 text-center">✂</span>剪辑器
+</button>
+<button type="button" className={menuItem} onClick={() => addNode("audio", at?? undefined)}>
+<span className="w-5 text-center">{KIND_ICON.audio}</span>音频
+</button>
+<div className="my-1.5 border-t border-neutral-800" />
+<p className="px-3 pb-1 text-xs text-neutral-500">添加资源</p>
+<button type="button" className={menuItem} onClick={() => { uploadPosRef.current = at; setMenu(null); uploadRef.current?.click();}}>
+<span className="w-5 text-center">⇪</span>上传
+</button>
+<button type="button" className={menuItem} onClick={() => { setMenu(null); setPanel("assets");}}>
+<span className="w-5 text-center">◷</span>从生成历史选择
+</button>
+</div>
+);
 
-  // generateForVideo 的状态快照版，供刚创建的视频节点使用
-  async function generateForVideoWith(snapshot: CanvasState, video: CNode) {
-    const incoming = snapshot.edges
-      .filter((e) => e.to === video.id)
-      .map((e) => snapshot.nodes.find((n) => n.id === e.from));
-    const image = incoming.find((n) => n?.kind === "image");
-    const promptNode = incoming.find((n) => n?.kind === "prompt");
-    if (!image?.data.imageDataUrl || !promptNode || !(promptNode.data.prompt ?? "").trim()) {
-      updateNode(video.id, {
-        error: !image?.data.imageDataUrl
-          ? "请先给图片节点上传图片"
-          : "请先在提示词节点填写画面描述",
-      });
-      return;
-    }
-    // 复用主生成逻辑时需要最新 edges/nodes，临时借用闭包会拿到旧状态，
-    // 所以这里直接按快照组装请求，其余与 generateForVideo 相同。
-    if (readQuotaUsed() >= DAILY_LIMIT) {
-      updateNode(video.id, { error: `今日免费次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用）` });
-      return;
-    }
-    updateNode(video.id, { error: undefined, status: "queued", progress: 0 });
-    const cameraSuffix =
-      CAMERA_MOTIONS.find((c) => c.name === promptNode.data.camera)?.suffix ?? "";
-    const blob = await (await fetch(image.data.imageDataUrl)).blob();
-    const form = new FormData();
-    form.append("image", blob, image.data.imageName ?? "canvas-image.jpg");
-    form.append("prompt", ((promptNode.data.prompt ?? "").trim() + cameraSuffix).slice(0, 500));
-    form.append("negativePrompt", (promptNode.data.negativePrompt ?? "").trim());
-    form.append("duration", String(promptNode.data.duration ?? 5));
-    form.append("aspect", promptNode.data.aspect ?? "9:16");
-    try {
-      const res = await fetch("/api/generate", { method: "POST", body: form });
-      const data = (await res.json()) as { id?: string; error?: string };
-      if (!res.ok || !data.id) {
-        updateNode(video.id, { status: "failed", error: data.error ?? "提交失败，请重试" });
-        return;
-      }
-      const used = readQuotaUsed() + 1;
-      localStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used }));
-      setQuotaUsed(used);
-      updateNode(video.id, { taskId: data.id, status: "processing", progress: 0 });
-    } catch {
-      updateNode(video.id, { status: "failed", error: "网络出错，请检查后重试" });
-    }
-  }
+return (
+<main className="flex h-dvh flex-col bg-neutral-950 text-neutral-100">
+<input ref={uploadRef} type="file" accept="image/*,audio/*" className="hidden"
+onChange={(e) => { void onUploadFile(e.target.files?.[0]); e.target.value = "";}} />
 
-  const btn =
-    "rounded-full bg-neutral-800 px-3 py-2 text-xs text-neutral-200 hover:bg-neutral-700 whitespace-nowrap";
-  const chip = (active: boolean) =>
-    `rounded-full px-3 py-1.5 text-xs ${active ? "bg-indigo-500 text-white" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`;
+{/* 顶栏 */}
+<header className="z-30 flex items-center gap-2 border-b border-neutral-800 bg-neutral-900 px-3 py-2">
+<Link href="/" className="rounded-full bg-neutral-800 px-3 py-1.5 text-xs hover:bg-neutral-700">← 首页</Link>
+<input
+value={state.projectName?? "未命名项目"}
+onChange={(e) => setState((s) => ({...s, projectName: e.target.value}))}
+className="w-28 bg-transparent text-sm font-semibold outline-none focus:text-white"
+aria-label="项目名"
+/>
+<span className="rounded-lg bg-neutral-800 px-3 py-1.5 text-xs">▦ 画布 1</span>
+<button type="button" className="rounded-lg px-2 py-1.5 text-sm hover:bg-neutral-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
+<div className="ml-auto flex items-center gap-2">
+<span className={`hidden rounded-full px-3 py-1 text-xs sm:inline ${anyReal? "bg-emerald-500/20 text-emerald-300": "bg-amber-500/20 text-amber-300"}`}>
+{anyReal? "真实模式": "演示模式 · 未接密钥"}
+</span>
+<span className="rounded-full bg-neutral-800 px-3 py-1 text-xs">⚡ 今日免费 {remaining}/{DAILY_LIMIT}</span>
+</div>
+</header>
 
-  return (
-    <main className="flex h-dvh flex-col bg-neutral-950 text-neutral-100">
-      {/* 工具栏 */}
-      <header className="z-20 flex flex-wrap items-center gap-2 border-b border-neutral-800 bg-neutral-900 px-3 py-2">
-        <Link href="/" className={btn}>← 返回首页</Link>
-        <h1 className="text-lg font-bold">无限画布</h1>
-        <span className={`rounded-full px-3 py-1 text-xs ${mode === "mock" ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}>
-          {mode === "mock"
-            ? `演示模式 · ${modelLabel}（未接密钥）`
-            : `真实模式 · ${modelLabel}`}
-        </span>
-        <span className="rounded-full bg-neutral-800 px-3 py-1 text-xs">
-          今日剩余免费次数：{remaining} / {DAILY_LIMIT}
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={btn} onClick={() => addNode("image")}>+ 图片节点</button>
-          <button type="button" className={btn} onClick={() => addNode("prompt")}>+ 提示词节点</button>
-          <button type="button" className={btn} onClick={() => addNode("video")}>+ 视频节点</button>
-          <button type="button" className={btn} onClick={() => zoomBy(1.2)} aria-label="放大">放大 +</button>
-          <button type="button" className={btn} onClick={() => zoomBy(0.8)} aria-label="缩小">缩小 −</button>
-          <button type="button" className={btn} onClick={() => setState((s) => ({ ...s, viewport: { x: 0, y: 0, k: 1 } }))}>重置视图</button>
-          <button type="button" className={btn} onClick={fitView}>适应全部</button>
-          <button type="button" className={`${btn} hover:bg-red-500/40`} onClick={clearCanvas}>清空画布</button>
-        </div>
-      </header>
+<div className="relative flex flex-1 overflow-hidden">
+{/* 左竖排工具栏（桌面） */}
+<nav className="z-30 hidden w-16 shrink-0 flex-col items-center gap-1 border-r border-neutral-800 bg-neutral-900 px-1.5 py-3 md:flex">
+<button type="button" className={toolBtn(panel === "nodes")} onClick={() => setPanel(panel === "nodes"? null: "nodes")}><span className="text-lg">⧉</span>节点列表</button>
+<button type="button" className={toolBtn(panel === "square")} onClick={() => setPanel(panel === "square"? null: "square")}><span className="text-lg">✦</span>素材广场</button>
+<button type="button" className={toolBtn(panel === "assets")} onClick={() => setPanel(panel === "assets"? null: "assets")}><span className="text-lg">▣</span>资产库</button>
+<button type="button" className={toolBtn(Boolean(menu))} onClick={() => { const c = centerWorld(); setMenu(menu? null: { sx: 76, sy: 220, wx: c.x, wy: c.y});}}><span className="text-lg">✚</span>添加节点</button>
+<button type="button" className={toolBtn(panel === "all")} onClick={() => setPanel(panel === "all"? null: "all")}><span className="text-lg">☰</span>全部功能</button>
+<button type="button" className={toolBtn(false)} onClick={() => setNotice("剪辑器筹备中，敬请期待")}><span className="text-lg">✂</span>剪辑器</button>
+<div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-neutral-500">
+<button type="button" className="rounded-lg px-2 py-1 hover:bg-neutral-800" onClick={() => zoomBy(0.8)}>−</button>
+<span>{Math.round(viewport.k * 100)}%</span>
+<button type="button" className="rounded-lg px-2 py-1 hover:bg-neutral-800" onClick={() => zoomBy(1.2)}>＋</button>
+</div>
+</nav>
 
-      {/* 画布区 */}
-      <div
-        ref={containerRef}
-        className="relative flex-1 touch-none overflow-hidden"
-        style={{
-          backgroundImage:
-            "radial-gradient(circle, #262626 1px, transparent 1px)",
-          backgroundSize: `${24 * viewport.k}px ${24 * viewport.k}px`,
-          backgroundPosition: `${viewport.x}px ${viewport.y}px`,
-          cursor: "grab",
-        }}
-        onPointerDown={onBgPointerDown}
-        onPointerMove={onBgPointerMove}
-        onPointerUp={onBgPointerUp}
-        onPointerCancel={onBgPointerUp}
-        onWheel={onWheel}
-      >
-        <div
-          className="absolute left-0 top-0 origin-top-left"
-          style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})` }}
-        >
-          {/* 连线层 */}
-          <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
-            {edges.map((edge) => {
-              const from = nodes.find((n) => n.id === edge.from);
-              const to = nodes.find((n) => n.id === edge.to);
-              if (!from || !to) return null;
-              const x1 = from.x + NODE_W;
-              const y1 = from.y + 28;
-              const x2 = to.x;
-              const y2 = to.y + 28;
-              const bend = Math.max(60, Math.abs(x2 - x1) / 2);
-              return (
-                <path
-                  key={edge.id}
-                  d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`}
-                  fill="none"
-                  stroke={pendingFrom === edge.from ? "#818cf8" : "#6366f1"}
-                  strokeWidth={2.5}
-                />
-              );
-            })}
-          </svg>
+{/* 侧边面板 */}
+{panel && (
+<aside data-ui className="absolute bottom-16 left-2 top-2 z-40 w-64 overflow-y-auto rounded-2xl border border-neutral-700 bg-neutral-900/95 p-3 shadow-2xl backdrop-blur md:bottom-3 md:left-[72px]">
+<div className="mb-2 flex items-center justify-between">
+<h2 className="text-sm font-semibold">
+{panel === "nodes"? "节点列表": panel === "square"? "素材广场": panel === "assets"? "资产库 · 生成历史": "全部功能"}
+</h2>
+<button type="button" className="rounded px-2 py-1 text-xs hover:bg-neutral-800" onClick={() => setPanel(null)}>关闭</button>
+</div>
+{panel === "nodes" && (
+nodes.length === 0? <p className="text-xs text-neutral-500">暂无节点，双击画布创建</p>:
+<ul className="space-y-1">
+{nodes.map((n) => (
+<li key={n.id}>
+<button type="button" className={`w-full rounded-lg px-2.5 py-2 text-left text-xs ${selected === n.id? "bg-indigo-500/30": "hover:bg-neutral-800"}`}
+onClick={() => setSelected(n.id)}>
+{KIND_ICON[n.kind]} {KIND_LABEL[n.kind]}节点
+<span className="block truncate text-neutral-500">{n.data.text || n.data.prompt || n.data.imageName || n.data.audioName || ""}</span>
+</button>
+</li>
+))}
+</ul>
+)}
+{panel === "square" && (
+hot.length === 0? <p className="text-xs text-neutral-500">热门提示词加载中…</p>:
+<ul className="space-y-1">
+{hot.slice(0, 20).map((h, i) => (
+<li key={i}>
+<button type="button" className="w-full rounded-lg px-2.5 py-2 text-left text-xs hover:bg-neutral-800"
+onClick={() => { addNode("text", undefined, { text: h.prompt?? h.title?? ""}); setPanel(null);}}>
+<span className="font-medium">{h.title?? h.category?? "热门提示词"}</span>
+<span className="block truncate text-neutral-500">{h.prompt?? ""}</span>
+</button>
+</li>
+))}
+</ul>
+)}
+{panel === "assets" && (
+history.length === 0? <p className="text-xs text-neutral-500">暂无生成历史，去首页或画布生成一条吧</p>:
+<ul className="space-y-1">
+{history.slice(0, 20).map((h) => (
+<li key={h.id}>
+<button type="button" className="w-full rounded-lg px-2.5 py-2 text-left text-xs hover:bg-neutral-800"
+onClick={() => {
+addNode("video", undefined, {...defaultData("video"), prompt: h.prompt, videoUrl: h.videoUrl?? undefined, status: h.videoUrl? "completed": undefined});
+setPanel(null);
+}}>
+▶ {h.prompt || "未命名视频"}
+<span className="block text-neutral-500">{h.createdAt?.slice(0, 10)}</span>
+</button>
+</li>
+))}
+</ul>
+)}
+{panel === "all" && (
+<div className="space-y-1">
+{addMenu(null)}
+<button type="button" className={menuItem} onClick={fitView}>⛶ 适应全部节点</button>
+<button type="button" className={menuItem} onClick={() => setState((s) => ({...s, viewport: { x: 0, y: 0, k: 1}}))}>⌂ 重置视图</button>
+<button type="button" className={`${menuItem} text-red-300`} onClick={clearCanvas}>🗑 清空画布</button>
+</div>
+)}
+</aside>
+)}
 
-          {/* 节点层 */}
-          {nodes.map((node) => (
-            <section
-              key={node.id}
-              data-node={node.id}
-              onPointerDown={(e) => e.stopPropagation()}
-              className={`absolute rounded-2xl border-2 bg-neutral-900 shadow-xl ${KIND_COLOR[node.kind]} ${
-                selected === node.id ? "ring-2 ring-indigo-400" : ""
-              }`}
-              style={{ left: node.x, top: node.y, width: NODE_W }}
-              onClick={() => setSelected(node.id)}
-            >
-              {/* 输入/输出端口 */}
-              <button
-                type="button"
-                aria-label={`${KIND_LABEL[node.kind]}输入端`}
-                title="输入端：先点源节点右侧圆点，再点这里连线"
-                onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "in"); }}
-                className="absolute -left-2.5 top-[18px] z-10 h-5 w-5 rounded-full border-2 border-neutral-950 bg-neutral-300 hover:bg-indigo-300"
-              />
-              <button
-                type="button"
-                aria-label={`${KIND_LABEL[node.kind]}输出端`}
-                title="输出端：点这里，再点目标节点左侧圆点连线"
-                onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "out"); }}
-                className={`absolute -right-2.5 top-[18px] z-10 h-5 w-5 rounded-full border-2 border-neutral-950 hover:bg-indigo-300 ${
-                  pendingFrom === node.id ? "bg-indigo-400" : "bg-neutral-300"
-                }`}
-              />
+{/* 画布区 */}
+<div
+ref={containerRef}
+className="relative flex-1 touch-none overflow-hidden"
+style={{
+backgroundImage: "radial-gradient(circle, #2a2a2a 1px, transparent 1px)",
+backgroundSize: `${24 * viewport.k}px ${24 * viewport.k}px`,
+backgroundPosition: `${viewport.x}px ${viewport.y}px`,
+cursor: "grab",
+}}
+onPointerDown={onBgPointerDown}
+onPointerMove={onBgPointerMove}
+onPointerUp={onBgPointerUp}
+onPointerCancel={onBgPointerUp}
+onDoubleClick={onDoubleClick}
+onWheel={(e) => {
+const rect = containerRef.current?.getBoundingClientRect();
+zoomBy(e.deltaY < 0? 1.1: 0.9, e.clientX - (rect?.left?? 0), e.clientY - (rect?.top?? 0));
+}}
+>
+<div className="absolute left-0 top-0 origin-top-left"
+style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`}}>
+<svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
+{edges.map((edge) => {
+const from = nodes.find((n) => n.id === edge.from);
+const to = nodes.find((n) => n.id === edge.to);
+if (!from ||!to) return null;
+const x1 = from.x + NODE_W, y1 = from.y + 28, x2 = to.x, y2 = to.y + 28;
+const bend = Math.max(60, Math.abs(x2 - x1) / 2);
+return (
+<path key={edge.id} d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`}
+fill="none" stroke={pendingFrom === edge.from? "#818cf8": "#6366f1"} strokeWidth={2.5} />
+);
+})}
+</svg>
 
-              {/* 标题栏（拖拽把手） */}
-              <div
-                className="flex cursor-move touch-none items-center justify-between rounded-t-2xl bg-neutral-800 px-3 py-2"
-                onPointerDown={(e) => onNodeDragStart(e, node)}
-                onPointerMove={onNodeDragMove}
-                onPointerUp={() => { dragRef.current = null; }}
-                onPointerCancel={() => { dragRef.current = null; }}
-              >
-                <span className="text-sm font-semibold">{KIND_LABEL[node.kind]}</span>
-                <span className="flex gap-1" onPointerDown={(e) => e.stopPropagation()}>
-                  <button type="button" className="rounded px-2 py-1 text-xs hover:bg-neutral-700" onClick={() => duplicateNode(node)}>复制</button>
-                  <button type="button" className="rounded px-2 py-1 text-xs hover:bg-red-500/40" onClick={() => deleteNode(node.id)}>删除</button>
-                </span>
-              </div>
+{nodes.map((node) => (
+<section key={node.id} data-node={node.id}
+onPointerDown={(e) => e.stopPropagation()}
+onClick={() => setSelected(node.id)}
+className={`absolute rounded-2xl border-2 bg-neutral-900 shadow-xl ${KIND_COLOR[node.kind]} ${selected === node.id? "ring-2 ring-indigo-400": ""}`}
+style={{ left: node.x, top: node.y, width: NODE_W}}>
+<button type="button" aria-label="输入端" title="输入端"
+onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "in");}}
+className="absolute -left-2.5 top-[18px] z-10 h-5 w-5 rounded-full border-2 border-neutral-950 bg-neutral-300 hover:bg-indigo-300" />
+<button type="button" aria-label="输出端" title="输出端"
+onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "out");}}
+className={`absolute -right-2.5 top-[18px] z-10 h-5 w-5 rounded-full border-2 border-neutral-950 hover:bg-indigo-300 ${pendingFrom === node.id? "bg-indigo-400": "bg-neutral-300"}`} />
+<div className="flex cursor-move touch-none items-center justify-between rounded-t-2xl bg-neutral-800 px-3 py-2"
+onPointerDown={(e) => onNodeDragStart(e, node)}
+onPointerMove={onNodeDragMove}
+onPointerUp={() => { dragRef.current = null;}}
+onPointerCancel={() => { dragRef.current = null;}}>
+<span className="text-sm font-semibold">{KIND_ICON[node.kind]} {KIND_LABEL[node.kind]}</span>
+<span className="flex gap-1" onPointerDown={(e) => e.stopPropagation()}>
+<button type="button" className="rounded px-2 py-1 text-xs hover:bg-neutral-700" onClick={() => duplicateNode(node)}>复制</button>
+<button type="button" className="rounded px-2 py-1 text-xs hover:bg-red-500/40" onClick={() => deleteNode(node.id)}>删除</button>
+</span>
+</div>
+<div className="space-y-3 p-3">
+{(node.kind === "text" || node.kind === "script") && (
+<>
+{node.kind === "script" && (
+<div className="flex flex-wrap gap-1.5">
+{SCRIPT_TEMPLATES.map((t) => (
+<button key={t.name} type="button" className={chip(false)}
+onClick={() => updateNode(node.id, { text: t.text})}>{t.name}</button>
+))}
+</div>
+)}
+<textarea value={node.data.text?? ""} rows={node.kind === "script"? 7: 5}
+onChange={(e) => updateNode(node.id, { text: e.target.value})}
+placeholder={node.kind === "script"? "写分镜脚本，连到图片/视频节点作为提示词": "输入文本/提示词，连到图片/视频节点"}
+className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
+{node.kind === "text" && (
+<div className="space-y-1.5">
+{PROMPT_PRESETS.map((g) => (
+<div key={g.category} className="flex flex-wrap items-center gap-1.5">
+<span className="text-[11px] text-neutral-500">{g.category}</span>
+{g.presets.map((p) => (
+<button key={p.name} type="button" title={p.prompt}
+onClick={() => updateNode(node.id, { text: p.prompt})}
+className="rounded-full bg-neutral-800 px-2.5 py-1 text-[11px] hover:bg-indigo-500 hover:text-white">{p.name}</button>
+))}
+</div>
+))}
+</div>
+)}
+</>
+)}
 
-              <div className="space-y-3 p-3">
-                {node.kind === "image" && (
-                  <>
-                    <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-neutral-700 p-3 text-center hover:border-neutral-500">
-                      {node.data.imageDataUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={node.data.imageDataUrl} alt="图片节点预览" className="max-h-52 rounded-lg object-contain" />
-                      ) : (
-                        <>
-                          <span className="text-sm text-neutral-300">点击上传图片</span>
-                          <span className="mt-1 text-xs text-neutral-500">JPG / PNG / WebP，10MB 以内，会压缩保存</span>
-                        </>
-                      )}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => void pickImage(node.id, e.target.files?.[0])}
-                      />
-                    </label>
-                    {node.data.imageName && (
-                      <p className="truncate text-xs text-neutral-400">已选：{node.data.imageName}（点图可更换）</p>
-                    )}
-                  </>
-                )}
+{node.kind === "image" && (
+<>
+<label className="flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-neutral-700 p-3 text-center hover:border-neutral-500">
+{node.data.imageDataUrl? (
+// eslint-disable-next-line @next/next/no-img-element
+<img src={node.data.imageDataUrl} alt="图片节点预览" className="max-h-52 rounded-lg object-contain" />
+): (
+<><span className="text-sm text-neutral-300">点击上传图片</span>
+<span className="mt-1 text-xs text-neutral-500">或在下方输入提示词生成</span></>
+)}
+<input type="file" accept="image/*" className="hidden"
+onChange={(e) => void pickImage(node.id, e.target.files?.[0])} />
+</label>
+{node.data.images && node.data.images.length > 1 && (
+<div className="grid grid-cols-4 gap-1.5">
+{node.data.images.map((src, i) => (
+<button key={i} type="button" onClick={() => updateNode(node.id, { imageDataUrl: src})}
+className={`overflow-hidden rounded-lg ${node.data.imageDataUrl === src? "ring-2 ring-indigo-400": ""}`}>
+{/* eslint-disable-next-line @next/next/no-img-element */}
+<img src={src} alt={`生成图 ${i + 1}`} className="aspect-[3/4] w-full object-cover" />
+</button>
+))}
+</div>
+)}
+<textarea value={node.data.prompt?? ""} rows={2} maxLength={1000}
+onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
+placeholder="出图提示词（或连文本节点）"
+className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
+<div className="flex flex-wrap gap-1.5">
+{["9:16", "1:1", "16:9"].map((a) => (
+<button key={a} type="button" className={chip(node.data.aspect === a)}
+onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
+))}
+{(["relax", "fast"] as const).map((s) => (
+<button key={s} type="button" className={chip(node.data.speed === s)}
+onClick={() => updateNode(node.id, { speed: s})}>{s === "relax"? "Relax": "Fast"}</button>
+))}
+</div>
+<button type="button" disabled={node.data.status === "processing"}
+onClick={() => void generateImage(node)}
+className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-white hover:bg-sky-400 disabled:bg-neutral-700 disabled:text-neutral-400">
+{node.data.status === "processing"? "出图中…": "生成图片（一次 4 张）"}
+</button>
+{node.data.demo && node.data.images?.length? (
+<p className="text-xs text-amber-300">演示占位图，未接 MJ 密钥。</p>
+): null}
+</>
+)}
 
-                {node.kind === "prompt" && (
-                  <>
-                    <textarea
-                      value={node.data.prompt ?? ""}
-                      onChange={(e) => updateNode(node.id, { prompt: e.target.value })}
-                      maxLength={500}
-                      rows={4}
-                      placeholder="例如：女孩在夜景阳台上轻轻转身，长发飘起"
-                      className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400"
-                    />
-                    <div className="space-y-1.5">
-                      {PROMPT_PRESETS.map((group) => (
-                        <div key={group.category} className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] text-neutral-500">{group.category}</span>
-                          {group.presets.map((preset) => (
-                            <button
-                              key={preset.name}
-                              type="button"
-                              title={preset.prompt}
-                              onClick={() => updateNode(node.id, { prompt: preset.prompt })}
-                              className="rounded-full bg-neutral-800 px-2.5 py-1 text-[11px] hover:bg-indigo-500 hover:text-white"
-                            >
-                              {preset.name}
-                            </button>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                    <label className="block text-xs text-neutral-400">
-                      运镜
-                      <select
-                        value={node.data.camera ?? CAMERA_MOTIONS[1].name}
-                        onChange={(e) => updateNode(node.id, { camera: e.target.value })}
-                        className="mt-1 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none"
-                      >
-                        {CAMERA_MOTIONS.map((c) => (
-                          <option key={c.name} value={c.name}>{c.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block text-xs text-neutral-400">
-                      负面提示词
-                      <input
-                        value={node.data.negativePrompt ?? ""}
-                        onChange={(e) => updateNode(node.id, { negativePrompt: e.target.value })}
-                        maxLength={200}
-                        className="mt-1 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400"
-                      />
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {([5, 10] as const).map((d) => (
-                        <button key={d} type="button" className={chip(node.data.duration === d)}
-                          onClick={() => updateNode(node.id, { duration: d })}>{d} 秒</button>
-                      ))}
-                      {(["9:16", "16:9"] as const).map((a) => (
-                        <button key={a} type="button" className={chip(node.data.aspect === a)}
-                          onClick={() => updateNode(node.id, { aspect: a })}>
-                          {a} {a === "9:16" ? "竖屏" : "横屏"}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => generateFromPrompt(node)}
-                      className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400"
-                    >
-                      用此提示词生成视频
-                    </button>
-                  </>
-                )}
+{node.kind === "video" && (
+<>
+{node.data.videoUrl && node.data.status === "completed"? (
+<>
+<video src={node.data.videoUrl} controls loop playsInline
+className="mx-auto max-h-72 w-full rounded-xl bg-black object-contain" />
+<a href={node.data.videoUrl} download={`图生视频-${(node.data.taskId?? node.id).slice(0, 8)}.mp4`}
+className="block rounded-xl bg-emerald-500 py-2.5 text-center text-sm font-semibold text-white hover:bg-emerald-400">下载视频</a>
+{node.data.demo && <p className="text-xs text-amber-300">演示模式：示例视频，非 AI 生成。</p>}
+</>
+): (
+<p className="text-xs text-neutral-400">连图片节点 + 文本/脚本节点，或直接填提示词生成。</p>
+)}
+<textarea value={node.data.prompt?? ""} rows={2} maxLength={500}
+onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
+placeholder="视频提示词（留空用连入的文本/脚本）"
+className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
+<select value={node.data.model?? VIDEO_MODELS[0].id}
+onChange={(e) => updateNode(node.id, { model: e.target.value})}
+className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none" aria-label="视频模型">
+{VIDEO_MODELS.map((m) => (
+<option key={m.id} value={m.id}>{m.name} · {m.credits5s}⚡/5秒</option>
+))}
+</select>
+<div className="flex flex-wrap gap-1.5">
+{([5, 10] as const).map((d) => (
+<button key={d} type="button" className={chip(node.data.duration === d)}
+onClick={() => updateNode(node.id, { duration: d})}>{d} 秒</button>
+))}
+{["9:16", "16:9"].map((a) => (
+<button key={a} type="button" className={chip(node.data.aspect === a)}
+onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
+))}
+<select value={node.data.camera?? CAMERA_MOTIONS[1].name}
+onChange={(e) => updateNode(node.id, { camera: e.target.value})}
+className="rounded-full bg-neutral-800 px-2 py-1.5 text-xs outline-none" aria-label="运镜">
+{CAMERA_MOTIONS.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+</select>
+</div>
+{(node.data.status === "queued" || node.data.status === "processing") && (
+<div>
+<p className="text-sm text-neutral-300">生成中… {node.data.progress?? 0}%</p>
+<div className="mt-2 h-3 overflow-hidden rounded-full bg-neutral-800">
+<div className="h-full bg-indigo-500 transition-all" style={{ width: `${node.data.progress?? 0}%`}} />
+</div>
+</div>
+)}
+<button type="button"
+disabled={node.data.status === "queued" || node.data.status === "processing"}
+onClick={() => void generateVideo(node)}
+className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:bg-neutral-700 disabled:text-neutral-400">
+{node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
+</button>
+</>
+)}
 
-                {node.kind === "video" && (
-                  <>
-                    {node.data.videoUrl && node.data.status === "completed" ? (
-                      <>
-                        <video
-                          src={node.data.videoUrl}
-                          controls
-                          loop
-                          playsInline
-                          className="mx-auto max-h-72 w-full rounded-xl bg-black object-contain"
-                        />
-                        <a
-                          href={node.data.videoUrl}
-                          download={`图生视频-${(node.data.taskId ?? node.id).slice(0, 8)}.mp4`}
-                          className="block rounded-xl bg-emerald-500 py-2.5 text-center text-sm font-semibold text-white hover:bg-emerald-400"
-                        >
-                          下载视频
-                        </a>
-                        {mode === "mock" && (
-                          <p className="text-xs text-amber-300">演示模式：这是示例视频，不是 AI 生成的。</p>
-                        )}
-                      </>
-                    ) : (
-                      <p className="text-sm text-neutral-400">
-                        把图片节点和提示词节点连到这里，点下方按钮生成。
-                        {mode === "mock" ? "演示模式约 25 秒完成。" : "真实生成通常 1-3 分钟。"}
-                      </p>
-                    )}
-                    {(node.data.status === "queued" || node.data.status === "processing") && (
-                      <div>
-                        <p className="text-sm text-neutral-300">生成中… {node.data.progress ?? 0}%</p>
-                        <div className="mt-2 h-3 overflow-hidden rounded-full bg-neutral-800">
-                          <div className="h-full bg-indigo-500 transition-all" style={{ width: `${node.data.progress ?? 0}%` }} />
-                        </div>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      disabled={node.data.status === "queued" || node.data.status === "processing"}
-                      onClick={() => void generateForVideo(node)}
-                      className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
-                    >
-                      {node.data.status === "queued" || node.data.status === "processing"
-                        ? "生成中…"
-                        : node.data.videoUrl
-                          ? "重新生成"
-                          : "生成视频"}
-                    </button>
-                  </>
-                )}
+{node.kind === "audio" && (
+<>
+{node.data.audioDataUrl? (
+<>
+<audio src={node.data.audioDataUrl} controls className="w-full" />
+<p className="truncate text-xs text-neutral-400">{node.data.audioName}</p>
+</>
+): (
+<p className="text-xs text-neutral-400">上传音频作为配乐/配音参考（本地保存）。AI 生成音频筹备中。</p>
+)}
+<label className="block cursor-pointer rounded-xl bg-neutral-800 py-2.5 text-center text-sm hover:bg-neutral-700">
+上传音频
+<input type="file" accept="audio/*" className="hidden"
+onChange={(e) => {
+const f = e.target.files?.[0];
+if (!f) return;
+if (f.size > 8 * 1024 * 1024) { updateNode(node.id, { error: "音频不能超过 8MB"}); return;}
+const r = new FileReader();
+r.onload = () => updateNode(node.id, { audioDataUrl: String(r.result), audioName: f.name, error: undefined});
+r.readAsDataURL(f);
+}} />
+</label>
+</>
+)}
 
-                {node.data.error && (
-                  <p className="rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{node.data.error}</p>
-                )}
-              </div>
-            </section>
-          ))}
-        </div>
+{node.data.error && (
+<p className="rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{node.data.error}</p>
+)}
+</div>
+</section>
+))}
+</div>
 
-        {nodes.length === 0 && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-neutral-400">
-            画布是空的。点上方「+ 图片节点」「+ 提示词节点」「+ 视频节点」开始，
-            把图片和提示词连到视频节点就能生成。
-          </div>
-        )}
-      </div>
+{/* 双击添加节点菜单 */}
+{menu && (
+<div data-ui className="absolute z-40" style={{ left: Math.min(menu.sx, 9999), top: menu.sy}}>
+{addMenu({ x: menu.wx, y: menu.wy})}
+</div>
+)}
 
-      {/* 底部提示栏 */}
-      <footer className="z-20 border-t border-neutral-800 bg-neutral-900 px-3 py-2 text-xs leading-relaxed text-neutral-400">
-        <p>
-          操作：拖背景平移 · 滚轮/双指缩放（当前 {Math.round(viewport.k * 100)}%）·
-          拖节点标题栏移动 · 点源节点右侧圆点再点目标左侧圆点连线 ·
-          选中节点按 Delete 删除 · 画布自动保存在本浏览器，刷新不丢失
-        </p>
-        {pendingFrom && <p className="text-indigo-300">连线中：再点目标节点左侧的圆点完成连线。</p>}
-        {notice && <p className="text-neutral-300">{notice}</p>}
-        {saveWarn && (
-          <p className="text-amber-300">
-            提醒：画布保存失败，可能是图片太多超出了浏览器存储上限，刷新后可能丢失。
-            建议删掉一些图片节点，或把重要视频先下载保存。
-          </p>
-        )}
-      </footer>
-    </main>
-  );
+{/* 空状态：四卡 + AI 输入条 */}
+{nodes.length === 0 && (
+<div data-ui className="absolute inset-0 flex flex-col items-center justify-center gap-5 p-4">
+<p className="text-base font-semibold text-neutral-200">双击画布 ▷ 创建节点</p>
+<div className="grid w-full max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">
+{[
+{ label: "原创剧本", icon: "✎", kind: "script" as NodeKind},
+{ label: "生成图片", icon: "▦", kind: "image" as NodeKind},
+{ label: "生成视频", icon: "▶", kind: "video" as NodeKind},
+{ label: "生成音频", icon: "♪", kind: "audio" as NodeKind},
+].map((c) => (
+<button key={c.label} type="button" onClick={() => addNode(c.kind)}
+className="flex h-28 flex-col items-center justify-center gap-2 rounded-2xl border border-neutral-700 bg-neutral-800/80 text-sm hover:border-indigo-400 hover:bg-neutral-800">
+<span className="text-2xl">{c.icon}</span>{c.label}
+</button>
+))}
+</div>
+<form className="flex w-full max-w-xl items-center gap-2 rounded-full border border-neutral-700 bg-neutral-900 py-1.5 pl-4 pr-1.5"
+onSubmit={(e) => { e.preventDefault(); aiCreate();}}>
+<span className="text-sky-400">✦</span>
+<input value={aiInput} onChange={(e) => setAiInput(e.target.value)}
+placeholder="帮我做一个10秒的创意视频"
+className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-neutral-500" />
+<button type="submit" aria-label="创建"
+className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white font-bold text-black hover:bg-neutral-200">↑</button>
+</form>
+</div>
+)}
+
+{/* 左下缩放（桌面在工具栏，移动端浮动） */}
+<div data-ui className="absolute bottom-3 left-3 z-30 flex items-center gap-1 rounded-full bg-neutral-900/90 px-2 py-1 text-xs md:hidden">
+<button type="button" className="px-2 py-1" onClick={() => zoomBy(0.8)}>−</button>
+<span>{Math.round(viewport.k * 100)}%</span>
+<button type="button" className="px-2 py-1" onClick={() => zoomBy(1.2)}>＋</button>
+<button type="button" className="px-2 py-1" onClick={fitView}>适应</button>
+</div>
+</div>
+</div>
+
+{/* 移动端底部工具栏 */}
+<nav className="z-30 flex items-stretch justify-around border-t border-neutral-800 bg-neutral-900 px-1 py-1.5 md:hidden">
+{[
+{ label: "节点", icon: "⧉", fn: () => setPanel(panel === "nodes"? null: "nodes")},
+{ label: "素材", icon: "✦", fn: () => setPanel(panel === "square"? null: "square")},
+{ label: "添加", icon: "✚", fn: () => { const c = centerWorld(); setMenu(menu? null: { sx: 12, sy: 60, wx: c.x, wy: c.y});}},
+{ label: "资产", icon: "▣", fn: () => setPanel(panel === "assets"? null: "assets")},
+{ label: "全部", icon: "☰", fn: () => setPanel(panel === "all"? null: "all")},
+].map((b) => (
+<button key={b.label} type="button" onClick={b.fn}
+className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[11px] text-neutral-300 hover:bg-neutral-800">
+<span className="text-base">{b.icon}</span>{b.label}
+</button>
+))}
+</nav>
+
+{(notice || saveWarn || pendingFrom) && (
+<footer className="z-30 border-t border-neutral-800 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-400">
+{pendingFrom && <span className="text-indigo-300">连线中：点目标节点左侧圆点完成。 </span>}
+{notice && <span>{notice} </span>}
+{saveWarn && <span className="text-amber-300">画布保存失败，可能超出浏览器存储上限，刷新可能丢失。</span>}
+</footer>
+)}
+</main>
+);
 }
