@@ -1,0 +1,175 @@
+"use client";
+// keylife 管理员后台：口令登录（存 sessionStorage），概览/用户/任务/图片/热门提示词/积分兑换码。
+import { useCallback, useEffect, useState } from "react";
+
+type Row = Record<string, unknown>;
+interface Data {
+  configured: boolean;
+  overview?: { mode: string; providers: Record<string, boolean>; database: string | null; counts: Record<string, number | null> };
+  users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[];
+  error?: string;
+}
+
+const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+
+export default function AdminPage() {
+  const [secret, setSecret] = useState("");
+  const [data, setData] = useState<Data | null>(null);
+  const [msg, setMsg] = useState("");
+  const [tab, setTab] = useState("概览");
+  const [form, setForm] = useState({ id: "", rank: "99", title: "", category: "热门", prompt: "", tag: "后台添加", modelId: "seedance-2.5", duration: "10", aspect: "9:16", enabled: true });
+  const [codeCredits, setCodeCredits] = useState("100");
+  const [newCode, setNewCode] = useState("");
+
+  const load = useCallback(async (sec: string) => {
+    const res = await fetch("/api/admin", { headers: { "x-admin-secret": sec } });
+    const json = (await res.json()) as Data;
+    setData(json);
+    if (res.ok) { sessionStorage.setItem("admin-secret", sec); setMsg(""); }
+    else setMsg(json.error ?? "加载失败");
+  }, []);
+
+  useEffect(() => {
+    const saved = sessionStorage.getItem("admin-secret");
+    if (saved) { setSecret(saved); void load(saved); }
+    else void load("");
+  }, [load]);
+
+  const act = async (body: Row) => {
+    const res = await fetch("/api/admin", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-admin-secret": secret },
+      body: JSON.stringify(body),
+    });
+    const json = (await res.json()) as { ok: boolean; error?: string; code?: string };
+    if (!json.ok) { setMsg(json.error ?? "操作失败"); return null; }
+    setMsg("操作成功");
+    await load(secret);
+    return json;
+  };
+
+  if (!data) return <main className="p-6 text-neutral-300">加载中…</main>;
+
+  if (!data.configured) {
+    return (
+      <main className="mx-auto max-w-lg p-6">
+        <h1 className="text-xl font-bold">keylife 后台未配置</h1>
+        <p className="mt-3 text-sm leading-6 text-neutral-300">
+          请在 Cloudflare 后台 → Workers → ai-image-to-video-website → Settings →
+          Variables and Secrets，添加 Secret：名称 <code className="text-amber-300">ADMIN_SECRET</code>，
+          值填你自己定的管理员口令，保存后重新部署。口令不要发到聊天里。
+        </p>
+      </main>
+    );
+  }
+
+  if (!data.overview) {
+    return (
+      <main className="mx-auto max-w-sm p-6">
+        <h1 className="text-xl font-bold">keylife 后台登录</h1>
+        <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)}
+          placeholder="管理员口令" className="mt-4 w-full rounded-lg bg-neutral-800 p-3" />
+        <button onClick={() => void load(secret)} className="mt-3 w-full rounded-lg bg-blue-600 p-3 font-bold">登录</button>
+        {msg && <p className="mt-2 text-sm text-red-400">{msg}</p>}
+      </main>
+    );
+  }
+
+  const o = data.overview;
+  const tabs = ["概览", "用户", "生成任务", "图片任务", "热门提示词", "积分兑换码"];
+  const table = (rows: Row[], cols: string[]) => (
+    <div className="overflow-x-auto"><table className="w-full text-left text-xs">
+      <thead><tr>{cols.map((c) => <th key={c} className="border-b border-neutral-700 p-2">{c}</th>)}</tr></thead>
+      <tbody>{rows.map((r, i) => (
+        <tr key={i}>{cols.map((c) => <td key={c} className="max-w-56 truncate border-b border-neutral-800 p-2">{s(r[c])}</td>)}</tr>
+      ))}</tbody></table>{rows.length === 0 && <p className="p-3 text-neutral-400">暂无数据</p>}</div>
+  );
+
+  return (
+    <main className="mx-auto w-full max-w-5xl p-4 pb-24">
+      <h1 className="text-xl font-bold">keylife 后台</h1>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {tabs.map((t) => (
+          <button key={t} onClick={() => setTab(t)}
+            className={`rounded-full px-3 py-1.5 text-sm ${tab === t ? "bg-blue-600" : "bg-neutral-800"}`}>{t}</button>
+        ))}
+        <button onClick={() => void load(secret)} className="rounded-full bg-neutral-800 px-3 py-1.5 text-sm">刷新</button>
+      </div>
+      {msg && <p className="mt-2 text-sm text-amber-300">{msg}</p>}
+
+      {tab === "概览" && (
+        <div className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+          <div className="rounded-xl bg-neutral-900 p-4">模式<br /><b>{o.mode === "mock" ? "演示模式" : o.mode}</b></div>
+          <div className="rounded-xl bg-neutral-900 p-4">数据库<br /><b>{o.database ?? "未连接"}</b></div>
+          {Object.entries(o.counts).map(([k, v]) => (
+            <div key={k} className="rounded-xl bg-neutral-900 p-4">{k}<br /><b>{v ?? "—"}</b></div>
+          ))}
+          <div className="col-span-2 rounded-xl bg-neutral-900 p-4 md:col-span-4">
+            Providers：{Object.entries(o.providers).map(([k, v]) => `${k} ${v ? "✅" : "❌"}`).join("　")}
+          </div>
+        </div>
+      )}
+
+      {tab === "用户" && (
+        <div className="mt-4">
+          {(data.users ?? []).map((u) => (
+            <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-3 text-sm">
+              <span className="min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
+              <span className="text-neutral-500">{s(u.created_at).slice(0, 10)}</span>
+              <button className="rounded bg-neutral-700 px-2 py-1" onClick={() => void act({ action: "credits-adjust", userId: u.id, delta: 100 })}>+100</button>
+              <button className="rounded bg-neutral-700 px-2 py-1" onClick={() => void act({ action: "credits-adjust", userId: u.id, delta: -100 })}>-100</button>
+            </div>
+          ))}
+          {(data.users ?? []).length === 0 && <p className="text-neutral-400">暂无注册用户</p>}
+        </div>
+      )}
+
+      {tab === "生成任务" && <div className="mt-4">{table(data.tasks ?? [], ["created_at", "model", "mode", "status", "progress", "prompt", "error"])}</div>}
+      {tab === "图片任务" && <div className="mt-4">{table(data.imageTasks ?? [], ["created_at", "aspect", "speed", "mode", "status", "prompt", "error"])}</div>}
+
+      {tab === "热门提示词" && (
+        <div className="mt-4">
+          <div className="grid gap-2 rounded-xl bg-neutral-900 p-4 text-sm md:grid-cols-3">
+            <input placeholder="排名" value={form.rank} onChange={(e) => setForm({ ...form, rank: e.target.value })} className="rounded bg-neutral-800 p-2" />
+            <input placeholder="标题" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="rounded bg-neutral-800 p-2" />
+            <input placeholder="分类" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="rounded bg-neutral-800 p-2" />
+            <textarea placeholder="提示词" value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} className="rounded bg-neutral-800 p-2 md:col-span-3" />
+            <label className="flex items-center gap-2"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />启用</label>
+            <button className="rounded bg-blue-600 p-2 font-bold" onClick={async () => {
+              const ok = await act({ action: form.id ? "hot-update" : "hot-create", ...form, rank: Number(form.rank), duration: Number(form.duration) });
+              if (ok) setForm({ ...form, id: "", title: "", prompt: "" });
+            }}>{form.id ? "保存修改" : "新增"}</button>
+            {form.id && <button className="rounded bg-neutral-700 p-2" onClick={() => setForm({ ...form, id: "", title: "", prompt: "" })}>取消编辑</button>}
+          </div>
+          {(data.hotPrompts ?? []).map((h) => (
+            <div key={s(h.id)} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-3 text-sm">
+              <span>#{s(h.rank)} {s(h.title)}</span><span className="text-neutral-500">{s(h.category)} · {Number(h.enabled) ? "启用" : "停用"}</span>
+              <button className="rounded bg-neutral-700 px-2 py-1" onClick={() => setForm({
+                id: s(h.id), rank: s(h.rank), title: s(h.title), category: s(h.category),
+                prompt: s(h.prompt), tag: s(h.tag), modelId: s(h.model_id) || "seedance-2.5",
+                duration: s(h.duration) || "10", aspect: s(h.aspect) || "9:16", enabled: Number(h.enabled) === 1,
+              })}>编辑</button>
+              <button className="rounded bg-red-900 px-2 py-1" onClick={() => { if (confirm("删除这条热门提示词？")) void act({ action: "hot-delete", id: h.id }); }}>删除</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "积分兑换码" && (
+        <div className="mt-4">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-4 text-sm">
+            <span>生成兑换码，积分</span>
+            <input value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="w-24 rounded bg-neutral-800 p-2" />
+            <button className="rounded bg-blue-600 px-3 py-2 font-bold" onClick={async () => {
+              const r = await act({ action: "code-create", credits: Number(codeCredits) });
+              if (r?.code) setNewCode(r.code);
+            }}>生成</button>
+            {newCode && <span className="text-amber-300">新码（只显示一次）：{newCode}</span>}
+          </div>
+          <div className="mt-3">{table(data.codes ?? [], ["created_at", "credits", "used_by", "used_at"])}</div>
+          <p className="mt-2 text-xs text-neutral-500">兑换码库里只存哈希；用户兑换入口待接支付/账号积分时开通。</p>
+        </div>
+      )}
+    </main>
+  );
+}
