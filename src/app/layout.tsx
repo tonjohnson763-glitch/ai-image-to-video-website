@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Nav from "@/components/Nav";
 
@@ -6,6 +6,8 @@ import Nav from "@/components/Nav";
 // 访问 Google Fonts；离线 / 代理环境下会构建失败，所以这里改用系统字体，
 // 不依赖任何外部字体服务，部署到国内服务器也更稳。
 
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export const metadata: Metadata = {
   title: "AI 创作台 | 多模型图生视频与文生图",
@@ -23,7 +25,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-[#0d0d0f] pb-16 text-neutral-100 md:pb-0 md:pl-16">{children}<Nav /></body>
+      <body className="min-h-full flex flex-col bg-[#0d0d0f] pb-[calc(4rem+env(safe-area-inset-bottom))] text-neutral-100 md:pb-0 md:pl-16">{children}<Nav /></body>
     </html>
   );
 }

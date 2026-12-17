@@ -66,6 +66,42 @@ function readHistory(): HistoryItem[] {
   }
 }
 
+// 上传前本地压缩：长边 ≤1920、JPEG 0.85；失败回退原图，不阻断上传。
+async function compressImage(file: File): Promise<{ file: File; note: string }> {
+  const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)}MB`;
+  try {
+    if (file.type === "image/gif") return { file, note: "" };
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("decode"));
+      img.src = url;
+    });
+    URL.revokeObjectURL(url);
+    const scale = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+    if (scale === 1 && file.size <= 2 * 1024 * 1024) return { file, note: "" };
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { file, note: "" };
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob) return { file, note: "" };
+    if (blob.size >= file.size && scale === 1) return { file, note: "" };
+    const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+    return {
+      file: new File([blob], name, { type: "image/jpeg" }),
+      note: `已本地压缩 ${mb(file.size)} → ${mb(blob.size)}（长边 ${Math.max(canvas.width, canvas.height)}px）`,
+    };
+  } catch {
+    return { file, note: "" };
+  }
+}
+
 export default function Home() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -96,6 +132,7 @@ export default function Home() {
     typeof window === "undefined" ? [] : readHistory(),
   );
   const [dragOver, setDragOver] = useState(false);
+  const [uploadNote, setUploadNote] = useState("");
   const [hotPrompts, setHotPrompts] = useState<HotPrompt[]>(HOT_PROMPTS_FALLBACK);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
 
@@ -153,17 +190,21 @@ export default function Home() {
       ?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
-  const pickFile = useCallback((file: File | undefined | null) => {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
+  const pickFile = useCallback(async (raw: File | undefined | null) => {
+    if (!raw) return;
+    if (!raw.type.startsWith("image/")) {
       setError("请选择一张图片（JPG / PNG / WebP）");
       return;
     }
+    setError(null);
+    setUploadNote("正在本地压缩图片…");
+    const { file, note } = await compressImage(raw);
     if (file.size > 10 * 1024 * 1024) {
-      setError("图片不能超过 10MB");
+      setUploadNote("");
+      setError("图片压缩后仍超过 10MB，请换一张更小的图片");
       return;
     }
-    setError(null);
+    setUploadNote(note);
     setImageFile(file);
     // 读图片尺寸，给竖图/横图与所选比例是否匹配一个提示（不拦截生成）
     const url = URL.createObjectURL(file);
@@ -305,7 +346,7 @@ export default function Home() {
   return (
     <main className="min-h-screen bg-[#0d0d0f] text-neutral-100">
       {/* 顶栏：项目名 / 模式 / 额度 / 账号（LibTV 式：左项目、右积分与头像） */}
-      <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#0d0d0f]/90 px-4 py-3 backdrop-blur">
+      <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#0d0d0f]/90 px-4 py-3 backdrop-blur md:px-6 lg:px-8">
         <div className="flex items-center gap-3">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-lg font-black text-black">K</span>
           <div>
@@ -328,7 +369,7 @@ export default function Home() {
 
       {/* 中央画布区：点阵背景 + 图片节点 → 视频节点 */}
       <section
-        className="relative px-4 py-8"
+        className="relative px-4 py-8 md:px-6 lg:px-8"
         style={{ backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.13) 1px, transparent 1px)", backgroundSize: "22px 22px" }}
       >
         <div className="mx-auto flex max-w-5xl flex-col items-stretch justify-center gap-4 md:flex-row md:items-center">
@@ -345,7 +386,7 @@ export default function Home() {
                 onKeyDown={(e) => { if (e.key === "Enter") inputRef.current?.click(); }}
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => { e.preventDefault(); setDragOver(false); pickFile(e.dataTransfer.files?.[0]); }}
+                onDrop={(e) => { e.preventDefault(); setDragOver(false); void pickFile(e.dataTransfer.files?.[0]); }}
                 className={`flex min-h-52 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition ${dragOver ? "border-amber-400 bg-amber-500/10" : "border-neutral-700 hover:border-neutral-500"}`}
               >
                 {preview ? (
@@ -355,14 +396,14 @@ export default function Home() {
                   <>
                     <p className="text-3xl">＋</p>
                     <p className="mt-2 text-sm text-neutral-300">点击或拖放图片到画布</p>
-                    <p className="mt-1 text-xs text-neutral-500">JPG / PNG / WebP，10MB 以内</p>
+                    <p className="mt-1 text-xs text-neutral-500">JPG / PNG / WebP，上传前本地压缩到长边 1920px</p>
                   </>
                 )}
-                <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={(e) => pickFile(e.target.files?.[0])} />
+                <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickFile(e.target.files?.[0])} />
               </div>
               {imageFile && (
                 <p className="mt-2 text-xs text-neutral-400">
-                  已选：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}（点击上方更换）
+                  已选：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}（点击上方更换）{uploadNote ? ` · ${uploadNote}` : ""}
                   {imageDims && ((aspect === "9:16" && imageDims.w > imageDims.h) || (aspect === "16:9" && imageDims.h > imageDims.w)) ? (
                     <span className="text-amber-300"> · 提醒：图片方向与所选比例不一致，可能裁切</span>
                   ) : null}
@@ -388,7 +429,7 @@ export default function Home() {
                 <div className="flex min-h-52 flex-col items-center justify-center rounded-xl bg-black/40 p-4 text-center">
                   <p className="text-3xl">▶</p>
                   <p className="mt-2 text-sm text-neutral-400">在下方生成面板写好提示词，点「生成」后成片出现在这里</p>
-                  <a href="/canvas" className="mt-3 rounded-full bg-white/10 px-4 py-2 text-xs font-medium hover:bg-white/20">打开无限画布工作流 →</a>
+                  <a href="/canvas" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-white/10 px-4 py-2 text-sm font-medium hover:bg-white/20">打开无限画布工作流 →</a>
                 </div>
               )}
               {taskId && status && status !== "completed" && (
@@ -405,8 +446,8 @@ export default function Home() {
               {status === "completed" && videoUrl && (
                 <div>
                   <p className="mb-3 text-sm text-emerald-300">生成完成</p>
-                  <video src={videoUrl} controls loop playsInline className={`mx-auto w-full rounded-xl bg-black ${aspect === "9:16" ? "max-w-60" : ""}`} />
-                  <a href={videoUrl} download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`} className="mt-4 block rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400">下载视频</a>
+                  <video src={videoUrl} controls loop playsInline className={`mx-auto w-full rounded-xl bg-black object-contain ${aspect === "9:16" ? "aspect-[9/16] max-w-60" : "aspect-video"}`} />
+                  <a href={videoUrl} download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`} className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400">下载视频</a>
                   {mode === "mock" && (
                     <p className="mt-3 text-xs leading-relaxed text-amber-300">演示模式提示：这段是公开示例视频，不是 AI 生成的。配置模型密钥后这里显示真实生成结果。</p>
                   )}
@@ -419,12 +460,12 @@ export default function Home() {
       </section>
 
       {/* 底部生成面板（LibTV 式浮动控制坞） */}
-      <section className="mx-auto max-w-5xl px-4">
-        <div className="rounded-3xl border border-white/15 bg-[#17171a] p-5 shadow-2xl">
+      <section className="mx-auto w-full max-w-5xl px-4 md:px-6 lg:px-8">
+        <div className="scroll-mb-24 rounded-3xl border border-white/15 bg-[#17171a] p-4 shadow-2xl sm:p-5">
           <div className="flex flex-wrap gap-2">
             {VIDEO_MODELS.map((m) => (
               <button key={m.id} type="button" onClick={() => setModelId(m.id)}
-                className={`rounded-full border px-4 py-2 text-sm transition ${modelId === m.id ? "border-amber-400 bg-amber-400/15 text-amber-200" : "border-white/10 bg-white/5 text-neutral-300 hover:border-white/30"}`}>
+                className={`min-h-11 rounded-full border px-4 py-2 text-sm transition ${modelId === m.id ? "border-amber-400 bg-amber-400/15 text-amber-200" : "border-white/10 bg-white/5 text-neutral-300 hover:border-white/30"}`}>
                 {m.name}{m.badge ? ` · ${m.badge}` : ""}{providers[m.provider] ? " · 已接通" : ""} · {videoCredits(m.id, duration)}⚡
               </button>
             ))}
@@ -435,7 +476,7 @@ export default function Home() {
             id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
             maxLength={500} rows={3}
             placeholder="描述画面怎么动：例如 女孩在夜景阳台上轻轻转身，长发飘起，镜头缓慢推进"
-            className="mt-4 w-full resize-none rounded-2xl border border-white/10 bg-black/40 p-4 text-sm outline-none focus:border-amber-400"
+            className="mt-4 w-full resize-none rounded-2xl border border-white/10 bg-black/40 p-4 text-base outline-none focus:border-amber-400"
           />
           <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
@@ -445,7 +486,7 @@ export default function Home() {
                   {group.presets.map((preset) => (
                     <button key={preset.name} type="button" title={preset.prompt}
                       onClick={() => { setPrompt(preset.prompt); setError(null); }}
-                      className="rounded-full bg-white/5 px-3 py-1.5 text-xs text-neutral-200 hover:bg-amber-500 hover:text-white">
+                      className="min-h-11 rounded-full bg-white/5 px-3 py-2 text-sm text-neutral-200 hover:bg-amber-500 hover:text-white">
                       {preset.name}
                     </button>
                   ))}
@@ -458,23 +499,23 @@ export default function Home() {
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {([5, 10] as const).map((d) => (
               <button key={d} type="button" onClick={() => setDuration(d)}
-                className={`rounded-full px-4 py-2 text-sm ${duration === d ? "bg-amber-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
+                className={`min-h-11 rounded-full px-4 py-2 text-sm ${duration === d ? "bg-amber-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
             ))}
             {(["9:16", "16:9"] as const).map((a) => (
               <button key={a} type="button" onClick={() => setAspect(a)}
-                className={`rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-amber-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{a} {a === "9:16" ? "竖屏" : "横屏"}</button>
+                className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-amber-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{a} {a === "9:16" ? "竖屏" : "横屏"}</button>
             ))}
             <span className="mx-1 hidden text-neutral-700 sm:inline">|</span>
             {CAMERA_MOTIONS.map((c) => (
               <button key={c.name} type="button" onClick={() => setCamera(c.name)}
-                className={`rounded-full px-3 py-2 text-sm ${camera === c.name ? "bg-white text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{c.name}</button>
+                className={`min-h-11 rounded-full px-3 py-2 text-sm ${camera === c.name ? "bg-white text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{c.name}</button>
             ))}
           </div>
 
           <label className="mt-4 block text-xs text-neutral-400">
             负面提示词（不想出现的画面）
             <input value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)} maxLength={200}
-              className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 p-3 text-sm outline-none focus:border-amber-400" />
+              className="mt-1 w-full rounded-xl border border-white/10 min-h-11 bg-black/40 p-3 text-base outline-none focus:border-amber-400" />
           </label>
 
           <div className="mt-5 flex flex-wrap items-center gap-4">
@@ -489,7 +530,7 @@ export default function Home() {
       </section>
 
       {/* 创作精选：热门提示词网格 */}
-      <section className="mx-auto max-w-5xl px-4 py-10">
+      <section className="mx-auto max-w-5xl px-4 py-10 md:px-6 lg:px-8">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-xl font-bold">创作精选 · 热门提示词</h2>
           <p className="text-xs text-neutral-500">
@@ -497,12 +538,12 @@ export default function Home() {
             （{HOT_PROMPTS_SOURCE.credit}），提示词归原作者，商用前请核对原帖 · 点卡片填入生成面板
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 md:grid-cols-2 lg:grid-cols-4">
           {hotPrompts.map((item) => (
             <article key={`${item.rank}-${item.code}`} role="button" tabIndex={0} title="点击填入生成面板"
               onClick={() => applyHotPrompt(item)}
               onKeyDown={(e) => { if (e.key === "Enter") applyHotPrompt(item); }}
-              className="cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-[#17171a] transition hover:border-amber-400/60">
+              className="w-40 shrink-0 cursor-pointer snap-start overflow-hidden rounded-2xl border border-white/10 bg-[#17171a] transition hover:border-amber-400/60 sm:w-auto">
               <div className="relative">
                 {item.posterUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -521,7 +562,7 @@ export default function Home() {
                   <span>{item.uses.toLocaleString()} 次使用</span>
                 </p>
                 {item.sourceUrl && (
-                  <a href={item.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-block text-xs text-amber-400 hover:underline">原帖 ↗</a>
+                  <a href={item.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex min-h-11 items-center text-sm text-amber-400 hover:underline">原帖 ↗</a>
                 )}
               </div>
             </article>
@@ -530,7 +571,7 @@ export default function Home() {
       </section>
 
       {/* 历史记录 */}
-      <section className="mx-auto max-w-5xl px-4 pb-10">
+      <section className="mx-auto max-w-5xl px-4 pb-10 md:px-6 lg:px-8">
         <div className="rounded-3xl border border-white/10 bg-[#17171a] p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-semibold">{user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
@@ -552,11 +593,11 @@ export default function Home() {
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
-                    <button type="button" onClick={() => { setPrompt(item.prompt); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="rounded-full bg-white/10 px-3 py-2 text-xs hover:bg-white/20">复用提示词</button>
-                    <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(item.prompt); setCopiedId(item.id); } catch {} }} className="rounded-full bg-white/10 px-3 py-2 text-xs hover:bg-white/20">{copiedId === item.id ? "已复制" : "复制提示词"}</button>
-                    {item.videoUrl && <a href={item.videoUrl} download={`图生视频-${item.id.slice(0, 8)}.mp4`} className="rounded-full bg-white/10 px-3 py-2 text-xs hover:bg-white/20">下载</a>}
+                    <button type="button" onClick={() => { setPrompt(item.prompt); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">复用提示词</button>
+                    <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(item.prompt); setCopiedId(item.id); } catch {} }} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">{copiedId === item.id ? "已复制" : "复制提示词"}</button>
+                    {item.videoUrl && <a href={item.videoUrl} download={`图生视频-${item.id.slice(0, 8)}.mp4`} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">下载</a>}
                     {!user && (
-                      <button type="button" onClick={() => setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; })} className="rounded-full bg-white/10 px-3 py-2 text-xs hover:bg-red-500/40">删除</button>
+                      <button type="button" onClick={() => setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; })} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-red-500/40">删除</button>
                     )}
                   </div>
                 </li>

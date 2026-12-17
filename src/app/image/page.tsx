@@ -108,7 +108,7 @@ export default function ImagePage() {
   }
 
   const model = IMAGE_MODELS.find(m => m.id === `mj-${speed}`) ?? IMAGE_MODELS[0];
-  return <main className="min-h-screen bg-[#12100d] text-neutral-100"><div className="mx-auto max-w-3xl px-4 py-8">
+  return <main className="min-h-screen bg-[#12100d] text-neutral-100"><div className="mx-auto max-w-5xl px-4 py-8 md:px-6 lg:px-8">
     <p className="text-xs tracking-[0.3em] text-amber-400">IMAGE / 生成</p>
     <h1 className="mt-1 text-3xl font-bold">把画面画出来</h1>
     <p className="mt-1 text-sm text-neutral-400">
@@ -130,25 +130,25 @@ export default function ImagePage() {
       <h2 className="mb-2 mt-6 font-semibold">提示词</h2>
       <textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1000} rows={4}
         placeholder="例如：黄昏旧城区屋顶，晾衣绳上挂着白衬衫，胶片颗粒，浅景深（支持 MJ 参数如 --s 250 --no text）"
-        className="w-full resize-none rounded-xl border border-white/10 bg-neutral-900 p-3 text-sm outline-none focus:border-amber-400" />
+        className="w-full resize-none rounded-xl border border-white/10 bg-neutral-900 p-3 text-base outline-none focus:border-amber-400" />
       <div className="mt-3 flex gap-2">{["9:16", "1:1", "16:9"].map(a => (
         <button key={a} type="button" onClick={() => setAspect(a)}
-          className={`rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-amber-500 text-black" : "bg-neutral-800"}`}>{a}</button>))}</div>
+          className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-amber-500 text-black" : "bg-neutral-800"}`}>{a}</button>))}</div>
       <button type="button" onClick={generate} disabled={busy}
-        className="mt-5 w-full rounded-xl bg-amber-500 py-3 font-semibold text-black disabled:bg-neutral-700 disabled:text-neutral-400">
+        className="mt-5 min-h-11 w-full rounded-xl bg-amber-500 py-3 font-semibold text-black disabled:bg-neutral-700 disabled:text-neutral-400">
         {busy ? (statusText ?? "生成中…") : `生成图片 · ${model.name}${mjReady === false ? "（演示）" : ""}`}</button>
       {busy && <p className="mt-2 text-center text-xs text-neutral-400">MJ 出图需要 1-2 分钟，不要关闭页面</p>}
       {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
       {task && task.images.length > 0 && <div className="mt-5">
-        <div className="grid grid-cols-2 gap-3">{task.images.map((img, i) => (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-2 lg:grid-cols-4">{task.images.map((img, i) => (
           <div key={i} className="overflow-hidden rounded-xl border border-white/10 bg-neutral-900">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={img} alt={`生成图 ${i + 1}`} className="w-full object-cover" />
+            <img src={img} alt={`生成图 ${i + 1}`} className="aspect-[9/16] w-full object-cover" />
             <div className="flex gap-2 p-2">
               <a href={img} download={`mj-${i + 1}.png`} target="_blank" rel="noreferrer"
-                className="flex-1 rounded-lg bg-emerald-500 py-2 text-center text-sm font-semibold text-white">下载</a>
+                className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 py-2 text-center text-sm font-semibold text-white">下载</a>
               <button type="button" onClick={() => upscale(i + 1)} disabled={upBusy !== null}
-                className="flex-1 rounded-lg bg-neutral-800 py-2 text-sm font-semibold disabled:text-neutral-500">
+                className="min-h-11 flex-1 rounded-lg bg-neutral-800 py-2 text-sm font-semibold disabled:text-neutral-500">
                 {upBusy === i + 1 ? "放大中…" : "放大"}</button>
             </div>
           </div>))}</div>
@@ -161,7 +161,7 @@ export default function ImagePage() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={upscaled.images[0]} alt="放大图" className="mx-auto max-h-[640px] rounded-xl" />
         <a href={upscaled.images[0]} download="mj-upscale.png" target="_blank" rel="noreferrer"
-          className="mt-4 block rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white">下载大图</a>
+          className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white">下载大图</a>
       </div>}
     </section>
     <section className="mt-6 rounded-2xl border border-white/10 bg-[#1a1712] p-5">

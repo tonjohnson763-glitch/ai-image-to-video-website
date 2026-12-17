@@ -76,7 +76,7 @@ export default function AuthBar({
         <button
           type="button"
           onClick={logout}
-          className="rounded-full bg-neutral-800 px-3 py-1 text-xs text-neutral-300 hover:bg-neutral-700"
+          className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-700"
         >
           退出登录
         </button>
@@ -90,14 +90,14 @@ export default function AuthBar({
         <button
           type="button"
           onClick={() => { setTab("login"); setError(null); setOpen(true); }}
-          className="rounded-full bg-neutral-800 px-4 py-1.5 text-xs font-medium text-neutral-100 hover:bg-neutral-700"
+          className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm font-medium text-neutral-100 hover:bg-neutral-700"
         >
           登录
         </button>
         <button
           type="button"
           onClick={() => { setTab("register"); setError(null); setOpen(true); }}
-          className="rounded-full bg-amber-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-400"
+          className="min-h-11 rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-400"
         >
           注册
         </button>
@@ -118,7 +118,7 @@ export default function AuthBar({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded-full bg-neutral-800 px-2.5 py-1 text-sm text-neutral-300 hover:bg-neutral-700"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-neutral-800 text-sm text-neutral-300 hover:bg-neutral-700"
                 aria-label="关闭"
               >
                 ✕
@@ -135,7 +135,7 @@ export default function AuthBar({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="mt-1 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm text-neutral-100 outline-none focus:border-amber-400"
+                className="mt-1 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-base text-neutral-100 outline-none focus:border-amber-400"
               />
             </label>
             <label className="mb-4 block text-xs text-neutral-400">
@@ -147,7 +147,7 @@ export default function AuthBar({
                 onChange={(e) => setPassword(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
                 placeholder="请输入密码"
-                className="mt-1 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-sm text-neutral-100 outline-none focus:border-amber-400"
+                className="mt-1 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-base text-neutral-100 outline-none focus:border-amber-400"
               />
             </label>
             {error && (

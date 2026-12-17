@@ -20,6 +20,16 @@ export default function AdminPage() {
   const [form, setForm] = useState({ id: "", rank: "99", title: "", category: "热门", prompt: "", tag: "后台添加", modelId: "seedance-2.5", duration: "10", aspect: "9:16", enabled: true });
   const [codeCredits, setCodeCredits] = useState("100");
   const [newCode, setNewCode] = useState("");
+  const [isMobile, setIsMobile] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  // 手机端危险操作二次确认，防误触；完整管理建议用电脑。
+  const guard = (label: string) => !isMobile || window.confirm(`手机端操作「${label}」容易误触，建议用电脑管理。确定继续吗？`);
 
   const load = useCallback(async (sec: string) => {
     const res = await fetch("/api/admin", { headers: { "x-admin-secret": sec } });
@@ -52,7 +62,7 @@ export default function AdminPage() {
 
   if (!data.configured) {
     return (
-      <main className="mx-auto max-w-lg p-6">
+      <main className="mx-auto max-w-lg px-4 py-6 md:px-6">
         <h1 className="text-xl font-bold">keylife 后台未配置</h1>
         <p className="mt-3 text-sm leading-6 text-neutral-300">
           请在 Cloudflare 后台 → Workers → ai-image-to-video-website → Settings →
@@ -65,11 +75,11 @@ export default function AdminPage() {
 
   if (!data.overview) {
     return (
-      <main className="mx-auto max-w-sm p-6">
+      <main className="mx-auto max-w-sm px-4 py-6 md:px-6">
         <h1 className="text-xl font-bold">keylife 后台登录</h1>
         <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)}
-          placeholder="管理员口令" className="mt-4 w-full rounded-lg bg-neutral-800 p-3" />
-        <button onClick={() => void load(secret)} className="mt-3 w-full rounded-lg bg-blue-600 p-3 font-bold">登录</button>
+          placeholder="管理员口令" className="mt-4 min-h-11 w-full rounded-lg bg-neutral-800 p-3 text-base" />
+        <button onClick={() => void load(secret)} className="mt-3 min-h-11 w-full rounded-lg bg-blue-600 p-3 font-bold">登录</button>
         {msg && <p className="mt-2 text-sm text-red-400">{msg}</p>}
       </main>
     );
@@ -78,7 +88,7 @@ export default function AdminPage() {
   const o = data.overview;
   const tabs = ["概览", "用户", "生成任务", "图片任务", "热门提示词", "积分兑换码"];
   const table = (rows: Row[], cols: string[]) => (
-    <div className="overflow-x-auto"><table className="w-full text-left text-xs">
+    <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0"><table className="w-full min-w-[640px] text-left text-sm">
       <thead><tr>{cols.map((c) => <th key={c} className="border-b border-neutral-700 p-2">{c}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => (
         <tr key={i}>{cols.map((c) => <td key={c} className="max-w-56 truncate border-b border-neutral-800 p-2">{s(r[c])}</td>)}</tr>
@@ -86,14 +96,15 @@ export default function AdminPage() {
   );
 
   return (
-    <main className="mx-auto w-full max-w-5xl p-4 pb-24">
+    <main className="mx-auto w-full max-w-5xl px-4 py-4 pb-24 md:px-6 lg:px-8">
       <h1 className="text-xl font-bold">keylife 后台</h1>
+      {isMobile && <p className="mt-2 rounded-lg bg-amber-500/15 px-3 py-2 text-sm text-amber-200">手机端以查看为主，调积分、删除、生成兑换码等操作会二次确认，建议用电脑管理。</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {tabs.map((t) => (
           <button key={t} onClick={() => setTab(t)}
-            className={`rounded-full px-3 py-1.5 text-sm ${tab === t ? "bg-blue-600" : "bg-neutral-800"}`}>{t}</button>
+            className={`min-h-11 rounded-full px-4 py-2 text-sm ${tab === t ? "bg-blue-600" : "bg-neutral-800"}`}>{t}</button>
         ))}
-        <button onClick={() => void load(secret)} className="rounded-full bg-neutral-800 px-3 py-1.5 text-sm">刷新</button>
+        <button onClick={() => void load(secret)} className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm">刷新</button>
       </div>
       {msg && <p className="mt-2 text-sm text-amber-300">{msg}</p>}
 
@@ -114,10 +125,10 @@ export default function AdminPage() {
         <div className="mt-4">
           {(data.users ?? []).map((u) => (
             <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-3 text-sm">
-              <span className="min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
+              <span className="min-w-0 break-all sm:min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
               <span className="text-neutral-500">{s(u.created_at).slice(0, 10)}</span>
-              <button className="rounded bg-neutral-700 px-2 py-1" onClick={() => void act({ action: "credits-adjust", userId: u.id, delta: 100 })}>+100</button>
-              <button className="rounded bg-neutral-700 px-2 py-1" onClick={() => void act({ action: "credits-adjust", userId: u.id, delta: -100 })}>-100</button>
+              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", userId: u.id, delta: 100 }); }}>+100</button>
+              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", userId: u.id, delta: -100 }); }}>-100</button>
             </div>
           ))}
           {(data.users ?? []).length === 0 && <p className="text-neutral-400">暂无注册用户</p>}
@@ -130,26 +141,27 @@ export default function AdminPage() {
       {tab === "热门提示词" && (
         <div className="mt-4">
           <div className="grid gap-2 rounded-xl bg-neutral-900 p-4 text-sm md:grid-cols-3">
-            <input placeholder="排名" value={form.rank} onChange={(e) => setForm({ ...form, rank: e.target.value })} className="rounded bg-neutral-800 p-2" />
-            <input placeholder="标题" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="rounded bg-neutral-800 p-2" />
-            <input placeholder="分类" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="rounded bg-neutral-800 p-2" />
-            <textarea placeholder="提示词" value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} className="rounded bg-neutral-800 p-2 md:col-span-3" />
-            <label className="flex items-center gap-2"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />启用</label>
-            <button className="rounded bg-blue-600 p-2 font-bold" onClick={async () => {
+            <input placeholder="排名" value={form.rank} onChange={(e) => setForm({ ...form, rank: e.target.value })} className="min-h-11 rounded bg-neutral-800 p-2 text-base" />
+            <input placeholder="标题" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="min-h-11 rounded bg-neutral-800 p-2 text-base" />
+            <input placeholder="分类" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="min-h-11 rounded bg-neutral-800 p-2 text-base" />
+            <textarea placeholder="提示词" value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} className="min-h-11 rounded bg-neutral-800 p-2 text-base md:col-span-3" />
+            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />启用</label>
+            <button className="min-h-11 rounded bg-blue-600 p-2 font-bold" onClick={async () => {
+              if (!guard(form.id ? "保存热门提示词" : "新增热门提示词")) return;
               const ok = await act({ action: form.id ? "hot-update" : "hot-create", ...form, rank: Number(form.rank), duration: Number(form.duration) });
               if (ok) setForm({ ...form, id: "", title: "", prompt: "" });
             }}>{form.id ? "保存修改" : "新增"}</button>
-            {form.id && <button className="rounded bg-neutral-700 p-2" onClick={() => setForm({ ...form, id: "", title: "", prompt: "" })}>取消编辑</button>}
+            {form.id && <button className="min-h-11 rounded bg-neutral-700 p-2" onClick={() => setForm({ ...form, id: "", title: "", prompt: "" })}>取消编辑</button>}
           </div>
           {(data.hotPrompts ?? []).map((h) => (
             <div key={s(h.id)} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-3 text-sm">
               <span>#{s(h.rank)} {s(h.title)}</span><span className="text-neutral-500">{s(h.category)} · {Number(h.enabled) ? "启用" : "停用"}</span>
-              <button className="rounded bg-neutral-700 px-2 py-1" onClick={() => setForm({
+              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => setForm({
                 id: s(h.id), rank: s(h.rank), title: s(h.title), category: s(h.category),
                 prompt: s(h.prompt), tag: s(h.tag), modelId: s(h.model_id) || "seedance-2.5",
                 duration: s(h.duration) || "10", aspect: s(h.aspect) || "9:16", enabled: Number(h.enabled) === 1,
               })}>编辑</button>
-              <button className="rounded bg-red-900 px-2 py-1" onClick={() => { if (confirm("删除这条热门提示词？")) void act({ action: "hot-delete", id: h.id }); }}>删除</button>
+              <button className="min-h-11 rounded bg-red-900 px-3 py-2" onClick={() => { if (guard("删除热门提示词") && confirm("删除这条热门提示词？")) void act({ action: "hot-delete", id: h.id }); }}>删除</button>
             </div>
           ))}
         </div>
@@ -159,8 +171,9 @@ export default function AdminPage() {
         <div className="mt-4">
           <div className="flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-4 text-sm">
             <span>生成兑换码，积分</span>
-            <input value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="w-24 rounded bg-neutral-800 p-2" />
-            <button className="rounded bg-blue-600 px-3 py-2 font-bold" onClick={async () => {
+            <input value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="min-h-11 w-24 rounded bg-neutral-800 p-2 text-base" />
+            <button className="min-h-11 rounded bg-blue-600 px-4 py-2 font-bold" onClick={async () => {
+              if (!guard("生成兑换码")) return;
               const r = await act({ action: "code-create", credits: Number(codeCredits) });
               if (r?.code) setNewCode(r.code);
             }}>生成</button>

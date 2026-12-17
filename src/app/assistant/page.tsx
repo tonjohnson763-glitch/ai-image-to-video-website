@@ -396,12 +396,12 @@ onChange={(e) => { const f = e.target.files?.[0]; if (f) importSkills(f); e.targ
 );
 
 const capsule = (on: boolean) =>
-`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-2 text-[13px] transition sm:gap-1.5 sm:px-3.5 sm:text-sm ${on
+`flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-2 text-sm transition sm:gap-1.5 sm:px-3.5 ${on
 ? "border-blue-500/60 bg-blue-600/20 text-blue-400"
 : "border-white/10 bg-white/5 text-neutral-400 hover:text-neutral-200"}`;
 
 return (
-<main className="flex h-[calc(100dvh-4rem)] bg-black text-neutral-100 md:h-dvh">
+<main className="flex h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] bg-black text-neutral-100 md:h-dvh">
 <aside className="hidden shrink-0 border-r border-white/10 md:block">{sidebar}</aside>
 {sidebarOpen && (
 <div className="fixed inset-0 z-[60] md:hidden">
@@ -414,16 +414,16 @@ return (
 {/* 顶栏：左汉堡 / 右朗读开关 + 新建对话（截图式） */}
 <header className="flex items-center px-4 py-3">
 <button type="button" aria-label="打开会话列表" onClick={() => setSidebarOpen(true)}
-className="rounded-lg px-1 py-1 text-xl leading-none hover:bg-white/5 md:hidden">☰</button>
+className="flex h-11 w-11 items-center justify-center rounded-lg text-xl leading-none hover:bg-white/5 md:hidden">☰</button>
 <span className="ml-1 hidden text-sm font-medium text-neutral-300 md:block">提示词助手</span>
 <div className="ml-auto flex items-center gap-4">
 <button type="button" aria-label={soundOn? "关闭朗读": "开启朗读"}
 onClick={() => { setSoundOn(!soundOn); if (soundOn) try { speechSynthesis.cancel();} catch { /* ignore */}}}
-className={`text-lg leading-none ${soundOn? "text-blue-400": "text-neutral-300"}`}>
+className={`flex h-11 w-11 items-center justify-center text-lg leading-none ${soundOn? "text-blue-400": "text-neutral-300"}`}>
 {soundOn? "🔊": "🔇"}
 </button>
 <button type="button" aria-label="新建对话" onClick={newChat}
-className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 text-lg leading-none hover:bg-white/10">＋</button>
+className="flex h-11 w-11 items-center justify-center rounded-full border border-white/30 text-lg leading-none hover:bg-white/10">＋</button>
 </div>
 </header>
 
@@ -446,10 +446,10 @@ className="rounded-2xl border border-white/10 bg-[#161616] p-4 text-left hover:b
 </div>
 </div>
 ): (
-<div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+<div className="mx-auto max-w-3xl space-y-6 px-4 py-6 md:px-6">
 {msgs.map((m, i) => m.role === "user"? (
 <div key={i} className="flex justify-end">
-<div className="max-w-[85%] rounded-3xl bg-[#262626] px-4 py-2.5 text-sm leading-relaxed md:max-w-[75%]">
+<div className="max-w-[85%] break-words rounded-3xl bg-[#262626] px-4 py-2.5 text-base leading-relaxed md:max-w-[75%]">
 {m.typeLabel && <span className="mb-1 block text-[11px] text-blue-400">{m.typeLabel}</span>}
 {m.text}
 {m.attachName && <span className="mt-1 block text-[11px] text-neutral-400">🖼 首帧图：{m.attachName}</span>}
@@ -459,7 +459,7 @@ className="rounded-2xl border border-white/10 bg-[#161616] p-4 text-left hover:b
 <div key={i} className="flex gap-3">
 <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm text-white">✦</span>
 <div className="min-w-0 flex-1">
-<p className="whitespace-pre-wrap text-sm leading-relaxed">{m.text}</p>
+<p className="whitespace-pre-wrap break-words text-base leading-relaxed">{m.text}</p>
 {typeof m.progress === "number" && m.progress < 100 && (
 <div className="mt-2 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-neutral-800">
 <div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${m.progress}%` }} />
@@ -471,19 +471,19 @@ className="rounded-2xl border border-white/10 bg-[#161616] p-4 text-left hover:b
 {/* eslint-disable-next-line @next/next/no-img-element */}
 <img src={src} alt={`生成图片 ${j + 1}`} className="w-full rounded-2xl" />
 <a href={src} download={`keylife-image-${j + 1}.png`} target="_blank" rel="noreferrer"
-className="mt-1 inline-block rounded-full bg-neutral-800 px-3 py-1 text-xs hover:bg-neutral-700">⬇ 下载</a>
+className="mt-1 inline-flex min-h-11 items-center rounded-full bg-neutral-800 px-3 py-2 text-sm hover:bg-neutral-700">⬇ 下载</a>
 </div>))}
 </div>)}
 {m.videoUrl && (
 <div className="mt-2.5 max-w-sm">
-<video src={m.videoUrl} controls playsInline className="w-full rounded-2xl bg-black" />
+<video src={m.videoUrl} controls playsInline className="aspect-[9/16] max-h-[70dvh] w-full rounded-2xl bg-black object-contain" />
 <a href={m.videoUrl} download="keylife-video.mp4" target="_blank" rel="noreferrer"
-className="mt-1.5 inline-block rounded-full bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white">⬇ 下载视频</a>
+className="mt-1.5 inline-flex min-h-11 items-center rounded-full bg-blue-600 px-3.5 py-2 text-sm font-medium text-white">⬇ 下载视频</a>
 </div>)}
 <div className="mt-2.5 flex flex-wrap gap-2">
 <button type="button"
 onClick={async () => { try { await navigator.clipboard.writeText(m.text); setCopiedIdx(i);} catch { /* ignore */}}}
-className="rounded-full bg-neutral-800 px-3.5 py-1.5 text-xs hover:bg-neutral-700">
+className="min-h-11 rounded-full bg-neutral-800 px-3.5 py-2 text-sm hover:bg-neutral-700">
 {copiedIdx === i? "已复制": "复制"}
 </button>
 </div>
@@ -495,12 +495,12 @@ className="rounded-full bg-neutral-800 px-3.5 py-1.5 text-xs hover:bg-neutral-70
 </div>
 
 {/* 底部输入框（截图式大圆角深色框） */}
-<div className="px-3 pb-3 pt-1 md:px-4 md:pb-5">
+<div className="px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-1 md:px-6 md:pb-5 lg:px-8">
 <div className="relative mx-auto max-w-3xl">
 {plusOpen && (
 <div className="absolute bottom-full left-0 z-10 mb-2 w-56 rounded-2xl border border-white/10 bg-[#1c1c1e] p-1.5 shadow-2xl">
 <button type="button" onClick={() => { setPlusOpen(false); uploadRef.current?.click(); }}
-className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm text-neutral-200 hover:bg-white/5">
+className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm text-neutral-200 hover:bg-white/5">
 <span>🖼️</span>上传图片{mode === "video" ? "（作首帧）" : ""}
 </button>
 <p className="px-2.5 py-1.5 text-[11px] text-neutral-500">选择模板类型</p>
@@ -519,7 +519,7 @@ className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text
 <div className="mb-2.5 flex rounded-full bg-black/50 p-1">
 {MODES.map((m) => (
 <button key={m.id} type="button" onClick={() => setMode(m.id)}
-className={`flex-1 whitespace-nowrap rounded-full py-1.5 text-[13px] transition sm:text-sm ${mode === m.id? "bg-blue-600 font-medium text-white": "text-neutral-400 hover:text-neutral-200"}`}>
+className={`min-h-11 flex-1 whitespace-nowrap rounded-full py-2 text-sm transition ${mode === m.id? "bg-blue-600 font-medium text-white": "text-neutral-400 hover:text-neutral-200"}`}>
 {m.icon} {m.label}
 </button>
 ))}
@@ -528,23 +528,23 @@ className={`flex-1 whitespace-nowrap rounded-full py-1.5 text-[13px] transition 
 <div className="mb-2 flex flex-wrap gap-1.5">
 {[["seedance-2.5", "Seedance 2.5"], ["seedance-2.5-flash", "SD Flash"], ["kling-3.0", "Kling 3.0"], ["wan2.2", "Wan 百炼"]].map(([id, label]) => (
 <button key={id} type="button" onClick={() => setVideoModel(id)}
-className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${videoModel === id ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{label}</button>))}
+className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3 py-2 text-sm ${videoModel === id ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{label}</button>))}
 {[5, 10].map((d) => (
 <button key={d} type="button" onClick={() => setDuration(d)}
-className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${duration === d ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{d}秒</button>))}
+className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3 py-2 text-sm ${duration === d ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{d}秒</button>))}
 {["9:16", "16:9"].map((a) => (
 <button key={a} type="button" onClick={() => setAspect(a)}
-className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${aspect === a ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{a}</button>))}
+className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3 py-2 text-sm ${aspect === a ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{a}</button>))}
 </div>)}
 {mode === "image" && (
 <div className="mb-2 flex flex-wrap gap-1.5">
-<span className="whitespace-nowrap rounded-full bg-white/5 px-2.5 py-1 text-xs text-neutral-300">MJ V8.2 · 一次 4 张</span>
+<span className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full bg-white/5 px-3 py-2 text-sm text-neutral-300">MJ V8.2 · 一次 4 张</span>
 {["9:16", "1:1", "16:9"].map((a) => (
 <button key={a} type="button" onClick={() => setAspect(a)}
-className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${aspect === a ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{a}</button>))}
+className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3 py-2 text-sm ${aspect === a ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{a}</button>))}
 {(["relax", "fast"] as const).map((sp) => (
 <button key={sp} type="button" onClick={() => setSpeed(sp)}
-className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${speed === sp ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{sp === "relax" ? "Relax" : "Fast"}</button>))}
+className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3 py-2 text-sm ${speed === sp ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{sp === "relax" ? "Relax" : "Fast"}</button>))}
 </div>)}
 {attach && (
 <div className="mb-2 flex items-center gap-2">
@@ -569,13 +569,13 @@ className="max-h-32 min-h-[28px] w-full resize-none bg-transparent text-base out
 </button>
 <div className="ml-auto flex items-center gap-2.5">
 <button type="button" aria-label="选择模板" onClick={() => setPlusOpen(!plusOpen)}
-className="flex h-10 w-10 items-center justify-center rounded-full border border-white/25 text-xl leading-none hover:bg-white/10">＋</button>
+className="flex h-11 w-11 items-center justify-center rounded-full border border-white/25 text-xl leading-none hover:bg-white/10">＋</button>
 {input.trim()? (
 <button type="button" aria-label="发送" onClick={() => send()}
-className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-lg font-bold text-white">↑</button>
+className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-600 text-lg font-bold text-white">↑</button>
 ): (
 <button type="button" aria-label="语音输入" onClick={startVoice}
-className={`flex h-10 w-10 items-center justify-center rounded-full border text-base ${listening? "border-blue-500 bg-blue-600/20 text-blue-400": "border-white/25 hover:bg-white/10"}`}>
+className={`flex h-11 w-11 items-center justify-center rounded-full border text-base ${listening? "border-blue-500 bg-blue-600/20 text-blue-400": "border-white/25 hover:bg-white/10"}`}>
 🎙
 </button>
 )}
@@ -594,14 +594,14 @@ className={`flex h-10 w-10 items-center justify-center rounded-full border text-
 <h2 className="text-base font-medium">{skills.some((k) => k.id === skillEditor.id) ? "编辑 Skill" : "新建 Skill"}</h2>
 <input value={skillEditor.name} maxLength={40} placeholder="Skill 名称，如：舞蹈提示词"
 onChange={(e) => setSkillEditor({ ...skillEditor, name: e.target.value })}
-className="mt-3 w-full rounded-xl bg-black/50 px-3.5 py-2.5 text-sm outline-none placeholder:text-neutral-500" />
+className="mt-3 min-h-11 w-full rounded-xl bg-black/50 px-3.5 py-2.5 text-base outline-none placeholder:text-neutral-500" />
 <textarea value={skillEditor.content} rows={6} maxLength={4000} placeholder="系统提示词：告诉 AI 它是谁、按什么格式输出…"
 onChange={(e) => setSkillEditor({ ...skillEditor, content: e.target.value })}
-className="mt-2.5 w-full resize-none rounded-xl bg-black/50 px-3.5 py-2.5 text-sm outline-none placeholder:text-neutral-500" />
+className="mt-2.5 w-full resize-none rounded-xl bg-black/50 px-3.5 py-2.5 text-base outline-none placeholder:text-neutral-500" />
 <p className="mt-1.5 text-[11px] text-neutral-500">存浏览器 localStorage，可导出 JSON 备份；选中后对话自动带此设定。</p>
 <div className="mt-4 flex justify-end gap-2">
-<button type="button" onClick={() => setSkillEditor(null)} className="rounded-full bg-neutral-800 px-4 py-2 text-sm hover:bg-neutral-700">取消</button>
-<button type="button" onClick={saveSkill} className="rounded-full bg-blue-600 px-4 py-2 text-sm font-medium text-white">保存并启用</button>
+<button type="button" onClick={() => setSkillEditor(null)} className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm hover:bg-neutral-700">取消</button>
+<button type="button" onClick={saveSkill} className="min-h-11 rounded-full bg-blue-600 px-4 py-2 text-sm font-medium text-white">保存并启用</button>
 </div>
 </div>
 </div>
