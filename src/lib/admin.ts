@@ -1,6 +1,6 @@
 // 管理员后台：口令校验（env ADMIN_SECRET）+ 后台数据读写。
 // 未设 ADMIN_SECRET 时后台锁定，不暴露任何数据。口令只在 Cloudflare Secret 里填，勿发聊天/勿提交 Git。
-import { getDb, getDatabaseKind } from "@/lib/db";
+import { getDb, getDatabaseKind, listModerationLogs } from "@/lib/db";
 import { getMode } from "@/lib/kling";
 import { isSeedanceConfigured } from "@/lib/seedance";
 import { isApimodelsConfigured } from "@/lib/apimodels";
@@ -50,7 +50,7 @@ async function ensureCodesTable() {
 export async function adminOverview() {
   const db = await ensureCodesTable();
   const kind = await getDatabaseKind();
-  const counts: Record<string, number | null> = { users: null, tasks: null, imageTasks: null, hotPrompts: null, codes: null, codesUsed: null };
+  const counts: Record<string, number | null> = { users: null, tasks: null, imageTasks: null, hotPrompts: null, codes: null, codesUsed: null, moderationBlocked: null };
   if (db) {
     const tables: [string, string][] = [
       ["users", "users"], ["tasks", "generation_tasks"],
@@ -62,6 +62,10 @@ export async function adminOverview() {
         counts[key] = row?.n ?? 0;
       } catch { counts[key] = null; }
     }
+    try {
+      const row = await db.prepare("SELECT COUNT(*) AS n FROM moderation_logs").first<{ n: number }>();
+      counts.moderationBlocked = row?.n ?? 0;
+    } catch { counts.moderationBlocked = 0; }
     try {
       const row = await db.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN used_at IS NOT NULL THEN 1 ELSE 0 END) AS used FROM redemption_codes").first<{ n: number; used: number | null }>();
       counts.codes = row?.n ?? 0; counts.codesUsed = row?.used ?? 0;
@@ -80,7 +84,7 @@ export async function adminOverview() {
 
 export async function adminLists() {
   const db = await ensureCodesTable();
-  if (!db) return { users: [], tasks: [], imageTasks: [], hotPrompts: [], codes: [] };
+  if (!db) return { users: [], tasks: [], imageTasks: [], hotPrompts: [], codes: [], moderationLogs: [] };
   const q = async (sql: string) => {
     try { return (await db.prepare(sql).all()).results ?? []; } catch { return []; }
   };
@@ -90,6 +94,10 @@ export async function adminLists() {
     imageTasks: await q("SELECT id,prompt,aspect,speed,mode,status,error,user_id,created_at FROM image_tasks ORDER BY created_at DESC LIMIT 50"),
     hotPrompts: await q("SELECT id,rank,title,category,prompt,tag,uses,model_id,duration,aspect,enabled,author,code FROM hot_prompts ORDER BY rank ASC LIMIT 100"),
     codes: await q("SELECT id,credits,used_by,used_at,created_at FROM redemption_codes ORDER BY created_at DESC LIMIT 100"),
+    moderationLogs: (await listModerationLogs(50)).map((l) => ({
+      created_at: l.createdAt, category: l.category, entry: l.entry,
+      prompt_preview: l.promptPreview, prompt_length: l.promptLength,
+    })),
   };
 }
 

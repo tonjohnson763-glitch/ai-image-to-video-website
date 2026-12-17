@@ -88,6 +88,12 @@ async function openSqlite(): Promise<DatabaseLike | null> {
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_image_tasks_user ON image_tasks(user_id, created_at);
+      CREATE TABLE IF NOT EXISTS moderation_logs (
+        id TEXT PRIMARY KEY, category TEXT NOT NULL, entry TEXT NOT NULL,
+        prompt_preview TEXT NOT NULL DEFAULT '', prompt_length INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_moderation_created ON moderation_logs(created_at);
       CREATE TABLE IF NOT EXISTS hot_prompts (
         id INTEGER PRIMARY KEY AUTOINCREMENT, rank INTEGER NOT NULL,
         title TEXT NOT NULL, category TEXT NOT NULL, prompt TEXT NOT NULL,
@@ -430,5 +436,53 @@ export async function listUserImageTasks(userId: string): Promise<ImageTask[]> {
       "SELECT * FROM image_tasks WHERE user_id = ? ORDER BY created_at DESC LIMIT 50",
     ).bind(userId).all<ImageTaskRow>();
     return (results ?? []).map(mapImageTask);
+  } catch { return []; }
+}
+
+
+// ---------- 内容审核拦截日志（moderation_logs，见 migrations/0005_moderation.sql） ----------
+// 只存类别/入口/时间与脱敏截断预览，不存完整提示词原文。
+
+export interface ModerationLog {
+  id: string; category: string; entry: string;
+  promptPreview: string; promptLength: number; createdAt: string;
+}
+
+async function ensureModerationTable(db: DatabaseLike): Promise<void> {
+  try {
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS moderation_logs (
+        id TEXT PRIMARY KEY, category TEXT NOT NULL, entry TEXT NOT NULL,
+        prompt_preview TEXT NOT NULL DEFAULT '', prompt_length INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL)`,
+    ).run();
+  } catch { /* 已存在忽略 */ }
+}
+
+export async function saveModerationLog(category: string, entry: string, prompt: string): Promise<void> {
+  try {
+    const db = await getDb();
+    if (!db) return;
+    await ensureModerationTable(db);
+    const preview = `${prompt.slice(0, 8)}***（共 ${prompt.length} 字，已脱敏截断）`;
+    await db.prepare(
+      "INSERT INTO moderation_logs (id,category,entry,prompt_preview,prompt_length,created_at) VALUES (?,?,?,?,?,?)",
+    ).bind(crypto.randomUUID(), category, entry, preview, prompt.length, new Date().toISOString()).run();
+  } catch { /* 日志失败不影响拦截本身 */ }
+}
+
+export async function listModerationLogs(limit = 50): Promise<ModerationLog[]> {
+  try {
+    const db = await getDb();
+    if (!db) return [];
+    await ensureModerationTable(db);
+    const { results } = await db.prepare(
+      "SELECT id,category,entry,prompt_preview,prompt_length,created_at FROM moderation_logs ORDER BY created_at DESC LIMIT ?",
+    ).bind(limit).all<{ id: string; category: string; entry: string; prompt_preview: string; prompt_length: number; created_at: string }>();
+    return (results ?? []).map((r) => ({
+      id: r.id, category: r.category, entry: r.entry,
+      promptPreview: r.prompt_preview ?? "", promptLength: r.prompt_length ?? 0,
+      createdAt: r.created_at,
+    }));
   } catch { return []; }
 }

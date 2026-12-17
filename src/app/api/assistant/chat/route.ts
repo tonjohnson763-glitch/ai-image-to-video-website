@@ -5,6 +5,8 @@
 
 import { NextResponse } from "next/server";
 import { chatDeepSeek, isDeepSeekConfigured, DeepSeekError, type ChatMsg } from "@/lib/deepseek";
+import { moderatePrompt } from "@/lib/moderation";
+import { saveModerationLog } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -23,13 +25,6 @@ function rateLimited(ip: string): boolean {
 }
 
 export async function POST(req: Request) {
-  if (!isDeepSeekConfigured()) {
-    return NextResponse.json({ demo: true, error: "演示模式：未配置 DeepSeek 密钥，已用本地模板" });
-  }
-  const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (rateLimited(ip)) {
-    return NextResponse.json({ error: `今日免费对话已达 ${DAILY_LIMIT} 条上限，明天再来` }, { status: 429 });
-  }
   let body: { messages?: unknown; deepThink?: unknown; system?: unknown };
   try {
     body = await req.json();
@@ -47,6 +42,23 @@ export async function POST(req: Request) {
   }
   if (!messages.length || messages[messages.length - 1].role !== "user") {
     return NextResponse.json({ error: "没有可发送的消息" }, { status: 400 });
+  }
+  // 内容审核（演示模式同样生效，先于演示回退）：命中直接拦截。
+  const lastUser = messages[messages.length - 1].content;
+  const mod = moderatePrompt(lastUser);
+  if (mod.blocked) {
+    await saveModerationLog(mod.category!, "assistant-chat", lastUser);
+    return NextResponse.json(
+      { error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel },
+      { status: 400 },
+    );
+  }
+  if (!isDeepSeekConfigured()) {
+    return NextResponse.json({ demo: true, error: "演示模式：未配置 DeepSeek 密钥，已用本地模板" });
+  }
+  const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  if (rateLimited(ip)) {
+    return NextResponse.json({ error: `今日免费对话已达 ${DAILY_LIMIT} 条上限，明天再来` }, { status: 429 });
   }
   try {
     const { text, model } = await chatDeepSeek(messages, {

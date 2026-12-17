@@ -110,7 +110,7 @@ return {};
 }
 
 interface HistoryItem { id: string; prompt: string; videoUrl: string | null; createdAt: string}
-interface HotPrompt { title?: string; prompt?: string; category?: string}
+interface HotPrompt { title?: string; prompt?: string; category?: string; author?: string; sourceUrl?: string }
 
 export default function CanvasPage() {
 const [state, setState] = useState<CanvasState>(() =>
@@ -560,6 +560,8 @@ onClick={() => setSelected(n.id)}>
 )}
 {panel === "square" && (
 hot.length === 0? <p className="text-xs text-neutral-500">热门提示词加载中…</p>:
+<div>
+<p className="mb-2 text-[11px] leading-4 text-neutral-500">来源 GitHub apimodels/muse-video-prompts（CC BY 4.0，署名 apimodels.app）；提示词归原作者，本站仅作演示索引，商用请核对原帖。</p>
 <ul className="space-y-1">
 {hot.slice(0, 20).map((h, i) => (
 <li key={i}>
@@ -567,10 +569,12 @@ hot.length === 0? <p className="text-xs text-neutral-500">热门提示词加载�
 onClick={() => { addNode("text", undefined, { text: h.prompt?? h.title?? ""}); setPanel(null);}}>
 <span className="font-medium">{h.title?? h.category?? "热门提示词"}</span>
 <span className="block truncate text-neutral-500">{h.prompt?? ""}</span>
+<span className="block text-neutral-500">作者 {h.author || "未知"}{h.sourceUrl ? <> · <a href={h.sourceUrl} target="_blank" rel="noreferrer" className="text-[#FFAA0A] hover:underline" onClick={(e) => e.stopPropagation()}>原帖 ↗</a></> : null}</span>
 </button>
 </li>
 ))}
 </ul>
+</div>
 )}
 {panel === "assets" && (
 history.length === 0? <p className="text-xs text-neutral-500">暂无生成历史，去首页或画布生成一条吧</p>:

@@ -533,9 +533,10 @@ export default function Home() {
       <section className="mx-auto max-w-[1120px] px-4 py-10 md:px-6 lg:px-8">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-lg font-semibold">创作精选 · 热门提示词</h2>
-          <p className="text-xs text-[#85858B]">
-            来源 <a href={HOT_PROMPTS_SOURCE.url} target="_blank" rel="noreferrer" className="text-[#FFAA0A] hover:underline">GitHub {HOT_PROMPTS_SOURCE.name}</a>
-            （{HOT_PROMPTS_SOURCE.credit}），提示词归原作者，商用前请核对原帖 · 点卡片填入生成面板
+          <p className="max-w-2xl text-xs leading-5 text-[#85858B]">
+            提示词来源 <a href={HOT_PROMPTS_SOURCE.url} target="_blank" rel="noreferrer" className="text-[#FFAA0A] hover:underline">GitHub {HOT_PROMPTS_SOURCE.name}</a>
+            （整理材料 CC BY 4.0，署名 <a href="https://apimodels.app" target="_blank" rel="noreferrer" className="text-[#FFAA0A] hover:underline">{HOT_PROMPTS_SOURCE.credit}</a>）；
+            每条提示词与封面版权归原作者，本站仅作演示索引，商用请先点「原帖」核对并联系原作者 · 点卡片填入生成面板
           </p>
         </div>
         <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 md:grid-cols-2 lg:grid-cols-4">
@@ -558,7 +559,7 @@ export default function Home() {
                 <h3 className="line-clamp-2 min-h-10 text-sm font-medium leading-5">{item.title}</h3>
                 <p className="text-xs text-[#a7a7ad]">{item.category} · {item.code}</p>
                 <p className="flex items-center justify-between text-xs text-[#85858B]">
-                  <span className="truncate">{item.author}</span>
+                  <span className="truncate">作者 {item.author || "未知"}</span>
                   <span>{item.uses.toLocaleString()} 次使用</span>
                 </p>
                 {item.sourceUrl && (

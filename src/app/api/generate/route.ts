@@ -13,7 +13,8 @@ import { isSeedanceConfigured, submitSeedance } from "@/lib/seedance";
 import { isApimodelsConfigured, submitApimodelsSeedance } from "@/lib/apimodels";
 import { isBailianConfigured, submitBailianWan } from "@/lib/bailian";
 import { VIDEO_MODELS } from "@/lib/models";
-import { saveTaskToDb } from "@/lib/db";
+import { saveModerationLog, saveTaskToDb } from "@/lib/db";
+import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser } from "@/lib/auth";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
@@ -55,11 +56,19 @@ export async function POST(req: NextRequest) {
     if (!(image instanceof File) || image.size === 0) {
       return NextResponse.json({ error: "请先上传一张图片" }, { status: 400 });
     }
-    if (!image.type.startsWith("image/")) {
-      return NextResponse.json({ error: "上传的文件不是图片" }, { status: 400 });
+    // 内容审核（演示模式同样生效）：命中直接拦截，不建任务、不扣费。
+    const mod = moderatePrompt(prompt);
+    if (mod.blocked) {
+      await saveModerationLog(mod.category!, "video-generate", prompt);
+      return NextResponse.json(
+        { error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel },
+        { status: 400 },
+      );
     }
-    if (image.size > 10 * 1024 * 1024) {
-      return NextResponse.json({ error: "图片不能超过 10MB" }, { status: 400 });
+    // 上传图片：基础校验（类型/大小）；内容识别未接入，见 moderation.ts 说明。
+    const imgMod = await moderateUploadedImage(image);
+    if (!imgMod.ok) {
+      return NextResponse.json({ error: imgMod.error ?? "图片校验未通过" }, { status: 400 });
     }
 
     // 按所选模型选后端：配了对应密钥才真生成，否则演示模式（不花钱）。

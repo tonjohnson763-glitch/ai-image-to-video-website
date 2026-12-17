@@ -7,7 +7,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createMjGenerate, isMjConfigured, MjError, type MjSpeed } from "@/lib/mj";
-import { saveImageTask } from "@/lib/db";
+import { saveImageTask, saveModerationLog } from "@/lib/db";
+import { moderatePrompt } from "@/lib/moderation";
 import { demoImages, newImageTask, publicImageTask } from "@/lib/image-tasks";
 import { getCurrentUser } from "@/lib/auth";
 
@@ -24,6 +25,16 @@ export async function POST(req: NextRequest) {
     const speed: MjSpeed = body.speed === "fast" ? "fast" : "relax";
     if (!prompt) return NextResponse.json({ error: "请填写提示词" }, { status: 400 });
     if (prompt.length > 1000) return NextResponse.json({ error: "提示词不能超过 1000 字" }, { status: 400 });
+
+    // 内容审核（演示模式同样生效）：命中直接拦截，不建任务、不扣费。
+    const mod = moderatePrompt(prompt);
+    if (mod.blocked) {
+      await saveModerationLog(mod.category!, "image-generate", prompt);
+      return NextResponse.json(
+        { error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel },
+        { status: 400 },
+      );
+    }
 
     const user = await getCurrentUser(req).catch(() => null);
 

@@ -6,7 +6,7 @@ type Row = Record<string, unknown>;
 interface Data {
   configured: boolean;
   overview?: { mode: string; providers: Record<string, boolean>; database: string | null; counts: Record<string, number | null> };
-  users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[];
+  users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[]; moderationLogs?: Row[];
   error?: string;
 }
 
@@ -86,7 +86,7 @@ export default function AdminPage() {
   }
 
   const o = data.overview;
-  const tabs = ["概览", "用户", "生成任务", "图片任务", "热门提示词", "积分兑换码"];
+  const tabs = ["概览", "用户", "生成任务", "图片任务", "热门提示词", "审核拦截", "积分兑换码"];
   const table = (rows: Row[], cols: string[]) => (
     <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0"><table className="w-full min-w-[640px] text-left text-sm">
       <thead><tr>{cols.map((c) => <th key={c} className="border-b border-neutral-700 p-2">{c}</th>)}</tr></thead>
@@ -164,6 +164,13 @@ export default function AdminPage() {
               <button className="min-h-11 rounded bg-red-900 px-3 py-2" onClick={() => { if (guard("删除热门提示词") && confirm("删除这条热门提示词？")) void act({ action: "hot-delete", id: h.id }); }}>删除</button>
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === "审核拦截" && (
+        <div className="mt-4">
+          <p className="mb-2 text-xs text-neutral-500">生成内容审核拦截记录（最近 50 条）：只存类别/入口/时间与脱敏截断预览，不存完整提示词。图片内容识别尚未接入，目前只有类型/大小基础校验。</p>
+          {table(data.moderationLogs ?? [], ["created_at", "category", "entry", "prompt_preview", "prompt_length"])}
         </div>
       )}
 

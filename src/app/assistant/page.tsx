@@ -218,13 +218,13 @@ if (smartSearch) {
 try {
 const r = await fetch("/api/hot-prompts");
 const d = await r.json();
-const items: { title: string; category: string; prompt: string}[] = d.items?? [];
+const items: { title: string; category: string; prompt: string; author?: string; sourceUrl?: string}[] = d.items?? [];
 const kw = subject.replace(/\s+/g, "");
 const hits = items.filter((it) =>
 it.title.includes(kw) || it.category.includes(kw) || it.prompt.includes(kw) ||
 [...kw].some((c) => it.title.includes(c))).slice(0, 3);
 const text = hits.length
-? `在热门提示词库找到 ${hits.length} 条相关：\n\n` + hits.map((h, i) => `${i + 1}. ${h.prompt.slice(0, 220)}…`).join("\n\n")
+? `在热门提示词库找到 ${hits.length} 条相关（来源 GitHub apimodels/muse-video-prompts，CC BY 4.0 署名 apimodels.app；提示词归原作者，商用请核对原帖）：\n\n` + hits.map((h, i) => `${i + 1}. ${h.title}（作者 ${h.author || "未知"}${h.sourceUrl ? `，原帖 ${h.sourceUrl}` : ""}）\n${h.prompt.slice(0, 220)}…`).join("\n\n")
 : `热门提示词库里没找到「${subject}」相关条目，先按${t.label}模板给你一条：\n\n${t.tpl(subject)}`;
 appendMsgs(userMsg, { role: "ai", text, mode});
 return;
