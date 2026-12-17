@@ -90,14 +90,14 @@ export default function AuthBar({
         <button
           type="button"
           onClick={() => { setTab("login"); setError(null); setOpen(true); }}
-          className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm font-medium text-neutral-100 hover:bg-neutral-700"
+          className="min-h-11 rounded-full bg-neutral-800 px-3 py-2 text-sm font-medium sm:px-4 text-neutral-100 hover:bg-neutral-700"
         >
           登录
         </button>
         <button
           type="button"
           onClick={() => { setTab("register"); setError(null); setOpen(true); }}
-          className="min-h-11 rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-400"
+          className="min-h-11 rounded-full bg-[#FFAA0A] px-3 py-2 text-sm font-semibold text-black hover:bg-[#ffb52e] sm:px-4"
         >
           注册
         </button>
@@ -108,7 +108,7 @@ export default function AuthBar({
           onClick={() => setOpen(false)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#1a1712] p-6 text-neutral-100"
+            className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#171719] p-6 text-neutral-100"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">
@@ -157,7 +157,7 @@ export default function AuthBar({
               type="button"
               onClick={submit}
               disabled={busy || !email.trim() || !password}
-              className="w-full rounded-xl bg-amber-500 py-3 font-semibold text-white transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
+              className="w-full rounded-xl bg-[#FFAA0A] py-3 text-sm font-semibold text-black transition hover:bg-[#ffb52e] disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
             >
               {busy ? "请稍候…" : tab === "login" ? "登录" : "注册并登录"}
             </button>

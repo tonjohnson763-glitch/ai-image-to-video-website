@@ -11,15 +11,15 @@ export default function Nav() {
   const path = usePathname();
   if (path === "/canvas") return null;
   return (
-    <nav className="fixed z-50 border-white/10 bg-[#0d0d0f]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur inset-x-0 bottom-0 border-t md:inset-x-auto md:bottom-auto md:left-0 md:top-0 md:h-full md:w-16 md:border-r md:border-t-0 md:pb-0">
-      <div className="mx-auto grid max-w-xl grid-cols-4 md:flex md:h-full md:flex-col md:items-center md:gap-1 md:pt-4">
-        <span className="mb-3 hidden h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-lg font-black text-black md:flex">K</span>
+    <nav className="fixed z-50 border-white/10 bg-[#0B0B0D]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur inset-x-0 bottom-0 border-t md:inset-x-auto md:bottom-auto md:left-0 md:top-0 md:h-full md:w-16 md:border-r md:border-t-0 md:pb-0">
+      <div className="mx-auto grid h-[60px] max-w-xl grid-cols-4 md:h-auto md:flex md:h-full md:flex-col md:items-center md:gap-1 md:pt-4">
+        <span className="mb-3 hidden h-10 w-10 items-center justify-center rounded-xl bg-[#FFAA0A] text-lg font-black text-black md:flex">K</span>
         {ITEMS.map((i) => {
           const active = path === i.href;
           return (
             <a key={i.href} href={i.href} title={i.label}
-              className={`flex min-h-11 flex-col items-center justify-center gap-0.5 py-2.5 text-xs md:w-14 md:rounded-xl md:py-3 ${active ? "text-amber-400 md:bg-amber-400/10" : "text-neutral-400 hover:text-neutral-200 md:hover:bg-white/5"}`}>
-              <span className="text-base leading-none">{i.icon}</span>
+              className={`flex min-h-11 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] md:w-14 md:rounded-xl md:py-3 ${active ? "text-[#FFAA0A] md:bg-[#FFAA0A]/10" : "text-[#85858B] hover:text-neutral-200 md:hover:bg-white/5"}`}>
+              <span className="text-[18px] leading-none">{i.icon}</span>
               <span className="md:text-[10px]">{i.label}</span>
             </a>
           );

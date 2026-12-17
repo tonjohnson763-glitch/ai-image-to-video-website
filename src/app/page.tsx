@@ -344,23 +344,23 @@ export default function Home() {
   const selectedModel = VIDEO_MODELS.find((m) => m.id === modelId);
 
   return (
-    <main className="min-h-screen bg-[#0d0d0f] text-neutral-100">
+    <main className="min-h-screen bg-[#0B0B0D] text-neutral-100">
       {/* 顶栏：项目名 / 模式 / 额度 / 账号（LibTV 式：左项目、右积分与头像） */}
-      <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#0d0d0f]/90 px-4 py-3 backdrop-blur md:px-6 lg:px-8">
-        <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-lg font-black text-black">K</span>
+      <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-[#303034] bg-[#0B0B0D]/90 px-4 backdrop-blur md:h-16 md:px-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFAA0A] text-lg font-black text-black">K</span>
           <div>
-            <h1 className="text-base font-bold leading-tight">未命名项目 · 图生视频</h1>
-            <p className="text-xs text-neutral-500">多模型聚合创作台 · 演示定价，未接支付</p>
+            <h1 className="truncate text-[15px] font-semibold leading-tight md:text-lg">未命名项目 · 图生视频</h1>
+            <p className="hidden text-xs text-[#85858B] sm:block">多模型聚合创作台 · 演示定价，未接支付</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`rounded-full px-3 py-1 text-xs font-medium ${mode === "mock" ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${mode === "mock" ? "bg-[#FFAA0A]/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}>
             {providers[selectedModel?.provider ?? "seedance"]
               ? `真实模式 · ${selectedModel?.name}`
               : `演示模式 · ${selectedModel?.name}（未接密钥，返回示例视频）`}
           </span>
-          <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-neutral-200">
+          <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-neutral-200 md:inline-flex">
             ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
           </span>
           <AuthBar user={user} onAuthChange={handleAuthChange} />
@@ -369,17 +369,17 @@ export default function Home() {
 
       {/* 中央画布区：点阵背景 + 图片节点 → 视频节点 */}
       <section
-        className="relative px-4 py-8 md:px-6 lg:px-8"
+        className="relative px-4 py-4 md:px-6 md:py-8 lg:px-8"
         style={{ backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.13) 1px, transparent 1px)", backgroundSize: "22px 22px" }}
       >
-        <div className="mx-auto flex max-w-5xl flex-col items-stretch justify-center gap-4 md:flex-row md:items-center">
+        <div className="mx-auto flex max-w-[1120px] flex-col items-stretch justify-center gap-3 md:flex-row md:items-center md:gap-16 lg:gap-20">
           {/* 图片节点 */}
-          <div className="w-full shrink-0 rounded-2xl border border-white/15 bg-[#17171a] shadow-2xl md:w-80">
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
+          <div className="w-full shrink-0 rounded-2xl border border-[#303034] bg-[#171719] shadow-2xl md:w-[340px] lg:w-[360px]">
+            <div className="flex items-center justify-between border-b border-[#303034] px-3 py-2 md:px-4 md:py-2.5">
               <span className="text-sm font-medium">🖼 图片节点</span>
-              <span className="text-xs text-neutral-500">首帧参考</span>
+              <span className="text-xs text-[#85858B]">首帧参考</span>
             </div>
-            <div className="p-4">
+            <div className="p-3 md:p-4">
               <div
                 role="button" tabIndex={0}
                 onClick={() => inputRef.current?.click()}
@@ -387,22 +387,22 @@ export default function Home() {
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={(e) => { e.preventDefault(); setDragOver(false); void pickFile(e.dataTransfer.files?.[0]); }}
-                className={`flex min-h-52 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition ${dragOver ? "border-amber-400 bg-amber-500/10" : "border-neutral-700 hover:border-neutral-500"}`}
+                className={`flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-3 md:min-h-52 md:p-4 text-center transition ${dragOver ? "border-[#FFAA0A] bg-[#FFAA0A]/10" : "border-neutral-700 hover:border-neutral-500"}`}
               >
                 {preview ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={preview} alt="上传的图片预览" className="max-h-72 rounded-lg object-contain" />
+                  <img src={preview} alt="上传的图片预览" className="max-h-56 rounded-lg md:max-h-72 object-contain" />
                 ) : (
                   <>
                     <p className="text-3xl">＋</p>
                     <p className="mt-2 text-sm text-neutral-300">点击或拖放图片到画布</p>
-                    <p className="mt-1 text-xs text-neutral-500">JPG / PNG / WebP，上传前本地压缩到长边 1920px</p>
+                    <p className="mt-1 text-xs text-[#85858B]">JPG / PNG / WebP，上传前本地压缩到长边 1920px</p>
                   </>
                 )}
                 <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickFile(e.target.files?.[0])} />
               </div>
               {imageFile && (
-                <p className="mt-2 text-xs text-neutral-400">
+                <p className="mt-2 text-xs text-[#a7a7ad]">
                   已选：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}（点击上方更换）{uploadNote ? ` · ${uploadNote}` : ""}
                   {imageDims && ((aspect === "9:16" && imageDims.w > imageDims.h) || (aspect === "16:9" && imageDims.h > imageDims.w)) ? (
                     <span className="text-amber-300"> · 提醒：图片方向与所选比例不一致，可能裁切</span>
@@ -413,32 +413,32 @@ export default function Home() {
           </div>
 
           {/* 连线箭头 */}
-          <div className="flex items-center justify-center text-amber-400">
+          <div className="flex items-center justify-center text-[#FFAA0A]">
             <span className="hidden text-3xl md:inline">⟶</span>
-            <span className="text-2xl md:hidden">↓</span>
+            <span className="text-lg leading-none md:hidden">↓</span>
           </div>
 
           {/* 视频节点 */}
-          <div className="w-full shrink-0 rounded-2xl border border-white/15 bg-[#17171a] shadow-2xl md:w-80">
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
+          <div className="w-full shrink-0 rounded-2xl border border-[#303034] bg-[#171719] shadow-2xl md:w-[340px] lg:w-[360px]">
+            <div className="flex items-center justify-between border-b border-[#303034] px-3 py-2 md:px-4 md:py-2.5">
               <span className="text-sm font-medium">🎬 视频节点</span>
-              <span className="text-xs text-neutral-500">{selectedModel?.name} · {duration}秒 · {aspect}</span>
+              <span className="text-xs text-[#85858B]">{selectedModel?.name} · {duration}秒 · {aspect}</span>
             </div>
-            <div className="p-4">
+            <div className="p-3 md:p-4">
               {!taskId && !generating && (
-                <div className="flex min-h-52 flex-col items-center justify-center rounded-xl bg-black/40 p-4 text-center">
+                <div className="flex min-h-24 flex-col items-center justify-center rounded-xl bg-black/40 p-3 md:min-h-52 md:p-4 text-center">
                   <p className="text-3xl">▶</p>
-                  <p className="mt-2 text-sm text-neutral-400">在下方生成面板写好提示词，点「生成」后成片出现在这里</p>
-                  <a href="/canvas" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-white/10 px-4 py-2 text-sm font-medium hover:bg-white/20">打开无限画布工作流 →</a>
+                  <p className="mt-2 text-sm text-[#a7a7ad]">在下方生成面板写好提示词，点「生成」后成片出现在这里</p>
+                  <a href="/canvas" className="mt-3 hidden min-h-11 items-center rounded-full bg-white/10 px-4 py-2 text-sm font-medium hover:bg-white/20 sm:inline-flex">打开无限画布工作流 →</a>
                 </div>
               )}
               {taskId && status && status !== "completed" && (
-                <div className="flex min-h-52 flex-col justify-center">
+                <div className="flex min-h-40 flex-col justify-center md:min-h-52">
                   <p className="text-sm text-neutral-300">{statusText}</p>
                   <div className="mt-3 h-3 overflow-hidden rounded-full bg-neutral-800">
-                    <div className="h-full bg-amber-500 transition-all" style={{ width: `${progress}%` }} />
+                    <div className="h-full bg-[#FFAA0A] transition-all" style={{ width: `${progress}%` }} />
                   </div>
-                  <p className="mt-2 text-xs text-neutral-500">
+                  <p className="mt-2 text-xs text-[#85858B]">
                     任务号：{taskId}{mode === "mock" ? " · 演示模式约 25 秒完成" : " · 真实生成通常 1-3 分钟，请勿关闭页面"}
                   </p>
                 </div>
@@ -456,85 +456,85 @@ export default function Home() {
             </div>
           </div>
         </div>
-        <p className="mx-auto mt-5 max-w-5xl text-center text-xs text-neutral-600">画布式创作：图片节点 → 视频节点 · 更多节点编排去左侧「无限画布」</p>
+        <p className="mx-auto mt-5 hidden max-w-[1120px] text-center text-xs text-[#85858B] sm:block">画布式创作：图片节点 → 视频节点 · 更多节点编排去左侧「无限画布」</p>
       </section>
 
       {/* 底部生成面板（LibTV 式浮动控制坞） */}
-      <section className="mx-auto w-full max-w-5xl px-4 md:px-6 lg:px-8">
-        <div className="scroll-mb-24 rounded-3xl border border-white/15 bg-[#17171a] p-4 shadow-2xl sm:p-5">
-          <div className="flex flex-wrap gap-2">
+      <section className="mx-auto w-full max-w-[1120px] px-4 md:px-6 lg:px-8">
+        <div className="scroll-mb-24 rounded-3xl border border-[#303034] bg-[#171719] p-3 shadow-2xl sm:p-5">
+          <div className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {VIDEO_MODELS.map((m) => (
               <button key={m.id} type="button" onClick={() => setModelId(m.id)}
-                className={`min-h-11 rounded-full border px-4 py-2 text-sm transition ${modelId === m.id ? "border-amber-400 bg-amber-400/15 text-amber-200" : "border-white/10 bg-white/5 text-neutral-300 hover:border-white/30"}`}>
+                className={`min-h-11 shrink-0 rounded-full border px-3.5 py-2 text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] font-semibold text-amber-100" : "border-[#303034] bg-white/5 text-[#85858B] hover:border-white/30 hover:text-neutral-200"}`}>
                 {m.name}{m.badge ? ` · ${m.badge}` : ""}{providers[m.provider] ? " · 已接通" : ""} · {videoCredits(m.id, duration)}⚡
               </button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-neutral-500">{selectedModel?.desc} · {selectedModel?.maxDuration} · 积分⚡为演示标价，未接支付不扣费</p>
+          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · 积分⚡为演示标价，未接支付不扣费</p>
 
           <textarea
             id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
             maxLength={500} rows={3}
             placeholder="描述画面怎么动：例如 女孩在夜景阳台上轻轻转身，长发飘起，镜头缓慢推进"
-            className="mt-4 w-full resize-none rounded-2xl border border-white/10 bg-black/40 p-4 text-base outline-none focus:border-amber-400"
+            className="mt-3 h-[112px] w-full resize-none rounded-2xl border border-[#303034] bg-black/40 p-3.5 text-base leading-relaxed outline-none focus:border-[#FFAA0A] md:mt-4 md:h-[104px] md:text-sm"
           />
           <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
+            <div className="-mx-3 flex flex-nowrap items-center gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
               {PROMPT_PRESETS.map((group) => (
-                <span key={group.category} className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs text-neutral-500">{group.category}</span>
+                <span key={group.category} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
+                  <span className="text-xs text-[#85858B]">{group.category}</span>
                   {group.presets.map((preset) => (
                     <button key={preset.name} type="button" title={preset.prompt}
                       onClick={() => { setPrompt(preset.prompt); setError(null); }}
-                      className="min-h-11 rounded-full bg-white/5 px-3 py-2 text-sm text-neutral-200 hover:bg-amber-500 hover:text-white">
+                      className="min-h-11 shrink-0 rounded-full bg-white/5 px-3 py-2 text-sm text-neutral-200 hover:bg-white/15 hover:text-white">
                       {preset.name}
                     </button>
                   ))}
                 </span>
               ))}
             </div>
-            <span className="text-xs text-neutral-500">{prompt.length} / 500</span>
+            <span className="text-xs text-[#85858B]">{prompt.length} / 500</span>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {([5, 10] as const).map((d) => (
               <button key={d} type="button" onClick={() => setDuration(d)}
-                className={`min-h-11 rounded-full px-4 py-2 text-sm ${duration === d ? "bg-amber-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
+                className={`min-h-11 rounded-full px-4 py-2 text-sm ${duration === d ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
             ))}
             {(["9:16", "16:9"] as const).map((a) => (
               <button key={a} type="button" onClick={() => setAspect(a)}
-                className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-amber-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{a} {a === "9:16" ? "竖屏" : "横屏"}</button>
+                className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{a} {a === "9:16" ? "竖屏" : "横屏"}</button>
             ))}
             <span className="mx-1 hidden text-neutral-700 sm:inline">|</span>
             {CAMERA_MOTIONS.map((c) => (
               <button key={c.name} type="button" onClick={() => setCamera(c.name)}
-                className={`min-h-11 rounded-full px-3 py-2 text-sm ${camera === c.name ? "bg-white text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{c.name}</button>
+                className={`min-h-11 rounded-full px-3 py-2 text-sm ${camera === c.name ? "border border-[#FFAA0A] bg-[#3a2a08] text-amber-100 font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{c.name}</button>
             ))}
           </div>
 
-          <label className="mt-4 block text-xs text-neutral-400">
+          <label className="mt-4 block text-xs text-[#a7a7ad]">
             负面提示词（不想出现的画面）
             <input value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)} maxLength={200}
-              className="mt-1 w-full rounded-xl border border-white/10 min-h-11 bg-black/40 p-3 text-base outline-none focus:border-amber-400" />
+              className="mt-1 w-full rounded-xl border border-[#303034] min-h-11 bg-black/40 p-3 text-base outline-none focus:border-[#FFAA0A]" />
           </label>
 
-          <div className="mt-5 flex flex-wrap items-center gap-4">
+          <div className="sticky bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 mt-4 flex flex-wrap items-center gap-3 rounded-full bg-[#171719]/90 p-1 backdrop-blur sm:static sm:bg-transparent sm:p-0 md:mt-5 md:gap-4">
             <button type="button" onClick={handleGenerate} disabled={generating || remaining <= 0}
-              className="rounded-full bg-amber-500 px-10 py-3.5 text-base font-bold text-black transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400">
+              className="h-12 w-full rounded-full bg-[#FFAA0A] px-10 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,170,10,0.25)] transition hover:bg-[#ffb52e] sm:w-auto disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-[#a7a7ad]">
               {generating ? "生成中…" : remaining <= 0 ? "今日免费次数已用完" : `✦ 生成 · ${videoCredits(modelId, duration)}⚡`}
             </button>
-            <p className="text-xs text-neutral-500">本次消耗 1 次免费次数 · 未接密钥时演示模式返回示例视频</p>
+            <p className="hidden text-xs text-[#85858B] sm:block">本次消耗 1 次免费次数 · 未接密钥时演示模式返回示例视频</p>
           </div>
           {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
         </div>
       </section>
 
       {/* 创作精选：热门提示词网格 */}
-      <section className="mx-auto max-w-5xl px-4 py-10 md:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1120px] px-4 py-10 md:px-6 lg:px-8">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-          <h2 className="text-xl font-bold">创作精选 · 热门提示词</h2>
-          <p className="text-xs text-neutral-500">
-            来源 <a href={HOT_PROMPTS_SOURCE.url} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline">GitHub {HOT_PROMPTS_SOURCE.name}</a>
+          <h2 className="text-lg font-semibold">创作精选 · 热门提示词</h2>
+          <p className="text-xs text-[#85858B]">
+            来源 <a href={HOT_PROMPTS_SOURCE.url} target="_blank" rel="noreferrer" className="text-[#FFAA0A] hover:underline">GitHub {HOT_PROMPTS_SOURCE.name}</a>
             （{HOT_PROMPTS_SOURCE.credit}），提示词归原作者，商用前请核对原帖 · 点卡片填入生成面板
           </p>
         </div>
@@ -543,7 +543,7 @@ export default function Home() {
             <article key={`${item.rank}-${item.code}`} role="button" tabIndex={0} title="点击填入生成面板"
               onClick={() => applyHotPrompt(item)}
               onKeyDown={(e) => { if (e.key === "Enter") applyHotPrompt(item); }}
-              className="w-40 shrink-0 cursor-pointer snap-start overflow-hidden rounded-2xl border border-white/10 bg-[#17171a] transition hover:border-amber-400/60 sm:w-auto">
+              className="w-40 shrink-0 cursor-pointer snap-start overflow-hidden rounded-2xl border border-[#303034] bg-[#171719] transition hover:border-[#FFAA0A]/60 sm:w-auto">
               <div className="relative">
                 {item.posterUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -556,13 +556,13 @@ export default function Home() {
               </div>
               <div className="space-y-1 p-3">
                 <h3 className="line-clamp-2 min-h-10 text-sm font-medium leading-5">{item.title}</h3>
-                <p className="text-xs text-neutral-400">{item.category} · {item.code}</p>
-                <p className="flex items-center justify-between text-xs text-neutral-500">
+                <p className="text-xs text-[#a7a7ad]">{item.category} · {item.code}</p>
+                <p className="flex items-center justify-between text-xs text-[#85858B]">
                   <span className="truncate">{item.author}</span>
                   <span>{item.uses.toLocaleString()} 次使用</span>
                 </p>
                 {item.sourceUrl && (
-                  <a href={item.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex min-h-11 items-center text-sm text-amber-400 hover:underline">原帖 ↗</a>
+                  <a href={item.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex min-h-11 items-center text-sm text-[#FFAA0A] hover:underline">原帖 ↗</a>
                 )}
               </div>
             </article>
@@ -571,23 +571,23 @@ export default function Home() {
       </section>
 
       {/* 历史记录 */}
-      <section className="mx-auto max-w-5xl px-4 pb-10 md:px-6 lg:px-8">
-        <div className="rounded-3xl border border-white/10 bg-[#17171a] p-5">
+      <section className="mx-auto max-w-[1120px] px-4 pb-10 md:px-6 lg:px-8">
+        <div className="rounded-3xl border border-[#303034] bg-[#171719] p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">{user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
+            <h2 className="text-lg font-semibold">{user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
             {!user && history.length > 0 && (
-              <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }} className="text-xs text-neutral-400 hover:text-red-300">清空记录</button>
+              <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }} className="text-xs text-[#a7a7ad] hover:text-red-300">清空记录</button>
             )}
           </div>
           {history.length === 0 ? (
-            <p className="text-sm text-neutral-400">{user ? "暂无云端记录，生成完成后保存在这里，换设备登录也能看。" : "暂无记录。登录账号后记录保存在云端，换设备也能看。"}</p>
+            <p className="text-sm text-[#a7a7ad]">{user ? "暂无云端记录，生成完成后保存在这里，换设备登录也能看。" : "暂无记录。登录账号后记录保存在云端，换设备也能看。"}</p>
           ) : (
             <ul className="space-y-3">
               {history.map((item) => (
                 <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-black/30 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm">{item.prompt}</p>
-                    <p className="mt-1 text-xs text-neutral-500">
+                    <p className="mt-1 text-xs text-[#85858B]">
                       {item.duration} 秒 · {item.aspect} · {item.mode === "mock" ? "演示" : item.mode}
                       {item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} · {new Date(item.createdAt).toLocaleString("zh-CN")}
                     </p>
@@ -606,7 +606,7 @@ export default function Home() {
           )}
           <details className="mt-5">
             <summary className="cursor-pointer text-sm text-neutral-300">怎么写效果更好</summary>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-400">
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-[#a7a7ad]">
               {PROMPT_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
             </ul>
           </details>

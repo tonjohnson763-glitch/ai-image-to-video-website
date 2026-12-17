@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-[#0d0d0f] pb-[calc(4rem+env(safe-area-inset-bottom))] text-neutral-100 md:pb-0 md:pl-16">{children}<Nav /></body>
+      <body className="min-h-full flex flex-col bg-[#0B0B0D] pb-[calc(60px+env(safe-area-inset-bottom))] text-neutral-100 md:pb-0 md:pl-16">{children}<Nav /></body>
     </html>
   );
 }
