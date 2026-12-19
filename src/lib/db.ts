@@ -340,7 +340,7 @@ function mapHotPrompt(row: HotPromptRow): HotPrompt {
 }
 
 /** 读热门提示词（D1 或 SQLite）；无数据库/出错返回 null，空表返回 []，由调用方决定兜底。 */
-export async function listHotPrompts(): Promise<HotPrompt[] | null> {
+export async function listHotPrompts(limit = 24): Promise<HotPrompt[] | null> {
   try {
     const db = await getDb();
     if (!db) return null;
@@ -349,8 +349,9 @@ export async function listHotPrompts(): Promise<HotPrompt[] | null> {
         .prepare(
           `SELECT rank,title,category,prompt,tag,uses,model_id,duration,aspect,camera,
                   author,source_url,poster_url,code
-           FROM hot_prompts WHERE enabled = 1 ORDER BY rank ASC LIMIT 24`,
+           FROM hot_prompts WHERE enabled = 1 ORDER BY rank ASC LIMIT ?`,
         )
+        .bind(limit)
         .all<HotPromptRow>();
       return (results ?? []).map(mapHotPrompt);
     } catch {
@@ -358,8 +359,9 @@ export async function listHotPrompts(): Promise<HotPrompt[] | null> {
       const { results } = await db
         .prepare(
           `SELECT rank,title,category,prompt,tag,uses,model_id,duration,aspect,camera
-           FROM hot_prompts WHERE enabled = 1 ORDER BY rank ASC LIMIT 24`,
+           FROM hot_prompts WHERE enabled = 1 ORDER BY rank ASC LIMIT ?`,
         )
+        .bind(limit)
         .all<HotPromptRow>();
       return (results ?? []).map(mapHotPrompt);
     }
