@@ -17,8 +17,8 @@ export default function Nav() {
         {ITEMS.map((i) => {
           const active = path === i.href;
           return (
-            <a key={i.href} href={i.href} title={i.label}
-              className={`flex min-h-11 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] md:w-14 md:rounded-xl md:py-3 ${active ? "text-[#FFAA0A] md:bg-[#FFAA0A]/10" : "text-[#85858B] hover:text-neutral-200 md:hover:bg-white/5"}`}>
+            <a key={i.href} href={i.href} title={i.label} aria-current={active ? "page" : undefined}
+              className={`hm-nav-item flex min-h-11 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] md:w-14 md:rounded-xl md:py-3 ${active ? "text-[#FFAA0A] md:bg-[#FFAA0A]/10" : "text-[#85858B] hover:text-neutral-200 md:hover:bg-white/5"}`}>
               <span className="text-[18px] leading-none">{i.icon}</span>
               <span className="md:text-[10px]">{i.label}</span>
             </a>

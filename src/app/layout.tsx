@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Nav from "@/components/Nav";
+import MotionEffects from "@/components/MotionEffects";
 
 // 注意：脚手架默认用 next/font/google 加载 Geist 字体，构建时要联网
 // 访问 Google Fonts；离线 / 代理环境下会构建失败，所以这里改用系统字体，
@@ -25,7 +26,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-[#0B0B0D] pb-[calc(60px+env(safe-area-inset-bottom))] text-neutral-100 md:pb-0 md:pl-16">{children}<Nav /></body>
+      <body className="min-h-full flex flex-col bg-[#0B0B0D] pb-[calc(60px+env(safe-area-inset-bottom))] text-neutral-100 md:pb-0 md:pl-16"><MotionEffects />{children}<Nav /></body>
     </html>
   );
 }
