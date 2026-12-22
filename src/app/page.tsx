@@ -135,6 +135,8 @@ export default function Home() {
   const [uploadNote, setUploadNote] = useState("");
   const [hotPrompts, setHotPrompts] = useState<HotPrompt[]>(HOT_PROMPTS_FALLBACK);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
+  const [toast, setToast] = useState<{msg:string;kind:"info"|"error"}|null>(null);
+  useEffect(()=>{ if(!toast) return; const t=setTimeout(()=>setToast(null), toast.kind==="error"?6000:3200); return ()=>clearTimeout(t); },[toast]);
 
   // 登录后历史从云端加载（跨设备）；退出恢复本浏览器 localStorage 记录。
   // 本地旧记录不强制迁移到账号。
@@ -241,7 +243,7 @@ export default function Home() {
         if (data.status) setStatus(data.status);
         if (typeof data.progress === "number") setProgress(data.progress);
         if (data.status === "completed") {
-          setGenerating(false);
+          setGenerating(false); setToast({msg:"生成完成，可下载",kind:"info"});
           if (data.videoUrl) {
             setVideoUrl(data.videoUrl);
             const item: HistoryItem = {
@@ -264,7 +266,7 @@ export default function Home() {
             }
           }
         } else if (data.status === "failed") {
-          setGenerating(false);
+          setGenerating(false); setToast({msg:data.error ?? "生成失败，请重试",kind:"error"});
           setError(data.error ?? "生成失败，请重试");
         }
       } catch {
@@ -330,16 +332,13 @@ export default function Home() {
     }
   }
 
-  const statusText =
-    status === "queued"
-      ? "已排队，正在提交…"
-      : status === "processing"
-        ? `生成中… ${progress}%`
-        : status === "completed"
-          ? "生成完成"
-          : status === "failed"
-            ? "生成失败"
-            : "";
+  const statusText = generating && !taskId ? "正在提交任务…"
+    : status === "queued" ? "已排队，等待生成…"
+    : status === "processing" ? `生成中… ${progress}%`
+    : status === "completed" ? "生成完成"
+    : status === "failed" ? "生成失败，参数已保留，可重新生成"
+    : !imageFile ? "请先上传图片" : "已就绪，点生成开始";
+  const stepIndex = status === "completed" ? 3 : generating ? 2 : imageFile ? 1 : 0;
 
   const selectedModel = VIDEO_MODELS.find((m) => m.id === modelId);
 
@@ -367,6 +366,12 @@ export default function Home() {
         </div>
       </header>
 
+      <nav aria-label="生成步骤" className="mx-auto flex max-w-[1120px] flex-wrap gap-2 px-4 pt-4 text-sm text-[#85858B] md:px-6 lg:px-8">
+        {["上传图片","设置参数","生成视频","完成作品"].map((label,i)=>(
+          <span key={label} className="kl-step" aria-current={i===stepIndex?"step":undefined}>{i+1}. {label}{i<3?" →":""}</span>))}
+        <span className="ml-auto" role="status" aria-live="polite">{statusText}</span>
+      </nav>
+      {toast && <div role={toast.kind==="error"?"alert":"status"} aria-live="polite" className={`kl-toast fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full px-5 py-3 text-sm font-medium shadow-2xl ${toast.kind==="error"?"bg-[#EF4444] text-white":"bg-[#22C55E] text-white"}`}>{toast.msg}</div>}
       {/* 中央画布区：点阵背景 + 图片节点 → 视频节点 */}
       <section
         className="relative px-4 py-4 md:px-6 md:py-8 lg:px-8"
@@ -434,8 +439,8 @@ export default function Home() {
               )}
               {taskId && status && status !== "completed" && (
                 <div className="flex min-h-40 flex-col justify-center md:min-h-52">
-                  <p className="text-sm text-neutral-300">{statusText}</p>
-                  <div className="mt-3 h-3 overflow-hidden rounded-full bg-neutral-800">
+                  <div className="hm-skeleton mb-3 h-28 w-full" aria-hidden="true" /><p className="text-sm text-neutral-300">{statusText}</p>
+                  <div className="mt-3 h-3 overflow-hidden rounded-full bg-neutral-800" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
                     <div className="h-full bg-[#FFAA0A] transition-all" style={{ width: `${progress}%` }} />
                   </div>
                   <p className="mt-2 text-xs text-[#85858B]">
@@ -519,8 +524,8 @@ export default function Home() {
           </label>
 
           <div className="sticky bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 mt-4 flex flex-wrap items-center gap-3 rounded-full bg-[#171719]/90 p-1 backdrop-blur sm:static sm:bg-transparent sm:p-0 md:mt-5 md:gap-4">
-            <button type="button" onClick={handleGenerate} disabled={generating || remaining <= 0}
-              className="h-12 w-full rounded-full bg-[#FFAA0A] px-10 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,170,10,0.25)] transition hover:bg-[#ffb52e] sm:w-auto disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-[#a7a7ad]">
+            <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || remaining <= 0}
+              className={`h-12 w-full rounded-full bg-[#FFAA0A] ${status==="completed"?"kl-success":status==="failed"?"kl-error":""} px-10 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,170,10,0.25)] transition hover:bg-[#ffb52e] sm:w-auto disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-[#a7a7ad]`}>
               {generating ? "生成中…" : remaining <= 0 ? "今日免费次数已用完" : `✦ 生成 · ${videoCredits(modelId, duration)}⚡`}
             </button>
             <p className="hidden text-xs text-[#85858B] sm:block">本次消耗 1 次免费次数 · 未接密钥时演示模式返回示例视频</p>
