@@ -2,6 +2,7 @@
 // 邮箱验证落地页：打开页面不消费 token（防邮件扫描器预取），点按钮才 POST 消费。
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 
 function VerifyInner() {
   const token = useSearchParams().get("token") ?? "";
@@ -27,7 +28,7 @@ function VerifyInner() {
       </p>
       {state === "done" ? (
         <p className="mt-6 rounded-xl bg-emerald-500/15 px-4 py-3 text-sm text-emerald-300">
-          {msg}。<a className="underline" href="/">回首页登录</a>
+          {msg}。<Link className="underline" href="/">回首页登录</Link>
         </p>
       ) : (
         <>

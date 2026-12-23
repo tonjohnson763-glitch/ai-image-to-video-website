@@ -2,6 +2,7 @@
 // 重置密码落地页：打开页面不消费 token，提交新密码才 POST 消费；成功后不自动登录。
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 
 function ResetInner() {
   const token = useSearchParams().get("token") ?? "";
@@ -28,7 +29,7 @@ function ResetInner() {
       </p>
       {state === "done" ? (
         <p className="mt-6 rounded-xl bg-emerald-500/15 px-4 py-3 text-sm text-emerald-300">
-          {msg}。<a className="underline" href="/">回首页登录</a>
+          {msg}。<Link className="underline" href="/">回首页登录</Link>
         </p>
       ) : (
         <>
