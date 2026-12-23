@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getImageTask, saveImageTask } from "@/lib/db";
 import { createMjUpscale, isMjConfigured, MjError } from "@/lib/mj";
 import { demoImages, newImageTask, publicImageTask } from "@/lib/image-tasks";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, requireVerified } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -35,6 +35,8 @@ export async function POST(req: NextRequest) {
       await saveImageTask(task);
       return NextResponse.json(publicImageTask(task));
     }
+    const gate = requireVerified(user);
+    if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
     if (!source.providerTaskId) {
       return NextResponse.json({ error: "原任务缺少接口任务 ID，无法放大" }, { status: 400 });
     }

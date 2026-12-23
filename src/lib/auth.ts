@@ -1,18 +1,31 @@
 // 账号系统：邮箱+密码，WebCrypto 原生实现（Workers 与 Node 双环境）。
 // 密码：PBKDF2-SHA256 加盐哈希，绝不明文存储。
-// 会话：随机 token 放 httpOnly cookie，数据库只存 token 的 SHA-256 哈希，30 天过期。
+// 会话：随机 token 放 httpOnly cookie，数据库只存 token 的 SHA-256 哈希，30 天过期；
+//       会话带 auth_version，改密/重置后版本+1 并删全部会话，旧 cookie 立即失效。
+// 邮箱验证（24h）/找回密码（15min）：32 字节随机 token，库里只存 SHA-256，
+//       一次性消费（POST 才消费，GET 页面不消费，防邮件扫描器预取）；
+//       重发冷却 60s，验证 3封/小时、6封/天，找回 3封/小时、5封/天；
+//       注册/重发/找回统一 202 防枚举，登录统一 401，token 无效统一 400。
+// 登录限流（D1/SQLite）：IP+邮箱失败阶梯 5次/15min→限30s、8次→5min、12次→15min，
+//       blocked_until 期间不延长；另有 IP 维度计数（30次/15min→限15min）。
+// Turnstile：配了 TURNSTILE_SECRET_KEY 才校验，未配代码就绪但不阻断登录。
 
 import { getDb } from "@/lib/db";
+import { enqueueMail, mailSendStats, siteUrl, type MailPurpose } from "@/lib/mail";
 
 export const SESSION_COOKIE = "i2v-session";
 const SESSION_DAYS = 30;
 const PBKDF2_ITERATIONS = 100_000;
+const VERIFY_TTL_MS = 24 * 3600_000;
+const RESET_TTL_MS = 15 * 60_000;
+const RESEND_COOLDOWN_MS = 60_000;
 
 export interface AuthUser {
   id: string;
   email: string;
   credits: number;
   createdAt: string;
+  emailVerified: boolean;
 }
 
 interface UserRow {
@@ -22,6 +35,8 @@ interface UserRow {
   salt: string;
   credits: number;
   created_at: string;
+  email_verified_at?: string | null;
+  auth_version?: number | null;
 }
 
 const enc = new TextEncoder();
@@ -75,67 +90,372 @@ export function isValidEmail(email: string): boolean {
 }
 
 function toAuthUser(row: UserRow): AuthUser {
-  return { id: row.id, email: row.email, credits: row.credits ?? 0, createdAt: row.created_at };
+  return {
+    id: row.id, email: row.email, credits: row.credits ?? 0,
+    createdAt: row.created_at, emailVerified: Boolean(row.email_verified_at),
+  };
 }
 
-export async function registerUser(
-  email: string, password: string,
-): Promise<{ user: AuthUser } | { error: string; status: number }> {
+// ---------- 结构迁移（懒执行，兼容旧库；正式迁移见 migrations/0007_auth_security.sql） ----------
+
+let schemaReady: Promise<void> | null = null;
+export function ensureAuthSchema(): Promise<void> {
+  schemaReady ??= (async () => {
+    const db = await getDb();
+    if (!db) return;
+    const stmts = [
+      "ALTER TABLE users ADD COLUMN email_verified_at TEXT",
+      "ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE sessions ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1",
+      `CREATE TABLE IF NOT EXISTS auth_tokens (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, purpose TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL,
+        used_at TEXT, created_at TEXT NOT NULL)`,
+      "CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose, created_at)",
+      `CREATE TABLE IF NOT EXISTS auth_rate_limits (
+        key TEXT PRIMARY KEY, fail_count INTEGER NOT NULL DEFAULT 0,
+        window_start TEXT NOT NULL, blocked_until TEXT, updated_at TEXT NOT NULL)`,
+    ];
+    for (const sql of stmts) {
+      try { await db.prepare(sql).run(); } catch { /* 列/表已存在忽略 */ }
+    }
+  })();
+  return schemaReady;
+}
+
+async function findUserByEmail(email: string): Promise<UserRow | null> {
   const db = await getDb();
-  if (!db) return { error: "账号服务暂不可用，请稍后重试", status: 503 };
-  const existing = await db
-    .prepare("SELECT id FROM users WHERE email = ?")
+  if (!db) return null;
+  await ensureAuthSchema();
+  return db
+    .prepare("SELECT id,email,password_hash,salt,credits,created_at,email_verified_at,auth_version FROM users WHERE email = ?")
     .bind(email)
-    .first<{ id: string }>();
-  if (existing) return { error: "这个邮箱已经注册过了，请直接登录", status: 409 };
+    .first<UserRow>()
+    .catch(() => null);
+}
+
+// ---------- Turnstile（有密钥才启用） ----------
+
+export function turnstileSiteKey(): string {
+  return process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || process.env.TURNSTILE_SITE_KEY?.trim() || "";
+}
+
+export async function verifyTurnstile(req: Request, token: unknown): Promise<boolean> {
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
+  if (!secret) return true; // 未配置不阻断，代码就绪待填密钥
+  if (typeof token !== "string" || !token) return false;
+  try {
+    const form = new FormData();
+    form.set("secret", secret);
+    form.set("response", token);
+    const ip = clientIp(req);
+    if (ip !== "unknown") form.set("remoteip", ip);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST", body: form,
+    });
+    const data = (await res.json().catch(() => ({}))) as { success?: boolean };
+    return data.success === true;
+  } catch {
+    return false;
+  }
+}
+
+export function clientIp(req: Request): string {
+  const cf = req.headers.get("cf-connecting-ip")?.trim();
+  if (cf) return cf;
+  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return xff || "unknown";
+}
+
+// ---------- 登录限流 ----------
+
+interface RateRow { fail_count: number; window_start: string; blocked_until: string | null }
+
+async function rateCheck(key: string): Promise<{ blocked: boolean; retryAfterSec: number }> {
+  const db = await getDb();
+  if (!db) return { blocked: false, retryAfterSec: 0 };
+  await ensureAuthSchema();
+  const row = await db.prepare(
+    "SELECT fail_count,window_start,blocked_until FROM auth_rate_limits WHERE key=?",
+  ).bind(key).first<RateRow>().catch(() => null);
+  if (row?.blocked_until) {
+    const until = Date.parse(row.blocked_until);
+    if (until > Date.now()) {
+      return { blocked: true, retryAfterSec: Math.ceil((until - Date.now()) / 1000) };
+    }
+  }
+  return { blocked: false, retryAfterSec: 0 };
+}
+
+async function rateRecordFailure(
+  key: string, thresholds: { count: number; blockSec: number }[],
+): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await ensureAuthSchema();
+  const now = Date.now();
+  const row = await db.prepare(
+    "SELECT fail_count,window_start,blocked_until FROM auth_rate_limits WHERE key=?",
+  ).bind(key).first<RateRow>().catch(() => null);
+  // 封锁期间不计数、不延长 blocked_until
+  if (row?.blocked_until && Date.parse(row.blocked_until) > now) return;
+  const windowMs = 15 * 60_000;
+  let count = 1;
+  let windowStart = now;
+  if (row && now - Date.parse(row.window_start) < windowMs) {
+    count = row.fail_count + 1;
+    windowStart = Date.parse(row.window_start);
+  }
+  let blockedUntil: string | null = null;
+  for (const t of thresholds) {
+    if (count >= t.count) blockedUntil = new Date(now + t.blockSec * 1000).toISOString();
+  }
+  await db.prepare(
+    `INSERT INTO auth_rate_limits (key,fail_count,window_start,blocked_until,updated_at)
+     VALUES (?,?,?,?,?)
+     ON CONFLICT(key) DO UPDATE SET fail_count=excluded.fail_count,
+       window_start=excluded.window_start, blocked_until=excluded.blocked_until,
+       updated_at=excluded.updated_at`,
+  ).bind(key, count, new Date(windowStart).toISOString(), blockedUntil, new Date(now).toISOString())
+    .run().catch(() => {});
+}
+
+async function rateClear(key: string): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db.prepare("DELETE FROM auth_rate_limits WHERE key=?").bind(key).run().catch(() => {});
+}
+
+const LOGIN_THRESHOLDS = [
+  { count: 5, blockSec: 30 },
+  { count: 8, blockSec: 5 * 60 },
+  { count: 12, blockSec: 15 * 60 },
+];
+const IP_THRESHOLDS = [{ count: 30, blockSec: 15 * 60 }];
+
+async function loginKeys(ip: string, email: string): Promise<{ pair: string; ipKey: string }> {
+  return {
+    pair: `login:${await sha256Hex(`${ip}|${email}`)}`,
+    ipKey: `login-ip:${await sha256Hex(ip)}`,
+  };
+}
+
+// ---------- 注册 / 登录 ----------
+
+/**
+ * 注册：统一 202 防枚举（新邮箱/已注册/已验证响应一致），不再自动登录。
+ * 新账号未验证，验证邮件入队；已注册未验证则按限额重发验证信。
+ */
+export async function registerUser(email: string, password: string): Promise<{ status: number }> {
+  const db = await getDb();
+  if (!db) return { status: 503 };
+  await ensureAuthSchema();
+  const existing = await findUserByEmail(email);
+  if (existing) {
+    if (!existing.email_verified_at) {
+      await issueTokenAndMail(existing, "verify").catch(() => {});
+    }
+    return { status: 202 };
+  }
   const salt = randomHex(16);
   const passwordHash = await hashPassword(password, salt);
-  const user: AuthUser = {
-    id: crypto.randomUUID(), email, credits: 0, createdAt: new Date().toISOString(),
+  const user: UserRow = {
+    id: crypto.randomUUID(), email, password_hash: passwordHash, salt,
+    credits: 0, created_at: new Date().toISOString(),
+    email_verified_at: null, auth_version: 1,
   };
   try {
     await db
-      .prepare("INSERT INTO users (id,email,password_hash,salt,credits,created_at) VALUES (?,?,?,?,0,?)")
-      .bind(user.id, user.email, passwordHash, salt, user.createdAt)
+      .prepare("INSERT INTO users (id,email,password_hash,salt,credits,created_at,email_verified_at,auth_version) VALUES (?,?,?,?,0,?,NULL,1)")
+      .bind(user.id, user.email, passwordHash, salt, user.created_at)
       .run();
   } catch {
-    // 并发注册撞唯一约束
-    return { error: "这个邮箱已经注册过了，请直接登录", status: 409 };
+    return { status: 202 }; // 并发撞唯一约束也统一 202
   }
-  return { user };
+  await issueTokenAndMail(user, "verify").catch(() => {});
+  return { status: 202 };
 }
 
 export async function loginUser(
-  email: string, password: string,
-): Promise<{ user: AuthUser } | { error: string; status: number }> {
+  email: string, password: string, ip: string,
+): Promise<{ user: AuthUser } | { error: string; status: number; retryAfterSec?: number }> {
   const db = await getDb();
   if (!db) return { error: "账号服务暂不可用，请稍后重试", status: 503 };
-  const row = await db
-    .prepare("SELECT id,email,password_hash,salt,credits,created_at FROM users WHERE email = ?")
-    .bind(email)
-    .first<UserRow>();
+  await ensureAuthSchema();
+  const keys = await loginKeys(ip, email);
+  for (const key of [keys.pair, keys.ipKey]) {
+    const check = await rateCheck(key);
+    if (check.blocked) {
+      return {
+        error: "尝试次数过多，请稍后再试", status: 429,
+        retryAfterSec: check.retryAfterSec,
+      };
+    }
+  }
+  const row = await findUserByEmail(email);
+  let ok = false;
   if (!row) {
-    // 统一提示，不泄露邮箱是否存在；仍跑一次哈希抹平响应时间差
-    await hashPassword(password, "00".repeat(16));
+    await hashPassword(password, "00".repeat(16)); // 抹平时间差，统一 401
+  } else {
+    ok = safeEqual(await hashPassword(password, row.salt), row.password_hash);
+  }
+  if (!ok || !row) {
+    await rateRecordFailure(keys.pair, LOGIN_THRESHOLDS);
+    await rateRecordFailure(keys.ipKey, IP_THRESHOLDS);
     return { error: "邮箱或密码错误", status: 401 };
   }
-  const hash = await hashPassword(password, row.salt);
-  if (!safeEqual(hash, row.password_hash)) {
-    return { error: "邮箱或密码错误", status: 401 };
-  }
+  await rateClear(keys.pair);
   return { user: toAuthUser(row) };
 }
 
-/** 创建会话，返回明文 token（只进 cookie，库里存哈希）。 */
+// ---------- 验证 / 找回 token ----------
+
+const MAIL_LIMITS: Record<MailPurpose, { perHour: number; perDay: number }> = {
+  verify: { perHour: 3, perDay: 6 },
+  reset: { perHour: 3, perDay: 5 },
+};
+
+/** 发 token 邮件；超冷却/限额静默跳过（外层统一 202，不泄露）。 */
+async function issueTokenAndMail(user: UserRow, purpose: MailPurpose): Promise<void> {
+  const stats = await mailSendStats(user.email, purpose);
+  const limits = MAIL_LIMITS[purpose];
+  if (stats.lastAt && Date.now() - stats.lastAt < RESEND_COOLDOWN_MS) return;
+  if (stats.lastHour >= limits.perHour || stats.lastDay >= limits.perDay) return;
+  const db = await getDb();
+  if (!db) return;
+  await ensureAuthSchema();
+  const token = randomHex(32);
+  const ttl = purpose === "verify" ? VERIFY_TTL_MS : RESET_TTL_MS;
+  const now = new Date();
+  // 新 token 使旧的未用 token 失效
+  await db.prepare(
+    "UPDATE auth_tokens SET used_at=? WHERE user_id=? AND purpose=? AND used_at IS NULL",
+  ).bind(now.toISOString(), user.id, purpose).run().catch(() => {});
+  await db.prepare(
+    "INSERT INTO auth_tokens (id,user_id,purpose,token_hash,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)",
+  ).bind(
+    crypto.randomUUID(), user.id, purpose, await sha256Hex(token),
+    new Date(now.getTime() + ttl).toISOString(), now.toISOString(),
+  ).run();
+  const link = purpose === "verify"
+    ? `${siteUrl()}/auth/verify?token=${token}`
+    : `${siteUrl()}/auth/reset?token=${token}`;
+  const subject = purpose === "verify" ? "验证你的 keylife 邮箱" : "重置你的 keylife 密码";
+  const body = purpose === "verify"
+    ? `你好，\n\n点击下面的链接验证邮箱（24 小时内有效，只能用一次）：\n${link}\n\n如果不是你本人注册，请忽略这封邮件。\nkeylife.cyou`
+    : `你好，\n\n点击下面的链接重置密码（15 分钟内有效，只能用一次）：\n${link}\n\n如果不是你本人操作，请忽略这封邮件，你的密码不会改变。\nkeylife.cyou`;
+  await enqueueMail(user.email, purpose, subject, body);
+}
+
+/** 重发验证信：统一 202。 */
+export async function resendVerification(email: string): Promise<void> {
+  const user = await findUserByEmail(email).catch(() => null);
+  if (user && !user.email_verified_at) {
+    await issueTokenAndMail(user, "verify").catch(() => {});
+  }
+}
+
+/** 找回密码：统一 202。 */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const user = await findUserByEmail(email).catch(() => null);
+  if (user) await issueTokenAndMail(user, "reset").catch(() => {});
+}
+
+interface TokenRow { id: string; user_id: string; expires_at: string; used_at: string | null }
+
+async function consumeToken(
+  token: string, purpose: MailPurpose,
+): Promise<{ userId: string } | { error: string; status: number }> {
+  const db = await getDb();
+  if (!db) return { error: "账号服务暂不可用，请稍后重试", status: 503 };
+  await ensureAuthSchema();
+  if (!/^[0-9a-f]{64}$/.test(token)) return { error: "链接无效或已过期，请重新申请", status: 400 };
+  const row = await db.prepare(
+    "SELECT id,user_id,expires_at,used_at FROM auth_tokens WHERE token_hash=? AND purpose=?",
+  ).bind(await sha256Hex(token), purpose).first<TokenRow>().catch(() => null);
+  if (!row || row.used_at || Date.parse(row.expires_at) <= Date.now()) {
+    return { error: "链接无效或已过期，请重新申请", status: 400 };
+  }
+  // 原子消费：只有第一个请求能把 used_at 从 NULL 改掉
+  const res = await db.prepare(
+    "UPDATE auth_tokens SET used_at=? WHERE id=? AND used_at IS NULL",
+  ).bind(new Date().toISOString(), row.id).run() as { meta?: { changes?: number }; changes?: number };
+  const changes = res?.meta?.changes ?? res?.changes;
+  if (changes !== undefined && changes !== 1) {
+    return { error: "链接无效或已过期，请重新申请", status: 400 };
+  }
+  return { userId: row.user_id };
+}
+
+/** POST 消费验证 token（GET 页面不消费，防扫描器预取）。 */
+export async function verifyEmailToken(
+  token: string,
+): Promise<{ ok: true } | { error: string; status: number }> {
+  const r = await consumeToken(token, "verify");
+  if ("error" in r) return r;
+  const db = await getDb();
+  await db?.prepare("UPDATE users SET email_verified_at=? WHERE id=?")
+    .bind(new Date().toISOString(), r.userId).run().catch(() => {});
+  return { ok: true };
+}
+
+async function setPasswordAndRevoke(userId: string, newPassword: string): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await ensureAuthSchema();
+  const salt = randomHex(16);
+  const hash = await hashPassword(newPassword, salt);
+  await db.prepare(
+    "UPDATE users SET password_hash=?, salt=?, auth_version=COALESCE(auth_version,1)+1 WHERE id=?",
+  ).bind(hash, salt, userId).run();
+  await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(userId).run().catch(() => {});
+  await db.prepare(
+    "UPDATE auth_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL",
+  ).bind(new Date().toISOString(), userId).run().catch(() => {});
+}
+
+/** POST 消费重置 token 并设新密码；吊销全部会话，不自动登录。 */
+export async function resetPasswordWithToken(
+  token: string, newPassword: string,
+): Promise<{ ok: true } | { error: string; status: number }> {
+  const r = await consumeToken(token, "reset");
+  if ("error" in r) return r;
+  await setPasswordAndRevoke(r.userId, newPassword);
+  return { ok: true };
+}
+
+/** 登录态改密：验当前密码，成功后吊销全部会话（含当前），不自动登录。 */
+export async function changePassword(
+  userId: string, currentPassword: string, newPassword: string,
+): Promise<{ ok: true } | { error: string; status: number }> {
+  const db = await getDb();
+  if (!db) return { error: "账号服务暂不可用，请稍后重试", status: 503 };
+  await ensureAuthSchema();
+  const row = await db.prepare(
+    "SELECT id,email,password_hash,salt,credits,created_at,email_verified_at,auth_version FROM users WHERE id=?",
+  ).bind(userId).first<UserRow>().catch(() => null);
+  if (!row || !safeEqual(await hashPassword(currentPassword, row.salt), row.password_hash)) {
+    return { error: "当前密码错误", status: 401 };
+  }
+  await setPasswordAndRevoke(userId, newPassword);
+  return { ok: true };
+}
+
+// ---------- 会话 ----------
+
+/** 创建会话，返回明文 token（只进 cookie，库里存哈希 + auth_version）。 */
 export async function createSession(userId: string): Promise<string | null> {
   const db = await getDb();
   if (!db) return null;
+  await ensureAuthSchema();
+  const user = await db.prepare("SELECT auth_version FROM users WHERE id=?")
+    .bind(userId).first<{ auth_version: number | null }>().catch(() => null);
   const token = randomHex(32);
   const now = new Date();
   const expires = new Date(now.getTime() + SESSION_DAYS * 24 * 3600 * 1000);
   await db
-    .prepare("INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)")
-    .bind(await sha256Hex(token), userId, expires.toISOString(), now.toISOString())
+    .prepare("INSERT INTO sessions (token_hash,user_id,expires_at,created_at,auth_version) VALUES (?,?,?,?,?)")
+    .bind(await sha256Hex(token), userId, expires.toISOString(), now.toISOString(), user?.auth_version ?? 1)
     .run();
   return token;
 }
@@ -169,20 +489,35 @@ export function readSessionToken(req: Request): string | null {
   return null;
 }
 
-/** 从请求 cookie 解析当前登录用户；未登录/过期返回 null。 */
+/** 从请求 cookie 解析当前登录用户；未登录/过期/auth_version 不符返回 null。 */
 export async function getCurrentUser(req: Request): Promise<AuthUser | null> {
   const token = readSessionToken(req);
   if (!token) return null;
   const db = await getDb();
   if (!db) return null;
+  await ensureAuthSchema();
   const row = await db
     .prepare(
-      `SELECT u.id,u.email,u.password_hash,u.salt,u.credits,u.created_at
+      `SELECT u.id,u.email,u.password_hash,u.salt,u.credits,u.created_at,
+              u.email_verified_at,u.auth_version
        FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ? AND s.expires_at > ?`,
+       WHERE s.token_hash = ? AND s.expires_at > ?
+         AND COALESCE(s.auth_version,1) = COALESCE(u.auth_version,1)`,
     )
     .bind(await sha256Hex(token), new Date().toISOString())
     .first<UserRow>()
     .catch(() => null);
   return row ? toAuthUser(row) : null;
+}
+
+/**
+ * 敏感操作门槛：真实付费模型生成/充值/API Key 等入口要求已验证邮箱。
+ * 演示模式不拦（见各生成路由：仅真实模式调用本检查）。
+ */
+export function requireVerified(user: AuthUser | null): { error: string; status: number; code: string } | null {
+  if (!user) return { error: "请先登录并验证邮箱后再使用真实模型", status: 401, code: "login_required" };
+  if (!user.emailVerified) {
+    return { error: "邮箱未验证：请先点验证邮件里的链接，再使用真实模型/付费功能", status: 403, code: "email_unverified" };
+  }
+  return null;
 }

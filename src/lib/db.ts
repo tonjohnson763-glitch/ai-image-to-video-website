@@ -78,6 +78,23 @@ async function openSqlite(): Promise<DatabaseLike | null> {
         expires_at TEXT NOT NULL, created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+      CREATE TABLE IF NOT EXISTS auth_tokens (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, purpose TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL,
+        used_at TEXT, created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose, created_at);
+      CREATE TABLE IF NOT EXISTS auth_rate_limits (
+        key TEXT PRIMARY KEY, fail_count INTEGER NOT NULL DEFAULT 0,
+        window_start TEXT NOT NULL, blocked_until TEXT, updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS mail_jobs (
+        id TEXT PRIMARY KEY, to_email TEXT NOT NULL, purpose TEXT NOT NULL,
+        subject TEXT NOT NULL, body_text TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT, created_at TEXT NOT NULL, sent_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_mail_jobs_to ON mail_jobs(to_email, purpose, created_at);
       CREATE TABLE IF NOT EXISTS image_tasks (
         id TEXT PRIMARY KEY, prompt TEXT NOT NULL DEFAULT '',
         aspect TEXT NOT NULL DEFAULT '9:16', speed TEXT NOT NULL DEFAULT 'relax',
@@ -106,6 +123,9 @@ async function openSqlite(): Promise<DatabaseLike | null> {
     `);
     // 旧 SQLite 库没有 user_id 列时补列（新库建表已含，重复执行会报错，忽略）
     try { raw.exec("ALTER TABLE generation_tasks ADD COLUMN user_id TEXT;"); } catch { /* 已有该列 */ }
+    try { raw.exec("ALTER TABLE users ADD COLUMN email_verified_at TEXT;"); } catch { /* 已有该列 */ }
+    try { raw.exec("ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1;"); } catch { /* 已有该列 */ }
+    try { raw.exec("ALTER TABLE sessions ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1;"); } catch { /* 已有该列 */ }
     try { raw.exec("CREATE INDEX IF NOT EXISTS idx_tasks_user ON generation_tasks(user_id, created_at);"); } catch { /* 忽略 */ }
     const count = raw.prepare("SELECT COUNT(*) AS n FROM hot_prompts").get() as { n: number };
     if (!count || count.n === 0) {

@@ -1,14 +1,24 @@
-// 顶部账号入口：登录/注册弹窗、登录状态、退出。
-// 登录成功后通过 onAuthChange 通知首页加载云端历史；退出后恢复本地历史。
+// 顶部账号入口：登录/注册/找回密码弹窗、登录状态、退出、重发验证信、改密。
+// 注册/找回/重发统一 202 防枚举，前端只显示统一提示；Turnstile 配了 site key 才加载。
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export interface AuthUserInfo {
   id: string;
   email: string;
   credits: number;
   createdAt: string;
+  emailVerified?: boolean;
+}
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (el: HTMLElement, opts: Record<string, unknown>) => string;
+      reset: (id?: string) => void;
+    };
+  }
 }
 
 export default function AuthBar({
@@ -19,44 +29,112 @@ export default function AuthBar({
   onAuthChange: (user: AuthUserInfo | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"login" | "register">("login");
+  const [tab, setTab] = useState<"login" | "register" | "forgot">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [siteKey, setSiteKey] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileRef = useRef<HTMLDivElement>(null);
+  const widgetId = useRef<string | null>(null);
 
-  // 首次加载查登录状态（异步请求后 setState，不触发 lint 规则）
   useEffect(() => {
     fetch("/api/auth/me")
       .then((r) => r.json())
       .then((d: { user?: AuthUserInfo | null }) => onAuthChange(d.user ?? null))
       .catch(() => {});
+    fetch("/api/auth/config")
+      .then((r) => r.json())
+      .then((d: { turnstileSiteKey?: string | null }) => setSiteKey(d.turnstileSiteKey ?? null))
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Turnstile：有 site key 才加载脚本并渲染，无密钥不阻断
+  useEffect(() => {
+    if (!open || !siteKey || !turnstileRef.current) return;
+    const render = () => {
+      if (window.turnstile && turnstileRef.current && !widgetId.current) {
+        widgetId.current = window.turnstile.render(turnstileRef.current, {
+          sitekey: siteKey,
+          callback: (t: string) => setTurnstileToken(t),
+          "expired-callback": () => setTurnstileToken(""),
+        });
+      }
+    };
+    if (window.turnstile) { render(); return; }
+    const s = document.createElement("script");
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    s.async = true;
+    s.onload = render;
+    document.head.appendChild(s);
+  }, [open, siteKey]);
+
+  async function post(path: string, body: Record<string, unknown>) {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, turnstileToken }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      user?: AuthUserInfo; error?: string; message?: string;
+    };
+    return { res, data };
+  }
+
   async function submit() {
     if (busy) return;
-    setBusy(true);
-    setError(null);
+    setBusy(true); setError(null); setNotice(null);
     try {
-      const res = await fetch(`/api/auth/${tab}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-      const data = (await res.json()) as { user?: AuthUserInfo; error?: string };
-      if (!res.ok || !data.user) {
-        setError(data.error ?? "操作失败，请重试");
+      if (tab === "forgot") {
+        const { data } = await post("/api/auth/forgot-password", { email: email.trim() });
+        setNotice(data.message ?? "如果该邮箱已注册，重置邮件已发送（或待发）");
         return;
       }
+      if (tab === "register") {
+        const { res, data } = await post("/api/auth/register", { email: email.trim(), password });
+        if (!res.ok) { setError(data.error ?? "操作失败，请重试"); return; }
+        setNotice(data.message ?? "验证邮件已发送（或待发），验证后登录");
+        setTab("login"); setPassword("");
+        return;
+      }
+      const { res, data } = await post("/api/auth/login", { email: email.trim(), password });
+      if (!res.ok || !data.user) { setError(data.error ?? "操作失败，请重试"); return; }
       onAuthChange(data.user);
-      setOpen(false);
-      setPassword("");
+      setOpen(false); setPassword("");
     } catch {
       setError("网络出错，请检查后重试");
     } finally {
       setBusy(false);
+      if (widgetId.current && window.turnstile) window.turnstile.reset(widgetId.current);
+      setTurnstileToken("");
     }
+  }
+
+  async function resendVerify() {
+    const target = user?.email ?? email.trim();
+    if (!target) { setError("先填邮箱"); return; }
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const { data } = await post("/api/auth/resend-verification", { email: target });
+      setNotice(data.message ?? "如果该邮箱待验证，验证邮件已发送（或待发）");
+    } catch { setError("网络出错，请检查后重试"); }
+    finally { setBusy(false); }
+  }
+
+  async function changePassword() {
+    const current = window.prompt("输入当前密码");
+    if (!current) return;
+    const next = window.prompt("输入新密码（至少 8 位）。改完全部设备退出登录。");
+    if (!next) return;
+    const { res, data } = await post("/api/auth/change-password", {
+      currentPassword: current, newPassword: next,
+    });
+    if (!res.ok) { window.alert(data.error ?? "改密失败"); return; }
+    onAuthChange(null);
+    window.alert(data.message ?? "密码已修改，请重新登录");
   }
 
   async function logout() {
@@ -68,18 +146,26 @@ export default function AuthBar({
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
         <span className="max-w-56 truncate rounded-full bg-neutral-800 px-3 py-1 text-xs text-neutral-200" title={user.email}>
-          👤 {user.email}
+          👤 {user.email}{user.emailVerified ? " ✓" : "（未验证）"}
         </span>
         <span className="rounded-full bg-neutral-800 px-3 py-1 text-xs text-amber-300">
           {user.credits} ⚡
         </span>
-        <button
-          type="button"
-          onClick={logout}
-          className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-700"
-        >
+        {!user.emailVerified && (
+          <button type="button" onClick={resendVerify} disabled={busy}
+            className="min-h-11 rounded-full bg-amber-600 px-4 py-2 text-sm text-white hover:bg-amber-500 disabled:bg-neutral-700">
+            重发验证信
+          </button>
+        )}
+        <button type="button" onClick={changePassword}
+          className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-700">
+          改密码
+        </button>
+        <button type="button" onClick={logout}
+          className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-700">
           退出登录
         </button>
+        {notice && <span className="w-full text-right text-xs text-emerald-300">{notice}</span>}
       </div>
     );
   }
@@ -87,90 +173,76 @@ export default function AuthBar({
   return (
     <>
       <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => { setTab("login"); setError(null); setOpen(true); }}
-          className="min-h-11 rounded-full bg-neutral-800 px-3 py-2 text-sm font-medium sm:px-4 text-neutral-100 hover:bg-neutral-700"
-        >
+        <button type="button" onClick={() => { setTab("login"); setError(null); setNotice(null); setOpen(true); }}
+          className="min-h-11 rounded-full bg-neutral-800 px-3 py-2 text-sm font-medium sm:px-4 text-neutral-100 hover:bg-neutral-700">
           登录
         </button>
-        <button
-          type="button"
-          onClick={() => { setTab("register"); setError(null); setOpen(true); }}
-          className="min-h-11 rounded-full bg-[#FFAA0A] px-3 py-2 text-sm font-semibold text-black hover:bg-[#ffb52e] sm:px-4"
-        >
+        <button type="button" onClick={() => { setTab("register"); setError(null); setNotice(null); setOpen(true); }}
+          className="min-h-11 rounded-full bg-[#FFAA0A] px-3 py-2 text-sm font-semibold text-black hover:bg-[#ffb52e] sm:px-4">
           注册
         </button>
       </div>
       {open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-          onClick={() => setOpen(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#171719] p-6 text-neutral-100"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setOpen(false)}>
+          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#171719] p-6 text-neutral-100"
+            onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold">
-                {tab === "login" ? "登录账号" : "注册账号"}
+                {tab === "login" ? "登录账号" : tab === "register" ? "注册账号" : "找回密码"}
               </h2>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
+              <button type="button" onClick={() => setOpen(false)}
                 className="flex h-11 w-11 items-center justify-center rounded-full bg-neutral-800 text-sm text-neutral-300 hover:bg-neutral-700"
-                aria-label="关闭"
-              >
-                ✕
-              </button>
+                aria-label="关闭">✕</button>
             </div>
             <p className="mb-4 text-xs leading-relaxed text-neutral-400">
-              登录后生成记录保存在云端，换手机、换电脑也能查看。
+              {tab === "register"
+                ? "注册后需点验证邮件里的链接验证邮箱，才能使用真实模型/付费功能。"
+                : tab === "forgot"
+                  ? "填注册邮箱，重置链接 15 分钟内有效。"
+                  : "登录后生成记录保存在云端，换手机、换电脑也能查看。"}
             </p>
             <label className="mb-3 block text-xs text-neutral-400">
               邮箱
-              <input
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="mt-1 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-base text-neutral-100 outline-none focus:border-amber-400"
-              />
+              <input type="email" autoComplete="email" value={email}
+                onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
+                className="mt-1 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-base text-neutral-100 outline-none focus:border-amber-400" />
             </label>
-            <label className="mb-4 block text-xs text-neutral-400">
-              密码{tab === "register" ? "（至少 8 位）" : ""}
-              <input
-                type="password"
-                autoComplete={tab === "register" ? "new-password" : "current-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
-                placeholder="请输入密码"
-                className="mt-1 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-base text-neutral-100 outline-none focus:border-amber-400"
-              />
-            </label>
-            {error && (
-              <p className="mb-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>
+            {tab !== "forgot" && (
+              <label className="mb-4 block text-xs text-neutral-400">
+                密码{tab === "register" ? "（至少 8 位）" : ""}
+                <input type="password"
+                  autoComplete={tab === "register" ? "new-password" : "current-password"}
+                  value={password} onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
+                  placeholder="请输入密码"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-base text-neutral-100 outline-none focus:border-amber-400" />
+              </label>
             )}
-            <button
-              type="button"
-              onClick={submit}
-              disabled={busy || !email.trim() || !password}
-              className="w-full rounded-xl bg-[#FFAA0A] py-3 text-sm font-semibold text-black transition hover:bg-[#ffb52e] disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400"
-            >
-              {busy ? "请稍候…" : tab === "login" ? "登录" : "注册并登录"}
+            {siteKey && <div ref={turnstileRef} className="mb-4" />}
+            {error && <p className="mb-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
+            {notice && <p className="mb-3 rounded-lg bg-emerald-500/15 px-3 py-2 text-sm text-emerald-300">{notice}</p>}
+            <button type="button" onClick={submit}
+              disabled={busy || !email.trim() || (tab !== "forgot" && !password)}
+              className="w-full rounded-xl bg-[#FFAA0A] py-3 text-sm font-semibold text-black transition hover:bg-[#ffb52e] disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400">
+              {busy ? "请稍候…" : tab === "login" ? "登录" : tab === "register" ? "注册并发送验证信" : "发送重置邮件"}
             </button>
-            <p className="mt-4 text-center text-xs text-neutral-400">
-              {tab === "login" ? "还没有账号？" : "已经有账号？"}
-              <button
-                type="button"
-                onClick={() => { setTab(tab === "login" ? "register" : "login"); setError(null); }}
-                className="ml-1 text-amber-400 hover:underline"
-              >
-                {tab === "login" ? "去注册" : "去登录"}
-              </button>
-            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-neutral-400">
+              {tab !== "login" && (
+                <button type="button" onClick={() => { setTab("login"); setError(null); }}
+                  className="text-amber-400 hover:underline">去登录</button>
+              )}
+              {tab !== "register" && (
+                <button type="button" onClick={() => { setTab("register"); setError(null); }}
+                  className="text-amber-400 hover:underline">去注册</button>
+              )}
+              {tab !== "forgot" && (
+                <button type="button" onClick={() => { setTab("forgot"); setError(null); }}
+                  className="text-amber-400 hover:underline">忘记密码</button>
+              )}
+              <button type="button" onClick={resendVerify} disabled={busy}
+                className="text-amber-400 hover:underline">重发验证信</button>
+            </div>
           </div>
         </div>
       )}

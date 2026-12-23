@@ -8,6 +8,7 @@ import { isBailianConfigured } from "@/lib/bailian";
 import { isKlingConfigured } from "@/lib/kling";
 import { isMjConfigured } from "@/lib/mj";
 import { isDeepSeekConfigured } from "@/lib/deepseek";
+import { listMailJobs, mailQueueStats, retryPendingMail } from "@/lib/mail";
 
 export function adminConfigured(): boolean {
   return Boolean(process.env.ADMIN_SECRET?.trim());
@@ -79,21 +80,24 @@ export async function adminOverview() {
       bailian: isBailianConfigured(), mj: isMjConfigured(), deepseek: isDeepSeekConfigured(),
     },
     database: kind, counts,
+    mail: await mailQueueStats(),
+    turnstileConfigured: Boolean(process.env.TURNSTILE_SECRET_KEY?.trim()),
   };
 }
 
 export async function adminLists() {
   const db = await ensureCodesTable();
-  if (!db) return { users: [], tasks: [], imageTasks: [], hotPrompts: [], codes: [], moderationLogs: [] };
+  if (!db) return { users: [], tasks: [], imageTasks: [], hotPrompts: [], codes: [], moderationLogs: [], mailJobs: [] };
   const q = async (sql: string) => {
     try { return (await db.prepare(sql).all()).results ?? []; } catch { return []; }
   };
   return {
-    users: await q("SELECT id,email,credits,created_at FROM users ORDER BY created_at DESC LIMIT 100"),
+    users: await q("SELECT id,email,credits,created_at,email_verified_at FROM users ORDER BY created_at DESC LIMIT 100"),
     tasks: await q("SELECT id,prompt,model,mode,status,progress,error,user_id,created_at FROM generation_tasks ORDER BY created_at DESC LIMIT 50"),
     imageTasks: await q("SELECT id,prompt,aspect,speed,mode,status,error,user_id,created_at FROM image_tasks ORDER BY created_at DESC LIMIT 50"),
     hotPrompts: await q("SELECT id,rank,title,category,prompt,tag,uses,model_id,duration,aspect,enabled,author,code FROM hot_prompts ORDER BY rank ASC LIMIT 100"),
     codes: await q("SELECT id,credits,used_by,used_at,created_at FROM redemption_codes ORDER BY created_at DESC LIMIT 100"),
+    mailJobs: await listMailJobs(50),
     moderationLogs: (await listModerationLogs(50)).map((l) => ({
       created_at: l.createdAt, category: l.category, entry: l.entry,
       prompt_preview: l.promptPreview, prompt_length: l.promptLength,
@@ -149,6 +153,10 @@ export async function adminAction(body: Record<string, unknown>): Promise<{ ok: 
         "INSERT INTO redemption_codes (id,code_hash,credits,created_at) VALUES (?,?,?,?)",
       ).bind(crypto.randomUUID(), await sha256Hex(code), credits, new Date().toISOString()).run();
       return { ok: true, code }; // 明文只返回这一次，库里只存哈希
+    }
+    if (action === "mail-retry") {
+      const r = await retryPendingMail();
+      return r.ok ? { ok: true } : { ok: false, error: r.error };
     }
     return { ok: false, error: "未知操作" };
   } catch (e) {

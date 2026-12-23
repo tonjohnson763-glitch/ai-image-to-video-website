@@ -1,22 +1,28 @@
-// POST /api/auth/login：邮箱+密码登录，失败统一提示，不泄露邮箱是否存在。
+// POST /api/auth/login：统一 401 防枚举 + D1 登录限流（429 带 Retry-After）。
 import { NextRequest, NextResponse } from "next/server";
 import {
-  createSession, isValidEmail, loginUser, normalizeEmail, sessionCookieHeader,
+  clientIp, createSession, isValidEmail, loginUser, normalizeEmail,
+  sessionCookieHeader, verifyTurnstile,
 } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json().catch(() => ({}))) as { email?: unknown; password?: unknown };
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const email = normalizeEmail(body.email);
     const password = String(body.password ?? "");
     if (!isValidEmail(email) || !password) {
       return NextResponse.json({ error: "邮箱或密码错误" }, { status: 401 });
     }
-    const result = await loginUser(email, password);
+    if (!(await verifyTurnstile(req, body.turnstileToken))) {
+      return NextResponse.json({ error: "人机验证未通过，请重试" }, { status: 400 });
+    }
+    const result = await loginUser(email, password, clientIp(req));
     if ("error" in result) {
-      return NextResponse.json({ error: result.error }, { status: result.status });
+      const res = NextResponse.json({ error: result.error }, { status: result.status });
+      if (result.retryAfterSec) res.headers.set("Retry-After", String(result.retryAfterSec));
+      return res;
     }
     const token = await createSession(result.user.id);
     const res = NextResponse.json({ user: result.user });

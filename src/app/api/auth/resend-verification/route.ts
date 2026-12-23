@@ -1,0 +1,17 @@
+// POST /api/auth/resend-verification：统一 202 防枚举（冷却60s/3封小时/6封天在服务端静默执行）。
+import { NextRequest, NextResponse } from "next/server";
+import { isValidEmail, normalizeEmail, resendVerification, verifyTurnstile } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const email = normalizeEmail(body.email);
+  if (isValidEmail(email) && (await verifyTurnstile(req, body.turnstileToken))) {
+    await resendVerification(email).catch(() => {});
+  }
+  return NextResponse.json(
+    { ok: true, message: "如果该邮箱待验证，验证邮件已发送（或待发），请查收" },
+    { status: 202 },
+  );
+}

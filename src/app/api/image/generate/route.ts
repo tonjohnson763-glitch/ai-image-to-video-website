@@ -10,7 +10,7 @@ import { createMjGenerate, isMjConfigured, MjError, type MjSpeed } from "@/lib/m
 import { saveImageTask, saveModerationLog } from "@/lib/db";
 import { moderatePrompt } from "@/lib/moderation";
 import { demoImages, newImageTask, publicImageTask } from "@/lib/image-tasks";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, requireVerified } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -47,6 +47,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(publicImageTask(task));
     }
 
+    const gate = requireVerified(user);
+    if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
     try {
       const providerTaskId = await createMjGenerate({ prompt, aspectRatio: aspect, speed });
       const task = newImageTask({

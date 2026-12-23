@@ -15,7 +15,7 @@ import { isBailianConfigured, submitBailianWan } from "@/lib/bailian";
 import { VIDEO_MODELS } from "@/lib/models";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, requireVerified } from "@/lib/auth";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
@@ -79,6 +79,11 @@ export async function POST(req: NextRequest) {
       : modelDef.provider === "kling" && isKlingConfigured() ? "kling"
       : modelDef.provider === "wan" && isBailianConfigured() ? "bailian"
       : "mock";
+    if (mode !== "mock") {
+      // 真实付费模型：必须登录且邮箱已验证（未验证/游客限制敏感操作）
+      const gate = requireVerified(user);
+      if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
+    }
     if (mode === "mock") {
       // 演示模式：只建任务，进度由状态接口按创建时间现算，不用定时器。
       const task = createTask({

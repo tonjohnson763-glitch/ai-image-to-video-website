@@ -5,8 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 type Row = Record<string, unknown>;
 interface Data {
   configured: boolean;
-  overview?: { mode: string; providers: Record<string, boolean>; database: string | null; counts: Record<string, number | null> };
-  users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[]; moderationLogs?: Row[];
+  overview?: { mode: string; providers: Record<string, boolean>; database: string | null; counts: Record<string, number | null>; mail?: { configured: boolean; pending: number; failed: number; sent: number }; turnstileConfigured?: boolean };
+  users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[]; moderationLogs?: Row[]; mailJobs?: Row[];
   error?: string;
 }
 
@@ -86,7 +86,7 @@ export default function AdminPage() {
   }
 
   const o = data.overview;
-  const tabs = ["概览", "用户", "生成任务", "图片任务", "热门提示词", "审核拦截", "积分兑换码"];
+  const tabs = ["概览", "用户", "生成任务", "图片任务", "热门提示词", "审核拦截", "邮件队列", "积分兑换码"];
   const table = (rows: Row[], cols: string[]) => (
     <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0"><table className="w-full min-w-[640px] text-left text-sm">
       <thead><tr>{cols.map((c) => <th key={c} className="border-b border-neutral-700 p-2">{c}</th>)}</tr></thead>
@@ -118,6 +118,11 @@ export default function AdminPage() {
           <div className="col-span-2 rounded-xl bg-neutral-900 p-4 md:col-span-4">
             Providers：{Object.entries(o.providers).map(([k, v]) => `${k} ${v ? "✅" : "❌"}`).join("　")}
           </div>
+          <div className="col-span-2 rounded-xl bg-neutral-900 p-4 md:col-span-4">
+            发信 Resend：{o.mail?.configured ? "✅ 已配置" : "❌ 待填 RESEND_API_KEY（验证/重置邮件待发）"}
+            {"　"}待发 {o.mail?.pending ?? 0} · 失败 {o.mail?.failed ?? 0} · 已发 {o.mail?.sent ?? 0}
+            {"　"}Turnstile：{o.turnstileConfigured ? "✅ 已启用" : "未配置（不阻断登录）"}
+          </div>
         </div>
       )}
 
@@ -126,7 +131,7 @@ export default function AdminPage() {
           {(data.users ?? []).map((u) => (
             <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-3 text-sm">
               <span className="min-w-0 break-all sm:min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
-              <span className="text-neutral-500">{s(u.created_at).slice(0, 10)}</span>
+              <span className="text-neutral-500">{s(u.created_at).slice(0, 10)} · {u.email_verified_at ? "已验证" : "未验证"}</span>
               <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", userId: u.id, delta: 100 }); }}>+100</button>
               <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", userId: u.id, delta: -100 }); }}>-100</button>
             </div>
@@ -171,6 +176,17 @@ export default function AdminPage() {
         <div className="mt-4">
           <p className="mb-2 text-xs text-neutral-500">生成内容审核拦截记录（最近 50 条）：只存类别/入口/时间与脱敏截断预览，不存完整提示词。图片内容识别尚未接入，目前只有类型/大小基础校验。</p>
           {table(data.moderationLogs ?? [], ["created_at", "category", "entry", "prompt_preview", "prompt_length"])}
+        </div>
+      )}
+
+      {tab === "邮件队列" && (
+        <div className="mt-4">
+          <p className="mb-2 text-xs text-neutral-500">邮箱验证/找回密码发信队列（最近 50 条，只显示元数据不显示正文 token）。未填 RESEND_API_KEY 时任务待发，填好密钥并验证发信域名后点重试发送。</p>
+          <button className="mb-3 min-h-11 rounded bg-blue-600 px-4 py-2 text-sm font-bold"
+            onClick={() => { if (guard("重试发送邮件")) void act({ action: "mail-retry" }); }}>
+            重试发送待发邮件
+          </button>
+          {table(data.mailJobs ?? [], ["created_at", "to_email", "purpose", "status", "attempts", "last_error", "sent_at"])}
         </div>
       )}
 
