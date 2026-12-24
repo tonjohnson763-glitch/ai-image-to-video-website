@@ -1,4 +1,5 @@
 import {
+  appOrigin,
   generationEnabled,
   transportEnabled,
   trustedVideo,
@@ -19,10 +20,7 @@ export interface Bindings {
     };
   };
   VIDEOS: {
-    list?(opts: {
-      limit: number;
-      cursor?: string;
-    }): Promise<{
+    list?(opts: { limit: number; cursor?: string }): Promise<{
       objects: Array<{ key: string; uploaded: Date }>;
       truncated: boolean;
       cursor?: string;
@@ -72,6 +70,7 @@ export async function redeem(db: Bindings["DB"], user: string, code: string) {
     .first<{ amount: number }>();
 }
 export async function order(env: Bindings, user: string, key: string, input: Input, expected?: number) {
+  if (!appOrigin()) throw Error("origin");
   if (!validSpec(input.resolution, input.duration) || !/^[-\w]{16,100}$/.test(key))
     throw Error("invalid");
   const data = JSON.stringify(input);
@@ -143,11 +142,26 @@ async function transfer(env: Bindings, id: string, url: string) {
   if (!(await env.DB.prepare("SELECT id FROM wan_jobs WHERE id=? AND state='copying'").bind(id).first()))
     return;
   await env.VIDEOS.put(id + ".mp4", bytes);
-  await env.DB.prepare(
-    "UPDATE wan_jobs SET state='completed',result_url=NULL WHERE id=? AND state='copying'",
-  )
+  // An administrator may have refunded the order while R2 was writing.
+  // RETURNING distinguishes a lost race from a committed settlement.
+  try {
+    const settled = await env.DB.prepare(
+      "UPDATE wan_jobs SET state='completed',result_url=NULL WHERE id=? AND state='copying' RETURNING id",
+    )
+      .bind(id)
+      .first();
+    if (settled) return;
+  } catch {
+    // A commit may succeed even if the response is lost. Re-read before any delete.
+  }
+  const current = await env.DB.prepare("SELECT state FROM wan_jobs WHERE id=?")
     .bind(id)
-    .run();
+    .first<{ state: string }>();
+  if (current?.state === "failed") {
+    await env.VIDEOS.delete(id + ".mp4");
+  } else if (current?.state !== "completed") {
+    throw Error("delivery requires reconciliation");
+  }
 }
 export async function processJob(env: Bindings, id: string) {
   const db = env.DB;
@@ -157,7 +171,8 @@ export async function processJob(env: Bindings, id: string) {
     return review(env, id, "timeout", job.state);
   if (!transportEnabled()) return;
   if (job.state === "queued") {
-    if (!generationEnabled()) return rejectQueued(env, id);
+    const origin = appOrigin();
+    if (!origin || !generationEnabled()) return rejectQueued(env, id);
     const file = await env.VIDEOS.get(id + ".json");
     if (!file) return;
     const input = JSON.parse(await file.text()) as Input;
@@ -175,7 +190,7 @@ export async function processJob(env: Bindings, id: string) {
     let provider: string;
     try {
       provider = await submitBailianWan({
-        frameUrl: `https://keylife.cyou/api/frame/${id}?token=${token}`,
+        frameUrl: `${origin}/api/frame/${id}?token=${token}`,
         prompt: input.prompt,
         resolution: job.resolution,
         duration: 5,

@@ -30,27 +30,10 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function ensureCodesTable() {
-  const db = await getDb();
-  if (!db) return null;
-  try {
-    await db
-      .prepare(
-        `CREATE TABLE IF NOT EXISTS redemption_codes (
-        id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE,
-        credits INTEGER NOT NULL, used_by TEXT, used_at TEXT,
-        created_at TEXT NOT NULL)`,
-      )
-      .run();
-  } catch {
-    /* 已存在或无权限，忽略 */
-  }
-  return db;
-}
-
 export async function adminOverview() {
-  const db = await ensureCodesTable();
+  const db = await getDb();
   const kind = await getDatabaseKind();
+  const ready = await wanReady();
   const counts: Record<string, number | null> = {
     users: null,
     tasks: null,
@@ -94,12 +77,12 @@ export async function adminOverview() {
     }
   }
   return {
-    mode: wanReady() ? "bailian" : "mock",
+    mode: ready ? "bailian" : "mock",
     providers: {
       seedance: false,
       apimodels: false,
       kling: false,
-      bailian: wanReady(),
+      bailian: ready,
       mj: isMjConfigured(),
       deepseek: isDeepSeekConfigured(),
     },
@@ -111,7 +94,7 @@ export async function adminOverview() {
 }
 
 export async function adminLists() {
-  const db = await ensureCodesTable();
+  const db = await getDb();
   if (!db)
     return {
       users: [],
@@ -165,7 +148,7 @@ export async function adminLists() {
 export async function adminAction(
   body: Record<string, unknown>,
 ): Promise<{ ok: boolean; error?: string; code?: string }> {
-  const db = await ensureCodesTable();
+  const db = await getDb();
   if (!db) return { ok: false, error: "数据库未连接" };
   const action = String(body.action ?? "");
   try {

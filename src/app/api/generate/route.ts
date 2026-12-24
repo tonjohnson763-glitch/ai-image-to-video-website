@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 // HappyWan orders require verified accounts. Other video models remain demos.
 import { NextRequest, NextResponse } from "next/server";
 import { countTasksToday, createTask } from "@/lib/tasks";
@@ -16,7 +17,7 @@ export const maxDuration = 60;
 
 const DAILY_SERVER_CAP = 200;
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     if (countTasksToday() >= DAILY_SERVER_CAP) {
       return NextResponse.json({ error: "今日全站生成量已满，请明天再试" }, { status: 429 });
@@ -31,13 +32,16 @@ export async function POST(req: NextRequest) {
     const durationRaw = String(form.get("duration") ?? "5");
     const aspectRaw = String(form.get("aspect") ?? "9:16");
     const modelId = String(form.get("model") ?? "seedance-2.5");
-    const modelDef = VIDEO_MODELS.find((m) => m.id === (modelId === "wan2.2" ? "happywan" : modelId));
+    const modelDef = VIDEO_MODELS.find((m) => m.id === modelId);
     if (!modelDef) return NextResponse.json({ error: "未知模型" }, { status: 400 });
 
-    const resolution = String(form.get("resolution") ?? (modelId === "happywan-720" ? "720P" : "480P"));
+    const fixed = modelId === "happywan-720" ? "720P" : "480P";
+    const resolution = String(form.get("resolution") ?? fixed);
+    if (["model", "resolution", "duration", "mode"].some((key) => form.getAll(key).length > 1))
+      return NextResponse.json({ error: "重复参数" }, { status: 400 });
     if (
       modelDef.provider === "wan" &&
-      (!validSpec(resolution, Number(durationRaw)) || durationRaw !== "5")
+      (resolution !== fixed || !validSpec(resolution, Number(durationRaw)) || durationRaw !== "5")
     )
       return NextResponse.json({ error: "仅支持 480P / 720P 固定 5 秒" }, { status: 400 });
     if (!prompt) {
@@ -99,7 +103,7 @@ export async function POST(req: NextRequest) {
           { error: gate?.error, code: gate?.code },
           { status: gate?.status ?? 401 },
         );
-      const code = unavailable();
+      const code = await unavailable();
       if (code) return NextResponse.json({ code, error: "真实生成暂不可用，未扣积分" }, { status: 503 });
       const key = req.headers.get("Idempotency-Key") ?? "";
       try {
@@ -149,3 +153,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });
   }
 }
+
+export const POST = privateApi(handlePOST);

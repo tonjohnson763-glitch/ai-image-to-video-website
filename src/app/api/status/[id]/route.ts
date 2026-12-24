@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 // GET /api/status/[id]：查询一个任务的状态。
 // 演示模式：按创建时间现算进度（约 25 秒完成），不用后台定时器。
 // 真实模式：每次轮询实时查询一次可灵，不用后台轮询循环（未实测，无密钥）。
@@ -11,7 +12,7 @@ import { querySeedanceTask } from "@/lib/seedance";
 import { queryApimodelsTask } from "@/lib/apimodels";
 import { getCurrentUser } from "@/lib/auth";
 import { owns } from "@/lib/ownership";
-import { resources } from "@/lib/paid-env";
+import { paidSchema, resources } from "@/lib/paid-env";
 import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
@@ -42,20 +43,27 @@ async function persist(id: string, patch: Partial<Task>, fallback: Task): Promis
 }
 
 // 注意：本版 Next.js 里动态路由的 params 是 Promise，必须 await。
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (id.startsWith("bailian.")) return new Response(null, { status: 404 });
   if (id.startsWith("hw-")) {
     const user = await getCurrentUser(_req);
     const env = resources();
+    if (user && !(await paidSchema(env.DB).catch(() => false)))
+      return new Response(null, { status: 503 });
     const job =
       user &&
       env.DB &&
       (await env.DB.prepare(
-        "SELECT state,created,video_expires_at FROM wan_jobs WHERE id=? AND user_id=?",
+        "SELECT state,created,resolution,video_expires_at FROM wan_jobs WHERE id=? AND user_id=?",
       )
         .bind(id, user.id)
-        .first<{ state: string; created: number; video_expires_at: number | null }>());
+        .first<{
+          state: string;
+          resolution: string;
+          created: number;
+          video_expires_at: number | null;
+        }>());
     if (!job) return new Response(null, { status: 404 });
     const complete = job.state === "completed";
     const expired = complete && (!job.video_expires_at || job.video_expires_at * 1000 <= Date.now());
@@ -74,7 +82,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({
       id,
       mode: "bailian",
-      model: "happywan",
+      model: job.resolution === "720P" ? "happywan-720" : "happywan480",
       duration: 5,
       status:
         job.state === "unknown"
@@ -151,3 +159,5 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return respond(await persist(id, failed, task));
   }
 }
+
+export const GET = privateApi(handleGET);

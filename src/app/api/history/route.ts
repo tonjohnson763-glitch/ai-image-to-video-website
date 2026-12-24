@@ -1,4 +1,5 @@
-import { resources } from "@/lib/paid-env";
+import { privateApi } from "@/lib/private-api";
+import { paidSchema, resources } from "@/lib/paid-env";
 // GET /api/history：登录用户的云端生成历史（最近 50 条，跨设备）。
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
@@ -6,29 +7,32 @@ import { listUserTasks } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const user = await getCurrentUser(req).catch(() => null);
   if (!user) {
     return NextResponse.json({ error: "请先登录" }, { status: 401 });
   }
   const tasks = await listUserTasks(user.id);
   const db = resources()?.DB;
-  const paid = db
-    ? (
-        await db
-          .prepare(
-            "SELECT id,created,resolution,state,video_expires_at FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
-          )
-          .bind(user.id)
-          .all<{
-            id: string;
-            created: number;
-            resolution: string;
-            state: string;
-            video_expires_at: number | null;
-          }>()
-      ).results
-    : [];
+  const ready = await paidSchema(db).catch(() => null);
+  if (ready === null) return NextResponse.json({ error: "历史记录暂不可用" }, { status: 503 });
+  const paid =
+    db && ready
+      ? (
+          await db
+            .prepare(
+              "SELECT id,created,resolution,state,video_expires_at FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
+            )
+            .bind(user.id)
+            .all<{
+              id: string;
+              created: number;
+              resolution: string;
+              state: string;
+              video_expires_at: number | null;
+            }>()
+        ).results
+      : [];
   return NextResponse.json({
     items: [
       ...paid.map((t) => ({
@@ -41,6 +45,7 @@ export async function GET(req: NextRequest) {
             : null,
         duration: 5,
         mode: "HappyWan",
+        model: t.resolution === "720P" ? "happywan-720" : "happywan480",
         prompt: t.resolution,
         status: t.state,
       })),
@@ -64,3 +69,5 @@ export async function GET(req: NextRequest) {
       .slice(0, 50),
   });
 }
+
+export const GET = privateApi(handleGET);

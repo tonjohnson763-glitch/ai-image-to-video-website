@@ -21,6 +21,7 @@ const input = {
 };
 
 function setup(t) {
+  process.env.APP_ORIGIN = "https://preview.example.invalid";
   process.env.NODE_ENV = "test";
   process.env.DASHSCOPE_API_KEY = "mock";
   process.env.DASHSCOPE_WORKSPACE_ID = "ws-test";
@@ -227,7 +228,7 @@ function generate(fields = {}, headers = {}) {
   const form = new FormData();
   form.set("image", new File([frame], "frame.png", { type: "image/png" }));
   for (const [k, v] of Object.entries({
-    model: "happywan",
+    model: "happywan480",
     prompt: "sunrise",
     expectedCredits: "75",
     ...fields,
@@ -1044,4 +1045,187 @@ test("ordinary account cannot reuse a token as admin",async t=>{
  const token=crypto.randomUUID().replaceAll("-","").repeat(2);
  db.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,'a','2099','now')").run(await digest(token));
  assert.equal((await view("__Host-keylife-admin="+token)).kind,"unauthenticated");
+});
+test("private API handlers set cache policy without Worker wrapper, including faults", async (t) => {
+  const { env } = setup(t);
+  globalThis.fixture = env;
+  const { privateApi } = await import("../src/lib/private-api.ts");
+  for (const res of [
+    await generate({ mode: "demo" }),
+    await generate({ model: "unknown" }),
+    await privateApi(async () => {
+      throw Error("offline");
+    })(),
+  ]) {
+    assert.match(res.headers.get("cache-control"), /private, no-store/);
+    assert.equal(res.headers.get("cdn-cache-control"), "no-store");
+    assert.equal(res.headers.get("cloudflare-cdn-cache-control"), "no-store");
+  }
+});
+test("origin required before hold, invalid origins and request-host substitution rejected", async (t) => {
+  const { env, db, balances, calls } = setup(t);
+  globalThis.fixture = env;
+  const headers = { host: "other.invalid", "x-forwarded-host": "other.invalid" };
+  for (const origin of [
+    "",
+    "http://preview.invalid",
+    "https://host.invalid/path",
+    "https://127.0.0.1",
+    "https://[::1]",
+    "https://a.invalid?x",
+    "https://demo.invalid:8443",
+    "https://user@demo.invalid",
+  ]) {
+    process.env.APP_ORIGIN = origin;
+    assert.equal((await generate({ mode: "real" }, headers)).status, 503);
+    assert.equal((await (await mode.GET()).json()).providers.wan, false);
+  }
+  assert.deepEqual(balances(), [500, 0]);
+  assert.equal(row(db), undefined);
+  process.env.APP_ORIGIN = "https://approved.example.invalid/";
+  const { id } = await (await generate({}, headers)).json();
+  await processJob(env, id);
+  const media = new URL(JSON.parse(calls[0][1].body).input.media[0].url);
+  assert.equal(media.origin, "https://approved.example.invalid");
+  media.hostname = "approved.example.invalid.other.invalid";
+  await assert.rejects(submitBailianWan({ ...input, frameUrl: media.href }), /frame/);
+  assert.equal(calls.length, 1);
+});
+test("legacy and unknown model IDs cannot create paid orders, mismatched resolution rejected", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  for (const fields of [
+    { model: "wan2.2" },
+    { model: "unknown" },
+    { model: "happywan480", resolution: "720P" },
+    { model: "happywan-720", resolution: "480P" },
+  ])
+    assert.equal((await generate(fields)).status, 400);
+  assert.equal((await (await generate({ model: "seedance-2.5" })).json()).mode, "mock");
+  assert.equal((await generate({ model: "seedance-2.5", mode: "real" })).status, 503);
+  assert.deepEqual(balances(), [500, 0]);
+  assert.equal(row(db), undefined);
+});
+test("720P ID survives status and history", async (t) => {
+  const { env } = setup(t);
+  globalThis.fixture = env;
+  const { id } = await (await generate({ model: "happywan-720", expectedCredits: "150" })).json();
+  const req = { headers: new Headers(), nextUrl: new URL("https://localhost/") };
+  const history = await import("../src/app/api/history/route.ts");
+  assert.equal((await (await history.GET(req)).json()).items[0].model, "happywan-720");
+  assert.equal(
+    (await (await GET(req, { params: Promise.resolve({ id }) })).json()).model,
+    "happywan-720",
+  );
+});
+test("incomplete paid schema with all bindings fails closed, demo remains available", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  db.exec("DROP TRIGGER finish");
+  const before = db.prepare("PRAGMA schema_version").get().schema_version;
+  assert.equal((await generate()).status, 503);
+  assert.equal((await credits.POST(new Request("https://local.invalid"))).status, 503);
+  assert.equal((await (await mode.GET()).json()).mode, "mock");
+  assert.equal((await (await generate({ mode: "demo" })).json()).mode, "mock");
+  assert.equal(db.prepare("PRAGMA schema_version").get().schema_version, before);
+  assert.deepEqual(balances(), [500, 0]);
+});
+test("refund during R2 put removes residual video, preserves cost and single refund", async (t) => {
+  const { env, db, files, balances, due } = setup(t);
+  globalThis.fixture = env;
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  due();
+  const put = env.VIDEOS.put;
+  env.VIDEOS.put = async (k, v) => {
+    assert.ok((await adminAction({ ...action(id, "wan-cost"), actualCostFen: 150 })).ok);
+    assert.ok((await adminAction(action(id, "wan-refund"))).ok);
+    await put(k, v);
+  };
+  await processJob(env, id);
+  await processJob(env, id);
+  assert.ok(!files.has(id + ".mp4"));
+  assert.equal(row(db).actual_cost_fen, 150);
+  assert.deepEqual(balances(), [500, 0]);
+  reconcile(db);
+  assert.equal(db.prepare("SELECT count(*) n FROM credit_ledger WHERE kind='refund'").get().n, 1);
+});
+test("crashed late put after refund marker swept twice without deleting unrelated objects", async (t) => {
+  const { env, db, files, balances, due } = setup(t);
+  globalThis.fixture = env;
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  due();
+  const put = env.VIDEOS.put;
+  env.VIDEOS.put = async (k, v) => {
+    assert.ok((await adminAction(action(id, "wan-refund"))).ok);
+    await cleanExpired(env);
+    await put(k, v);
+    throw Error("crash after write");
+  };
+  await assert.rejects(processJob(env, id), /crash/);
+  assert.ok(files.has(id + ".mp4"));
+  assert.ok(row(db).video_removed_at);
+  const other = "hw-" + crypto.randomUUID() + ".mp4";
+  files.set(other, "unowned");
+  env.VIDEOS.list = async () => ({
+    objects: [...files.keys()].map((key) => ({ key, uploaded: new Date() })),
+    truncated: false,
+  });
+  await cleanExpired(env);
+  await cleanExpired(env);
+  assert.ok(files.has(other));
+  assert.ok(!files.has(id + ".mp4"));
+  assert.deepEqual(balances(), [500, 0]);
+  reconcile(db);
+});
+test("lost settlement response retains completed MP4 and repeated cleanup protects delivery", async (t) => {
+  const { env, db, files, balances, due } = setup(t);
+  globalThis.fixture = env;
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  due();
+  const prepare = env.DB.prepare;
+  env.DB.prepare = (sql) =>
+    sql.includes("SET state='completed'")
+      ? {
+          bind: (...a) => ({
+            first: async () => {
+              await prepare(sql)
+                .bind(...a)
+                .first();
+              throw Error("lost response");
+            },
+          }),
+        }
+      : prepare(sql);
+  await processJob(env, id);
+  env.VIDEOS.list = async () => ({
+    objects: [{ key: id + ".mp4", uploaded: new Date(0) }],
+    truncated: false,
+  });
+  await cleanExpired(env);
+  await cleanExpired(env);
+  assert.equal(row(db).state, "completed");
+  assert.ok(files.has(id + ".mp4"));
+  assert.deepEqual(balances(), [425, 0]);
+  reconcile(db);
+});
+test("admin login failures atomically throttle per trusted IP; expiry and successful reset", async (t) => {
+  const db = consoleFixture(t);
+  const attempt = (correct = false, ip = "192.0.2.1") => {
+    const req = adminRequest("", "login", correct ? process.env.ADMIN_SECRET : crypto.randomUUID());
+    req.headers.set("cf-connecting-ip", ip);
+    req.headers.set("x-forwarded-for", crypto.randomUUID());
+    return adminRoute.POST(req);
+  };
+  const results = await Promise.all(Array.from({ length: 12 }, () => attempt()));
+  assert.equal(results.filter((r) => r.status === 401).length, 5);
+  assert.equal(results.filter((r) => r.status === 429).length, 7);
+  assert.equal((await attempt(true)).status, 429);
+  assert.equal((await attempt(true, "192.0.2.2")).status, 200);
+  db.exec("UPDATE auth_rate_limits SET window_start='2000-01-01'");
+  assert.equal((await attempt()).status, 401);
+  assert.equal((await attempt(true)).status, 200);
+  assert.equal(db.prepare("SELECT max(fail_count) n FROM auth_rate_limits").get().n, 0);
 });

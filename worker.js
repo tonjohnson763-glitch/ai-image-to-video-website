@@ -1,4 +1,5 @@
 // Enable this entrypoint and the commented bindings together after approval.
+import { privateHeaders } from "./src/lib/private-api";
 import { cleanExpired } from "./src/lib/retention";
 import app from "./.open-next/worker.js";
 export * from "./.open-next/worker.js";
@@ -15,14 +16,12 @@ const worker = {
     )
       return Response.json(
         { error: "来源校验失败" },
-        { status: 403, headers: { "Cache-Control": "private, no-store" } },
+        { status: 403, headers: privateHeaders },
       );
     const response = await app.fetch(request, env, ctx);
-    if (!new URL(request.url).pathname.startsWith("/api/")) return response;
+    if (!url.pathname.startsWith("/api/")) return response;
     const privateResponse = new Response(response.body, response);
-    privateResponse.headers.set("Cache-Control", "private, no-store, max-age=0");
-    privateResponse.headers.set("CDN-Cache-Control", "no-store");
-    privateResponse.headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+    for (const [key, value] of Object.entries(privateHeaders)) privateResponse.headers.set(key, value);
     return privateResponse;
   },
   async queue(batch, env) {

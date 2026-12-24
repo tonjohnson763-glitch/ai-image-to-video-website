@@ -21,8 +21,29 @@ export function transportEnabled() {
     process.env.DASHSCOPE_API_KEY === "mock"
   );
 }
+// A deployment supplies its own canonical public origin. Never derive it from a request.
+export function appOrigin() {
+  const raw = process.env.APP_ORIGIN?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.port || ![url.origin, url.origin + "/"].includes(raw))
+      return null;
+    const labels = url.hostname.split(".");
+    if (
+      labels.length < 2 ||
+      !/^[a-z]{2,63}$/.test(labels.at(-1)!) ||
+      labels.some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+      /\.(local|localhost|internal)$/.test(url.hostname)
+    )
+      return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
 export function generationEnabled() {
-  return transportEnabled() && process.env.WAN_ADMISSION !== "closed";
+  return transportEnabled() && !!appOrigin() && process.env.WAN_ADMISSION !== "closed";
 }
 export function validSpec(resolution: unknown, duration: unknown) {
   return (resolution === "480P" || resolution === "720P") && duration === 5;
@@ -52,8 +73,11 @@ export async function submitBailianWan(input: {
 }): Promise<string> {
   if (!generationEnabled()) throw Error("closed");
   if (!validSpec(input.resolution, input.duration)) throw Error("invalid spec");
+  const origin = appOrigin();
   if (
-    !/^https:\/\/keylife\.cyou\/api\/frame\/hw-[a-f0-9-]{36}\?token=[a-f0-9-]{72}$/.test(input.frameUrl)
+    !origin ||
+    !input.frameUrl.startsWith(origin + "/") ||
+    !/^\/api\/frame\/hw-[a-f0-9-]{36}\?token=[a-f0-9-]{72}$/.test(input.frameUrl.slice(origin.length))
   )
     throw Error("frame");
   const output = await request("/api/v1/services/aigc/video-generation/video-synthesis", {

@@ -2,7 +2,7 @@
 import { Miniflare, convertV4MiniflareOptions, Response } from "miniflare";
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -10,6 +10,11 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 const cfg = JSON.parse(readFileSync("wrangler.local.json"));
 const root = mkdtempSync(join(tmpdir(), "keylife-package-"));
+const runtime = readFileSync("wrangler.jsonc", "utf8");
+const date = runtime.match(/^\s*"compatibility_date":\s*"([0-9-]+)"/m)?.[1];
+assert.ok(date);
+const defaultEntry = process.argv.includes("--default");
+const entry = defaultEntry ? ".open-next/worker.js" : "worker.js";
 const browser = process.argv.includes("--browser");
 const admin = crypto.randomUUID(),
   password = crypto.randomUUID() + "A1!";
@@ -35,7 +40,7 @@ const movie = execFileSync("ffmpeg", [
   "pipe:1",
 ]);
 const bundle = await build({
-  entryPoints: ["worker.js"],
+  entryPoints: [entry],
   write: false,
   metafile: true,
   bundle: true,
@@ -43,34 +48,39 @@ const bundle = await build({
   format: "esm",
   external: ["cloudflare:*"],
   banner: { js: 'import {createRequire} from "node:module";const require=createRequire("/worker.js");' },
-  define: { __KEYLIFE_OFFLINE_PACKAGE__: "true" },
+  define: defaultEntry ? {} : { __KEYLIFE_OFFLINE_PACKAGE__: "true" },
 });
 for (const name of [
   ".open-next/worker.js",
   ".open-next/server-functions/default/handler.mjs",
   ".open-next/middleware/handler.mjs",
-  "worker.js",
+  entry,
 ])
   assert.ok(bundle.metafile.inputs[name], name);
 console.log(
   "OpenNext full bundle",
+  date,
   bundle.outputFiles[0].contents.length,
-  "bytes: fetch + queue + scheduled",
+  defaultEntry ? "bytes: default OpenNext fetch" : "bytes: fetch + queue + scheduled",
 );
 assert.equal(cfg.d1_databases[0].database_name, "local-only");
+let configPath = "wrangler.local.json";
+if (defaultEntry) {
+  assert.ok(!bundle.metafile.inputs["worker.js"]);
+  assert.match(runtime, /^\s*"main":\s*"\.open-next\/worker.js"/m);
+  configPath = join(root, "wrangler.json");
+  mkdirSync(join(root, "migrations"));
+  for (const name of readdirSync("migrations").filter((n) => /^000[1-7]_/.test(n)))
+    copyFileSync(join("migrations", name), join(root, "migrations", name));
+  const { name, compatibility_date, compatibility_flags, d1_databases } = cfg;
+  writeFileSync(
+    configPath,
+    JSON.stringify({ name, compatibility_date, compatibility_flags, d1_databases }),
+  );
+}
 execFileSync(
   "node_modules/.bin/wrangler",
-  [
-    "d1",
-    "migrations",
-    "apply",
-    "DB",
-    "--local",
-    "--config",
-    "wrangler.local.json",
-    "--persist-to",
-    root,
-  ],
+  ["d1", "migrations", "apply", "DB", "--local", "--config", configPath, "--persist-to", root],
   { env: { HOME: root, PATH: process.env.PATH, CI: "true", WRANGLER_SEND_METRICS: "false" } },
 );
 let defer = false,
@@ -84,19 +94,33 @@ const options = () => ({
     port: browser ? 8976 : 0,
     modules: true,
     script: bundle.outputFiles[0].text,
-    compatibilityDate: cfg.compatibility_date,
-    compatibilityFlags: ["nodejs_compat"],
+    compatibilityDate: date,
+    compatibilityFlags: cfg.compatibility_flags,
     assets: {
       directory: resolve(".open-next/assets"),
       binding: "ASSETS",
       routerConfig: { has_user_worker: true },
     },
-    bindings: { ADMIN_SECRET: admin, DASHSCOPE_API_KEY: "mock", DASHSCOPE_WORKSPACE_ID: "ws-test" },
+    bindings: defaultEntry
+      ? { ADMIN_SECRET: admin, WAN_ADMISSION: "closed" }
+      : {
+          ADMIN_SECRET: admin,
+          APP_ORIGIN: "https://preview.example.invalid",
+          DASHSCOPE_API_KEY: "mock",
+          DASHSCOPE_WORKSPACE_ID: "ws-test",
+        },
     d1Databases: { DB: cfg.d1_databases[0].database_id },
-    r2Buckets: ["VIDEOS"],
-    queueProducers: { WAN_QUEUE: "local-only" },
-    queueConsumers: { "local-only": { maxBatchSize: defer ? 50 : 1, maxBatchTimeout: defer ? 60 : 1 } },
+    ...(defaultEntry
+      ? {}
+      : {
+          r2Buckets: ["VIDEOS"],
+          queueProducers: { WAN_QUEUE: "local-only" },
+          queueConsumers: {
+            "local-only": { maxBatchSize: defer ? 50 : 1, maxBatchTimeout: defer ? 60 : 1 },
+          },
+        }),
     outboundService: async (req) => {
+      if (defaultEntry) throw Error("unexpected egress");
       const url = new URL(req.url);
       if (url.origin === "https://video.invalid") {
         copies++;
@@ -112,6 +136,7 @@ const options = () => ({
         assert.equal(body.model, "happywan");
         assert.equal(body.parameters.duration, 5);
         const media = new URL(body.input.media[0].url);
+        assert.equal(media.origin, "https://preview.example.invalid");
         const input = await fetch(origin + media.pathname + media.search);
         if (input.status !== 200 || !Buffer.from(await input.arrayBuffer()).equals(frame))
           throw Error("frame inaccessible");
@@ -155,7 +180,20 @@ async function request(path, status = 200, data, cookie = "", extra = {}) {
     redirect: "manual",
   });
   if (r.status !== status) throw Error(path.split("?")[0] + " expected " + status + " got " + r.status);
-  if (path.startsWith("/api/")) assert.match(r.headers.get("cache-control") ?? "", /private, no-store/);
+  if (path.startsWith("/api/")) {
+    const directives = (r.headers.get("cache-control") ?? "")
+      .toLowerCase()
+      .split(",")
+      .map((x) => x.trim());
+    assert.ok(
+      directives.includes("private") &&
+        directives.includes("no-store") &&
+        !directives.includes("public"),
+      path,
+    );
+    assert.equal(r.headers.get("cdn-cache-control"), "no-store", path);
+    assert.equal(r.headers.get("cloudflare-cdn-cache-control"), "no-store", path);
+  }
   return r;
 }
 async function account(name, check = false) {
@@ -183,7 +221,7 @@ function form() {
   const body = new FormData();
   body.set("image", new File([frame], "test.png", { type: "image/png" }));
   for (const [k, v] of Object.entries({
-    model: "happywan",
+    model: "happywan480",
     prompt: "blue field",
     mode: "real",
     duration: 5,
@@ -212,6 +250,7 @@ async function waitFor(id, state) {
   throw Error("timeout waiting for " + state);
 }
 try {
+  const schemaBefore = await first("SELECT count(*) n FROM sqlite_master");
   const home = await (await request("/")).text();
   const js = home.match(/src="(\/_next\/static\/[^"]+\.js)"/)?.[1];
   assert.ok(js);
@@ -220,8 +259,9 @@ try {
   await request("/admin");
   const mode = await (await request("/api/mode")).json();
   console.log("HTTP / /assistant /admin JS", mode.database, mode.mode);
-  assert.equal(mode.providers.wan, true);
-  assert.equal(mode.videoModels.find((x) => x.id === "happywan").credits5s, 75);
+  assert.equal(mode.providers.wan, !defaultEntry);
+  assert.equal(mode.videoModels.find((x) => x.id === "happywan480").credits5s, 75);
+  assert.equal(mode.videoModels.find((x) => x.id === "happywan-720").credits5s, 150);
   const a = await account("localone", true),
     b = await account("localtwo");
   await request("/api/admin", 401);
@@ -231,19 +271,57 @@ try {
   const loginAdmin = async () => {
     const res = await adminPost({ action: "login" }, 200, { ...adminHeaders, "x-admin-secret": admin });
     const header = res.headers.get("set-cookie");
-    for (const flag of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/"]) assert.ok(header?.includes(flag));
+    for (const flag of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/"])
+      assert.ok(header?.includes(flag));
     adminCookie = header.split(";")[0];
     const page = await request("/api/admin", 200, null, adminCookie);
     assert.ok((await page.json()).overview);
   };
   await loginAdmin();
-  await adminPost({action:"logout"});
+  await adminPost({ action: "logout" });
   await request("/api/admin", 401, null, adminCookie);
   await adminPost(issue, 401);
   await loginAdmin();
   console.log("admin first visit, wrong secret, user isolation, login, logout and replay rejection OK");
   await adminPost(issue, 403, { ...adminHeaders, origin: "https://foreign.invalid" });
   await adminPost(issue, 403, {});
+  if (defaultEntry) {
+    await request("/api/auth/me", 200, null, a);
+    await adminPost(issue, 503);
+    await request("/api/credits", 503, { code: "test" }, a);
+    await request("/api/generate", 503, form(), a);
+    await request("/api/frame/unavailable", 404);
+    await request("/api/status/hw-unknown", 503, null, a);
+    const demo = form();
+    demo.set("mode", "demo");
+    demo.set("model", "seedance-2.5");
+    const task = await (await request("/api/generate", 200, demo, a)).json();
+    assert.equal(task.mode, "mock");
+    await request("/api/status/" + task.id, 200, null, a);
+    const items = (await (await request("/api/history", 200, null, a)).json()).items;
+    assert.ok(items.some((item) => item.id === task.id));
+    assert.equal(
+      await first(
+        "SELECT name FROM sqlite_master WHERE name IN ('wan_jobs','credit_ledger','redemption_codes')",
+      ),
+      null,
+    );
+    for (let i = 0; i < 6; i++)
+      await adminPost({ action: "login" }, i < 5 ? 401 : 429, {
+        ...adminHeaders,
+        "x-admin-secret": crypto.randomUUID(),
+      });
+    assert.deepEqual(await first("SELECT count(*) n FROM sqlite_master"), schemaBefore);
+    assert.equal(posts, 0);
+    console.log(
+      "Default OpenNext + 0007, no R2/Queues: private headers, demo, history, admin, credits/real 503, no paid schema OK",
+    );
+  } else await paidFlow(a, b);
+} finally {
+  await mf.dispose();
+}
+
+async function paidFlow(a, b) {
   const code = (await (await adminPost(issue)).json()).code;
   assert.ok(code);
   await request("/api/credits", 200, { code }, a);
@@ -339,6 +417,4 @@ try {
       "interrupted initial queue batch -> scheduled recovered queued order, 3 total submissions; duplicate cost confirmation delta 40",
     );
   }
-} finally {
-  await mf.dispose();
 }

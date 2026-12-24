@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 import {owns} from "@/lib/ownership";
 import {getCurrentUser} from "@/lib/auth";
 // GET /api/image/status/[id]：查询 MJ 出图任务状态。
@@ -9,7 +10,7 @@ import { publicImageTask } from "@/lib/image-tasks";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+async function handleGET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const task = await getImageTask(id);
   const user=await getCurrentUser(_req);
@@ -30,3 +31,5 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ error: "查询状态失败，请稍后重试" }, { status: 500 });
   }
 }
+
+export const GET = privateApi(handleGET);

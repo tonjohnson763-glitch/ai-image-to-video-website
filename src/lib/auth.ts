@@ -10,7 +10,7 @@
 //       blocked_until 期间不延长；另有 IP 维度计数（30次/15min→限15min）。
 // Turnstile：配了 TURNSTILE_SECRET_KEY 才校验，未配代码就绪但不阻断登录。
 
-import { getDb } from "@/lib/db";
+import { getDb, getDatabaseKind } from "@/lib/db";
 import { enqueueMail, mailSendStats, siteUrl, type MailPurpose } from "@/lib/mail";
 
 export const SESSION_COOKIE = "i2v-session";
@@ -102,7 +102,7 @@ let schemaReady: Promise<void> | null = null;
 export function ensureAuthSchema(): Promise<void> {
   schemaReady ??= (async () => {
     const db = await getDb();
-    if (!db) return;
+    if (!db || (await getDatabaseKind()) === "d1") return; // D1 schema changes are migration-only.
     const stmts = [
       "ALTER TABLE users ADD COLUMN email_verified_at TEXT",
       "ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1",

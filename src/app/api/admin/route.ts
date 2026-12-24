@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 import { createHmac, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
@@ -7,6 +8,7 @@ import {
   adminOverview,
   checkAdmin,
 } from "@/lib/admin";
+import { paidSchema, resources } from "@/lib/paid-env";
 import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -61,7 +63,7 @@ async function session(req: Request) {
     .bind(key, principal, new Date().toISOString())
     .first<{ expires_at: string }>();
 }
-export async function GET(req: Request) {
+async function handleGET(req: Request) {
   if (!adminConfigured()) return unconfigured();
   try {
     const active = await session(req);
@@ -79,7 +81,7 @@ export async function GET(req: Request) {
     return unavailable();
   }
 }
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   if (!adminConfigured()) return unconfigured();
   const origin = req.headers.get("origin");
   // OpenNext may normalize the internal scheme. Match the original Host and
@@ -103,9 +105,36 @@ export async function POST(req: Request) {
   try {
     if (body.action === "login" || body.action === "logout") {
       const login = body.action === "login";
-      if (login && checkAdmin(req) !== true) return loginRequired();
+
       const db = await getDb();
       if (!db) return unavailable();
+      if (login) {
+        // Single conditional write, no read/increment race. Never use client X-Forwarded-For.
+        const source =
+          (resources().DB && req.headers.get("cf-connecting-ip")) || "local";
+        const limitKey = "admin-login:" + digest(source);
+        const valid = checkAdmin(req) === true;
+        const now = new Date().toISOString();
+        const cutoff = new Date(Date.now() - 15 * 60_000).toISOString();
+        const allowed = await db
+          .prepare(
+            `
+          INSERT INTO auth_rate_limits(key,fail_count,window_start,updated_at) VALUES(?,?,?,?)
+          ON CONFLICT(key) DO UPDATE SET
+            fail_count=CASE WHEN excluded.fail_count=0 OR window_start<=? THEN excluded.fail_count ELSE fail_count+1 END,
+            window_start=CASE WHEN excluded.fail_count=0 OR window_start<=? THEN excluded.window_start ELSE window_start END,
+            updated_at=excluded.updated_at
+          WHERE fail_count<5 OR window_start<=? RETURNING fail_count`,
+          )
+          .bind(limitKey, valid ? 0 : 1, now, now, cutoff, cutoff, cutoff)
+          .first();
+        if (!allowed)
+          return NextResponse.json(
+            { error: "登录尝试过多，请稍后重试" },
+            { status: 429 },
+          );
+        if (!valid) return loginRequired();
+      }
       const key = currentKey(req);
       if (key)
         await db
@@ -142,9 +171,18 @@ export async function POST(req: Request) {
       );
     }
     if (!(await session(req))) return loginRequired();
+    if (
+      /^(wan-|credits-|code-)/.test(body.action) &&
+      !(await paidSchema(resources().DB))
+    )
+      return unavailable();
     const result = await adminAction(body);
     return NextResponse.json(result, { status: result.ok ? 200 : 400 });
   } catch {
     return unavailable();
   }
 }
+
+export const GET = privateApi(handleGET);
+
+export const POST = privateApi(handlePOST);

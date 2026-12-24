@@ -1,15 +1,17 @@
+import { privateApi } from "@/lib/private-api";
 import { disabled } from "@/lib/ownership";
 import type { NextRequest } from "next/server";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
-import { resources } from "@/lib/paid-env";
+import { paidSchema, resources } from "@/lib/paid-env";
 import { digest, redeem } from "@/lib/paid";
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const user = await getCurrentUser(req);
   const gate = requireVerified(user);
   if (gate || !user) return Response.json({ error: gate?.error }, { status: gate?.status ?? 401 });
   const env = resources();
-  if (!env.DB) return Response.json({ error: "兑换尚未开放" }, { status: 503 });
+  if (!env.DB || !(await paidSchema(env.DB).catch(() => false)))
+    return Response.json({ error: "兑换尚未开放" }, { status: 503 });
   if (await disabled(user)) return Response.json({ error: "账号已禁用" }, { status: 403 });
   const allowed = await env.DB.prepare(
     `INSERT INTO redemption_limits VALUES(?,unixepoch()/60,1)
@@ -37,3 +39,5 @@ export async function POST(req: NextRequest) {
   }
   return Response.json({ error: "兑换码无效或已使用" }, { status: 400 });
 }
+
+export const POST = privateApi(handlePOST);

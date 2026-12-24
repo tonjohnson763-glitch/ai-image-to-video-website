@@ -9,7 +9,7 @@ export const VIDEO_MODELS: VideoModel[] = [
   { id:"seedance-2.5", name:"Seedance 2.5", desc:"720p · 音画一起生成 · 多图参考 · 人物一致性强", badge:"推荐", credits5s:15, provider:"seedance", maxDuration:"最长 30 秒", audio:true },
   { id:"seedance-2.5-flash", name:"Seedance 2.5 Flash", desc:"720p · 有音频 · 更快更便宜，适合批量试稿", credits5s:10, provider:"seedance", maxDuration:"720p", audio:true },
   { id:"kling-3.0", name:"Kling 3.0 Standard", desc:"720p · 有音频 · 运镜与人物动作成熟", credits5s:9, provider:"kling", maxDuration:"最长 15 秒", audio:true },
-  { id:"happywan", name:"HappyWan 480P", desc:"480P · 5 秒 · 阿里云百炼官方 · 固定 5 秒", badge:"低成本", credits5s:75, provider:"wan", maxDuration:"固定 5 秒", audio:false },
+  { id:"happywan480", name:"HappyWan 480P", desc:"480P · 5 秒 · 阿里云百炼官方 · 固定 5 秒", badge:"低成本", credits5s:75, provider:"wan", maxDuration:"固定 5 秒", audio:false },
   { id:"happywan-720", name:"HappyWan 720P", desc:"720P · 固定 5 秒", credits5s:150, provider:"wan", maxDuration:"固定 5 秒", audio:false },
 ];
 export function videoCredits(modelId:string, duration:number){

@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 // POST /api/assistant/chat：助手页 DeepSeek 真对话。
 // body: { messages: [{role:"user"|"assistant", content}], deepThink?: boolean, system?: string }
 // 无 DEEPSEEK_API_KEY 时返回 { demo: true }，前端回退本地模板并提示演示模式。
@@ -24,7 +25,7 @@ function rateLimited(ip: string): boolean {
   return cur.count > DAILY_LIMIT;
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   let body: { messages?: unknown; deepThink?: unknown; system?: unknown };
   try {
     body = await req.json();
@@ -73,3 +74,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "助手暂时不可用，请稍后重试" }, { status: 502 });
   }
 }
+
+export const POST = privateApi(handlePOST);

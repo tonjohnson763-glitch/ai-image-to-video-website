@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 import { NextResponse } from "next/server";
 import { bindings, wanReady } from "@/lib/paid-env";
 import { VIDEO_MODELS, IMAGE_MODELS } from "@/lib/models";
@@ -8,8 +9,8 @@ import { isDeepSeekConfigured } from "@/lib/deepseek";
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const db = wanReady() && bindings()?.DB;
+async function handleGET() {
+  const db = (await wanReady()) && bindings()?.DB;
   const prices = db
     ? (
         await db
@@ -37,9 +38,11 @@ export async function GET() {
     database: await hasDatabase(),
     videoModels: VIDEO_MODELS.map((model) =>
       model.provider === "wan" && ready
-        ? { ...model, credits5s: quotes[model.id === "happywan" ? "480P" : "720P"] }
+        ? { ...model, credits5s: quotes[model.id === "happywan480" ? "480P" : "720P"] }
         : model,
     ),
     imageModels: IMAGE_MODELS,
   });
 }
+
+export const GET = privateApi(handleGET);

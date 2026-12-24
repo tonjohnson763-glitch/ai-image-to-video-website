@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 import {owns,disabled} from "@/lib/ownership";
 // POST /api/image/upscale：放大 MJ 四格图中的一张（BeatAPI upscale，$0.02/次）。
 // 请求 JSON：{ source_task_id: 本站任务 id, index: 1-4 }
@@ -11,7 +12,7 @@ import { getCurrentUser, requireVerified } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const sourceId = String(body.source_task_id ?? "");
@@ -63,3 +64,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });
   }
 }
+
+export const POST = privateApi(handlePOST);

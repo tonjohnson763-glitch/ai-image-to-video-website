@@ -7,7 +7,7 @@ export async function cleanExpired(env: Bindings) {
     const eligible =
       kind === "input"
         ? "state IN ('completed','failed') AND terminal_at<=unixepoch()-86400"
-        : "state='completed' AND video_expires_at<=unixepoch()";
+        : "((state='completed' AND video_expires_at<=unixepoch()) OR (state='failed' AND copy_started_at IS NOT NULL))";
     const where = `${marker} IS NULL AND ${eligible}`;
     const { results } = await env.DB.prepare(
       `SELECT id FROM wan_jobs WHERE ${where} ORDER BY terminal_at LIMIT 4`,
@@ -22,13 +22,24 @@ export async function cleanExpired(env: Bindings) {
         .run();
     }
   }
-  // Upload normally follows D1 creation. Sweep only unreferenced app inputs.
+  // Upload normally follows D1 creation. Sweep unreferenced inputs and late video writes.
   if (!env.VIDEOS.list) return;
   const state = await env.DB.prepare("SELECT cursor FROM wan_cleanup_cursor WHERE id=1")
     .bind()
     .first<{ cursor: string | null }>();
   const page = await env.VIDEOS.list({ limit: 6, cursor: state?.cursor ?? undefined });
   for (const { key, uploaded } of page.objects) {
+    // A late put can finish after the marker was written, even after a worker crash.
+    // Recheck listed objects irrespective of markers. Failed/completed are immutable.
+    if (/^hw-[a-f0-9-]{36}\.mp4$/.test(key)) {
+      const removable = await env.DB.prepare(
+        "SELECT id FROM wan_jobs WHERE id=? AND (state='failed' OR (state='completed' AND video_expires_at<=unixepoch()))",
+      )
+        .bind(key.slice(0, -4))
+        .first();
+      if (removable) await env.VIDEOS.delete(key);
+      continue;
+    }
     if (!/^hw-[a-f0-9-]{36}\.json$/.test(key) || !(uploaded.getTime() + 86400000 <= Date.now()))
       continue;
     if (!(await env.DB.prepare("SELECT id FROM wan_jobs WHERE id=?").bind(key.slice(0, -5)).first()))

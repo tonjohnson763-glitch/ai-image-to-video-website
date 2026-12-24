@@ -40,6 +40,7 @@ const bundle = await build({
   format: "esm",
   platform: "neutral",
   define: {
+    "process.env.APP_ORIGIN": '"https://preview.example.invalid"',
     "process.env.NODE_ENV": '"test"',
     "process.env.DASHSCOPE_WORKSPACE_ID": '"ws-test"',
     "process.env.DASHSCOPE_REGION": '"cn-hongkong"',

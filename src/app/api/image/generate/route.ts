@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 import {demoIdentity,disabled} from "@/lib/ownership";
 // POST /api/image/generate：MJ V8.2 出图（第三方 BeatAPI 接口）。
 // 请求 JSON：{ prompt, aspect_ratio: "9:16"|"1:1"|"16:9", speed: "relax"|"fast" }
@@ -18,7 +19,7 @@ export const maxDuration = 60;
 
 const ASPECTS = ["9:16", "1:1", "16:9"];
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const prompt = String(body.prompt ?? "").trim();
@@ -73,3 +74,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });
   }
 }
+
+export const POST = privateApi(handlePOST);

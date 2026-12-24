@@ -12,14 +12,35 @@ export function bindings(): Bindings | null {
   const env = resources();
   return env.DB && env.VIDEOS && env.WAN_QUEUE ? (env as Bindings) : null;
 }
-export function unavailable() {
+// Read-only probes: missing migrations are not permission to bootstrap a paid schema.
+export async function paidSchema(db: Bindings["DB"] | undefined) {
+  if (!db) return false;
+  const row = await db
+    .prepare(
+      `SELECT
+    (SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN
+      ('wan_jobs','model_prices','wan_health','redemption_codes','redemption_limits',
+       'redemption_ip_limits','credit_ledger','admin_audit','wan_cleanup_cursor','wan_resumes'))=10
+    AND (SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN
+      ('redeem','redemption_active','reserve','finish','transition','delivery_clock','issue_audit'))=7
+    AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='wan_quotes')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('users') WHERE name='disabled')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='video_expires_at')
+    AS ready`,
+    )
+    .bind()
+    .first<{ ready: number }>();
+  return row?.ready === 1;
+}
+export async function unavailable() {
   const env = resources();
   if (!isBailianConfigured()) return "PROVIDER_NOT_CONFIGURED";
   if (!env.VIDEOS) return "STORAGE_NOT_CONFIGURED";
   if (!env.WAN_QUEUE) return "QUEUE_NOT_CONFIGURED";
-  if (!env.DB || !generationEnabled()) return "GENERATION_UNAVAILABLE";
+  if (!generationEnabled() || !(await paidSchema(env.DB).catch(() => false)))
+    return "GENERATION_UNAVAILABLE";
   return null;
 }
-export function wanReady() {
-  return !unavailable();
+export async function wanReady() {
+  return !(await unavailable());
 }
