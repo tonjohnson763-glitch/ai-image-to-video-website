@@ -51,12 +51,16 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const job =
       user &&
       env.DB &&
-      (await env.DB.prepare("SELECT state,created FROM wan_jobs WHERE id=? AND user_id=?")
+      (await env.DB.prepare(
+        "SELECT state,created,video_expires_at FROM wan_jobs WHERE id=? AND user_id=?",
+      )
         .bind(id, user.id)
-        .first<{ state: string; created: number }>());
+        .first<{ state: string; created: number; video_expires_at: number | null }>());
     if (!job) return new Response(null, { status: 404 });
     const complete = job.state === "completed";
+    const expired = complete && (!job.video_expires_at || job.video_expires_at * 1000 <= Date.now());
     if (_req.nextUrl.searchParams.has("download")) {
+      if (expired) return new Response(null, { status: 410 });
       const file = complete && (await env.VIDEOS?.get(id + ".mp4"));
       if (!file) return new Response(null, { status: 404 });
       return new Response(file.body, {
@@ -80,7 +84,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
             : "processing",
       progress: complete ? 100 : 45,
       createdAt: new Date(job.created * 1000).toISOString(),
-      videoUrl: complete ? `/api/status/${id}?download=1` : null,
+      expiresAt: job.video_expires_at,
+      videoUrl: complete && !expired ? `/api/status/${id}?download=1` : null,
       error: job.state === "failed" ? "生成失败，积分已退还" : null,
     });
   }

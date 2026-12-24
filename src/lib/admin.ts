@@ -34,47 +34,77 @@ async function ensureCodesTable() {
   const db = await getDb();
   if (!db) return null;
   try {
-    await db.prepare(
-      `CREATE TABLE IF NOT EXISTS redemption_codes (
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS redemption_codes (
         id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE,
         credits INTEGER NOT NULL, used_by TEXT, used_at TEXT,
         created_at TEXT NOT NULL)`,
-    ).run();
-  } catch { /* 已存在或无权限，忽略 */ }
+      )
+      .run();
+  } catch {
+    /* 已存在或无权限，忽略 */
+  }
   return db;
 }
 
 export async function adminOverview() {
   const db = await ensureCodesTable();
   const kind = await getDatabaseKind();
-  const counts: Record<string, number | null> = { users: null, tasks: null, imageTasks: null, hotPrompts: null, codes: null, codesUsed: null, moderationBlocked: null };
+  const counts: Record<string, number | null> = {
+    users: null,
+    tasks: null,
+    imageTasks: null,
+    hotPrompts: null,
+    codes: null,
+    codesUsed: null,
+    moderationBlocked: null,
+  };
   if (db) {
     const tables: [string, string][] = [
-      ["users", "users"], ["tasks", "generation_tasks"],
-      ["imageTasks", "image_tasks"], ["hotPrompts", "hot_prompts"],
+      ["users", "users"],
+      ["tasks", "generation_tasks"],
+      ["imageTasks", "image_tasks"],
+      ["hotPrompts", "hot_prompts"],
     ];
     for (const [key, table] of tables) {
       try {
         const row = await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>();
         counts[key] = row?.n ?? 0;
-      } catch { counts[key] = null; }
+      } catch {
+        counts[key] = null;
+      }
     }
     try {
       const row = await db.prepare("SELECT COUNT(*) AS n FROM moderation_logs").first<{ n: number }>();
       counts.moderationBlocked = row?.n ?? 0;
-    } catch { counts.moderationBlocked = 0; }
+    } catch {
+      counts.moderationBlocked = 0;
+    }
     try {
-      const row = await db.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN used_at IS NOT NULL THEN 1 ELSE 0 END) AS used FROM redemption_codes").first<{ n: number; used: number | null }>();
-      counts.codes = row?.n ?? 0; counts.codesUsed = row?.used ?? 0;
-    } catch { /* 表未建 */ }
+      const row = await db
+        .prepare(
+          "SELECT COUNT(*) AS n, SUM(CASE WHEN used_at IS NOT NULL THEN 1 ELSE 0 END) AS used FROM redemption_codes",
+        )
+        .first<{ n: number; used: number | null }>();
+      counts.codes = row?.n ?? 0;
+      counts.codesUsed = row?.used ?? 0;
+    } catch {
+      /* 表未建 */
+    }
   }
   return {
-    mode: wanReady()?"bailian":"mock",
+    mode: wanReady() ? "bailian" : "mock",
     providers: {
-      seedance:false, apimodels:false, kling:false,
-      bailian: wanReady(), mj: isMjConfigured(), deepseek: isDeepSeekConfigured(),
+      seedance: false,
+      apimodels: false,
+      kling: false,
+      bailian: wanReady(),
+      mj: isMjConfigured(),
+      deepseek: isDeepSeekConfigured(),
     },
-    database: kind, counts,
+    database: kind,
+    counts,
     mail: await mailQueueStats(),
     turnstileConfigured: Boolean(process.env.TURNSTILE_SECRET_KEY?.trim()),
   };
@@ -82,30 +112,88 @@ export async function adminOverview() {
 
 export async function adminLists() {
   const db = await ensureCodesTable();
-  if (!db) return { users: [], tasks: [], imageTasks: [], hotPrompts: [], codes: [], moderationLogs: [], mailJobs: [] };
+  if (!db)
+    return {
+      users: [],
+      tasks: [],
+      imageTasks: [],
+      hotPrompts: [],
+      codes: [],
+      moderationLogs: [],
+      mailJobs: [],
+    };
   const q = async (sql: string) => {
-    try { return (await db.prepare(sql).all()).results ?? []; } catch { return []; }
+    try {
+      return (await db.prepare(sql).all()).results ?? [];
+    } catch {
+      return [];
+    }
   };
   return {
-    users: await q("SELECT id,email,credits,created_at,email_verified_at FROM users ORDER BY created_at DESC LIMIT 100"),
-    wanJobs: await q("SELECT id,user_id,provider_id,state,resolution,credits,reserved_cost_fen,actual_cost_fen,cost_status,reason FROM wan_jobs ORDER BY created DESC LIMIT 100"),
-    tasks: await q("SELECT id,prompt,model,mode,status,progress,error,user_id,created_at FROM generation_tasks ORDER BY created_at DESC LIMIT 50"),
-    imageTasks: await q("SELECT id,prompt,aspect,speed,mode,status,error,user_id,created_at FROM image_tasks ORDER BY created_at DESC LIMIT 50"),
-    hotPrompts: await q("SELECT id,rank,title,category,prompt,tag,uses,model_id,duration,aspect,enabled,author,code FROM hot_prompts ORDER BY rank ASC LIMIT 100"),
-    codes: await q("SELECT id,tail,credits,used_by,used_at,created_at FROM redemption_codes ORDER BY created_at DESC LIMIT 100"),
+    users: await q(
+      "SELECT id,email,credits,created_at,email_verified_at FROM users ORDER BY created_at DESC LIMIT 100",
+    ),
+    wanHealth: (await q("SELECT failures,paused,pause_version FROM wan_health WHERE id=1"))[0],
+    wanJobs: await q(`SELECT id,provider_id,state,resolution,day,
+      CASE WHEN state IN ('completed','failed') THEN 0 ELSE credits END frozen,
+      reserved_cost_fen,actual_cost_fen,cost_status,review_host,reason,
+      CASE WHEN state='copying' THEN unixepoch()-copy_started_at END copy_seconds
+      FROM wan_jobs ORDER BY (state IN ('unknown','copying')) DESC,created DESC LIMIT 100`),
+    tasks: await q(
+      "SELECT id,prompt,model,mode,status,progress,error,user_id,created_at FROM generation_tasks ORDER BY created_at DESC LIMIT 50",
+    ),
+    imageTasks: await q(
+      "SELECT id,prompt,aspect,speed,mode,status,error,user_id,created_at FROM image_tasks ORDER BY created_at DESC LIMIT 50",
+    ),
+    hotPrompts: await q(
+      "SELECT id,rank,title,category,prompt,tag,uses,model_id,duration,aspect,enabled,author,code FROM hot_prompts ORDER BY rank ASC LIMIT 100",
+    ),
+    codes: await q(
+      "SELECT id,tail,credits,used_by,used_at,created_at FROM redemption_codes ORDER BY created_at DESC LIMIT 100",
+    ),
     mailJobs: await listMailJobs(50),
     moderationLogs: (await listModerationLogs(50)).map((l) => ({
-      created_at: l.createdAt, category: l.category, entry: l.entry,
-      prompt_preview: l.promptPreview, prompt_length: l.promptLength,
+      created_at: l.createdAt,
+      category: l.category,
+      entry: l.entry,
+      prompt_preview: l.promptPreview,
+      prompt_length: l.promptLength,
     })),
   };
 }
 
-export async function adminAction(body: Record<string, unknown>): Promise<{ ok: boolean; error?: string; code?: string }> {
+export async function adminAction(
+  body: Record<string, unknown>,
+): Promise<{ ok: boolean; error?: string; code?: string }> {
   const db = await ensureCodesTable();
   if (!db) return { ok: false, error: "数据库未连接" };
   const action = String(body.action ?? "");
   try {
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    const ref = String(body.requestId ?? "");
+    if (!/^[a-f0-9-]{36}$/.test(ref) || !reason || reason.length > 500)
+      return { ok: false, error: "请填写核查原因和有效请求编号" };
+    if (action === "wan-resume") {
+      const version = body.version;
+      if (typeof version !== "number" || !Number.isSafeInteger(version))
+        return { ok: false, error: "缺少暂停版本" };
+      const previous = await db
+        .prepare("SELECT version,reason FROM wan_resumes WHERE request_id=?")
+        .bind(ref)
+        .first();
+      if (previous) return { ok: previous.version === version && previous.reason === reason };
+      await db
+        .prepare("INSERT INTO wan_resumes(request_id,version,reason) VALUES(?,?,?)")
+        .bind(ref, version, reason)
+        .run();
+      return { ok: true };
+    }
+    if (["hot-create", "hot-update", "hot-delete", "mail-retry"].includes(action)) {
+      await db
+        .prepare("INSERT INTO admin_audit(request_id,action,user_id,reason) VALUES(?,?,?,?)")
+        .bind(ref, "attempt:" + action, "admin", reason)
+        .run();
+    }
     if (action === "hot-create" || action === "hot-update") {
       const title = String(body.title ?? "").trim();
       const prompt = String(body.prompt ?? "").trim();
@@ -118,14 +206,42 @@ export async function adminAction(body: Record<string, unknown>): Promise<{ ok: 
       const aspect = body.aspect === "16:9" ? "16:9" : "9:16";
       const enabled = body.enabled === false ? 0 : 1;
       if (action === "hot-create") {
-        await db.prepare(
-          `INSERT INTO hot_prompts (rank,title,category,prompt,tag,uses,model_id,duration,aspect,camera,enabled,author,source_url,poster_url,code)
+        await db
+          .prepare(
+            `INSERT INTO hot_prompts (rank,title,category,prompt,tag,uses,model_id,duration,aspect,camera,enabled,author,source_url,poster_url,code)
            VALUES (?,?,?,?,?,0,?,?,?,'',?,'','','',?)`,
-        ).bind(rank, title, category, prompt.slice(0, 500), tag, modelId, duration, aspect, enabled, `ADMIN-${Date.now()}`).run();
+          )
+          .bind(
+            rank,
+            title,
+            category,
+            prompt.slice(0, 500),
+            tag,
+            modelId,
+            duration,
+            aspect,
+            enabled,
+            `ADMIN-${Date.now()}`,
+          )
+          .run();
       } else {
-        await db.prepare(
-          `UPDATE hot_prompts SET rank=?,title=?,category=?,prompt=?,tag=?,model_id=?,duration=?,aspect=?,enabled=? WHERE id=?`,
-        ).bind(rank, title, category, prompt.slice(0, 500), tag, modelId, duration, aspect, enabled, Number(body.id)).run();
+        await db
+          .prepare(
+            `UPDATE hot_prompts SET rank=?,title=?,category=?,prompt=?,tag=?,model_id=?,duration=?,aspect=?,enabled=? WHERE id=?`,
+          )
+          .bind(
+            rank,
+            title,
+            category,
+            prompt.slice(0, 500),
+            tag,
+            modelId,
+            duration,
+            aspect,
+            enabled,
+            Number(body.id),
+          )
+          .run();
       }
       return { ok: true };
     }
@@ -133,49 +249,92 @@ export async function adminAction(body: Record<string, unknown>): Promise<{ ok: 
       await db.prepare("DELETE FROM hot_prompts WHERE id=?").bind(Number(body.id)).run();
       return { ok: true };
     }
-    if(["credits-adjust","wan-refund","wan-cost","wan-recheck"].includes(action)){
-      const reason=typeof body.reason==="string"?body.reason.trim():"";
-      const ref=String(body.requestId??"");
-      if(!/^[a-f0-9-]{36}$/.test(ref)||!reason||reason.length>500)
-        return {ok:false,error:"请填写核查原因和有效请求编号"};
-      const job=String(body.jobId??"");
-      if(action==="credits-adjust"){
-        const delta=Number(body.delta);
-        if(!body.userId || !Number.isSafeInteger(delta)||!delta) return {ok:false,error:"调账无效"};
-        await db.prepare(`INSERT INTO credit_ledger(user_id,ref,kind,amount,reason)
-          VALUES(?,?,?,?,?) ON CONFLICT(ref,kind) DO NOTHING`)
-          .bind(String(body.userId),ref,delta>0?"grant":"remove",Math.abs(delta),reason).run();
-      }else if(action==="wan-recheck"){
-        await db.prepare(`UPDATE wan_jobs SET state=CASE WHEN result_url IS NULL THEN 'polling' ELSE 'copying' END,
+    if (["credits-adjust", "wan-refund", "wan-cost", "wan-recheck"].includes(action)) {
+      const job = String(body.jobId ?? "");
+      if (action === "credits-adjust") {
+        const delta = Number(body.delta);
+        if (!body.userId || !Number.isSafeInteger(delta) || !delta)
+          return { ok: false, error: "调账无效" };
+        await db
+          .prepare(
+            `INSERT INTO credit_ledger(user_id,ref,kind,amount,reason)
+          VALUES(?,?,?,?,?) ON CONFLICT(ref,kind) DO NOTHING`,
+          )
+          .bind(String(body.userId), ref, delta > 0 ? "grant" : "remove", Math.abs(delta), reason)
+          .run();
+      } else if (action === "wan-recheck") {
+        await db
+          .prepare(
+            `UPDATE wan_jobs SET state='polling',
           recheck_ref=?,reason=?,next_poll=0,review_until=unixepoch()+1800 WHERE id=? AND state='unknown'
-          AND provider_id IS NOT NULL AND cost_mode='first_frame' AND NOT EXISTS(SELECT 1 FROM admin_audit WHERE request_id=?)`)
-          .bind(ref,reason,job,ref).run();
-      }else if(action==="wan-refund"){
-        await db.prepare(`UPDATE wan_jobs SET state='failed',manual_ref=?,reason=?,asset_hash=NULL,result_url=NULL
-          WHERE id=? AND state IN ('unknown','copying','polling')`).bind(ref,reason,job).run();
-      }else{
-        const cost=body.actualCostFen, seconds=body.actualOutputSeconds??null;
-        if(typeof cost!=="number"||!Number.isSafeInteger(cost)||cost<0||
-          (seconds!==null && (typeof seconds!=="number"||!Number.isSafeInteger(seconds)||seconds<0)))
-          return {ok:false,error:"请核实实际成本和输出时长"};
-        await db.prepare(`UPDATE wan_jobs SET actual_cost_fen=?,actual_output_seconds=?,cost_status='confirmed',cost_ref=?,cost_reason=?
-          WHERE id=? AND cost_status='unconfirmed'`).bind(cost,seconds,ref,reason,job).run();
+          AND provider_id IS NOT NULL AND cost_mode='first_frame' AND NOT EXISTS(SELECT 1 FROM admin_audit WHERE request_id=?)`,
+          )
+          .bind(ref, reason, job, ref)
+          .run();
+        await db
+          .prepare(
+            `UPDATE wan_jobs SET recheck_ref=?,reason=?,next_poll=0,review_until=unixepoch()+1800
+          WHERE id=? AND state='copying' AND copy_started_at<=unixepoch()-90 AND next_poll<=unixepoch()
+          AND provider_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM admin_audit WHERE request_id=?)`,
+          )
+          .bind(ref, reason, job, ref)
+          .run();
+      } else if (action === "wan-refund") {
+        await db
+          .prepare(
+            `UPDATE wan_jobs SET state='failed',manual_ref=?,reason=?,asset_hash=NULL,result_url=NULL
+          WHERE id=? AND state IN ('unknown','copying','polling')`,
+          )
+          .bind(ref, reason, job)
+          .run();
+      } else {
+        const cost = body.actualCostFen,
+          seconds = body.actualOutputSeconds ?? null;
+        if (
+          typeof cost !== "number" ||
+          !Number.isSafeInteger(cost) ||
+          cost < 0 ||
+          (seconds !== null &&
+            (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds < 0))
+        )
+          return { ok: false, error: "请核实实际成本和输出时长" };
+        await db
+          .prepare(
+            `UPDATE wan_jobs SET actual_cost_fen=?,actual_output_seconds=?,cost_status='confirmed',cost_ref=?,cost_reason=?
+          WHERE id=? AND cost_status='unconfirmed'`,
+          )
+          .bind(cost, seconds, ref, reason, job)
+          .run();
       }
-      const row=await db.prepare("SELECT * FROM admin_audit WHERE request_id=?").bind(ref).first();
-      const matches=row && row.reason===reason && (action==="credits-adjust"?
-        row.user_id===body.userId && row.amount===Math.abs(Number(body.delta)) && row.action===(Number(body.delta)>0?"grant":"remove"):
-        row.job_id===job && (action==="wan-recheck"?row.action==="recheck":action==="wan-refund"?row.action==="refund":row.action==="confirm_cost_fen"&&row.amount===body.actualCostFen));
-      return matches?{ok:true}:{ok:false,error:"状态或请求编号冲突"};
+      const row = await db.prepare("SELECT * FROM admin_audit WHERE request_id=?").bind(ref).first();
+      const matches =
+        row &&
+        row.reason === reason &&
+        (action === "credits-adjust"
+          ? row.user_id === body.userId &&
+            row.amount === Math.abs(Number(body.delta)) &&
+            row.action === (Number(body.delta) > 0 ? "grant" : "remove")
+          : row.job_id === job &&
+            (action === "wan-recheck"
+              ? row.action === "recheck"
+              : action === "wan-refund"
+                ? row.action === "refund"
+                : row.action === "confirm_cost_fen" && row.amount === body.actualCostFen));
+      return matches ? { ok: true } : { ok: false, error: "状态或请求编号冲突" };
     }
     if (action === "code-create") {
       const credits = Math.trunc(Number(body.credits) || 0);
-      if (![75,150,300,750].includes(credits)) return {ok:false,error:"不支持的面值"};
+      if (![75, 150, 300, 750].includes(credits)) return { ok: false, error: "不支持的面值" };
       const raw = [...crypto.getRandomValues(new Uint8Array(24))]
-        .map((b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("");
+        .map((b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32])
+        .join("");
       const code = `KL-${raw.slice(0, 4)}-${raw.slice(4)}`;
-      await db.prepare(
-        "INSERT INTO redemption_codes (id,code_hash,credits,created_at,tail) VALUES (?,?,?,?,?)",
-      ).bind(crypto.randomUUID(), await sha256Hex(code), credits, new Date().toISOString(),code.slice(-4)).run();
+      await db
+        .prepare(
+          "INSERT INTO redemption_codes (id,code_hash,credits,created_at,tail,issue_reason) VALUES (?,?,?,?,?,?)",
+        )
+        .bind(ref, await sha256Hex(code), credits, new Date().toISOString(), code.slice(-4), reason)
+        .run();
       return { ok: true, code }; // 明文只返回这一次，库里只存哈希
     }
     if (action === "mail-retry") {
@@ -183,7 +342,7 @@ export async function adminAction(body: Record<string, unknown>): Promise<{ ok: 
       return r.ok ? { ok: true } : { ok: false, error: r.error };
     }
     return { ok: false, error: "未知操作" };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "操作失败" };
+  } catch {
+    return { ok: false, error: "操作失败，请检查任务状态及请求编号" };
   }
 }

@@ -17,10 +17,16 @@ export async function GET(req: NextRequest) {
     ? (
         await db
           .prepare(
-            "SELECT id,created,resolution,state FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
+            "SELECT id,created,resolution,state,video_expires_at FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
           )
           .bind(user.id)
-          .all<{ id: string; created: number; resolution: string; state: string }>()
+          .all<{
+            id: string;
+            created: number;
+            resolution: string;
+            state: string;
+            video_expires_at: number | null;
+          }>()
       ).results
     : [];
   return NextResponse.json({
@@ -28,7 +34,11 @@ export async function GET(req: NextRequest) {
       ...paid.map((t) => ({
         id: t.id,
         createdAt: new Date(t.created * 1000).toISOString(),
-        videoUrl: t.state === "completed" ? `/api/status/${t.id}?download=1` : null,
+        expiresAt: t.video_expires_at,
+        videoUrl:
+          t.state === "completed" && t.video_expires_at && t.video_expires_at * 1000 > Date.now()
+            ? `/api/status/${t.id}?download=1`
+            : null,
         duration: 5,
         mode: "HappyWan",
         prompt: t.resolution,

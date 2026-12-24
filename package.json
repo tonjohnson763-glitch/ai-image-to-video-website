@@ -13,7 +13,9 @@
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "test": "node --test tests/*.test.mjs",
     "test:cloudflare": "node tests/cloudflare.mjs",
-    "test:upgrade": "node tests/upgrade.mjs"
+    "test:upgrade": "node tests/upgrade.mjs",
+    "build:worker": "opennextjs-cloudflare build -c wrangler.local.json",
+    "test:package": "node tests/package.mjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.20.20",

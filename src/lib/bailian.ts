@@ -10,18 +10,25 @@ export function endpoint() {
 export function isBailianConfigured() {
   return Boolean(endpoint() && process.env.DASHSCOPE_API_KEY?.trim());
 }
-export function generationEnabled() {
+// Only the isolated test bundler defines the offline constant. No runtime env
+// binding or HTTP parameter can select the local provider in a deployed build.
+declare const __KEYLIFE_OFFLINE_PACKAGE__: boolean;
+export function transportEnabled() {
   return (
-    process.env.NODE_ENV === "test" &&
+    (process.env.NODE_ENV === "test" ||
+      (typeof __KEYLIFE_OFFLINE_PACKAGE__ !== "undefined" && __KEYLIFE_OFFLINE_PACKAGE__)) &&
     endpoint() === "https://ws-test.cn-hongkong.maas.aliyuncs.com" &&
     process.env.DASHSCOPE_API_KEY === "mock"
   );
+}
+export function generationEnabled() {
+  return transportEnabled() && process.env.WAN_ADMISSION !== "closed";
 }
 export function validSpec(resolution: unknown, duration: unknown) {
   return (resolution === "480P" || resolution === "720P") && duration === 5;
 }
 async function request(path: string, body?: unknown) {
-  if (!generationEnabled()) throw Error("disabled");
+  if (!transportEnabled()) throw Error("disabled");
   const response = await fetch(endpoint() + path, {
     method: body ? "POST" : "GET",
     redirect: "manual",
@@ -43,6 +50,7 @@ export async function submitBailianWan(input: {
   resolution: string;
   duration: number;
 }): Promise<string> {
+  if (!generationEnabled()) throw Error("closed");
   if (!validSpec(input.resolution, input.duration)) throw Error("invalid spec");
   if (
     !/^https:\/\/keylife\.cyou\/api\/frame\/hw-[a-f0-9-]{36}\?token=[a-f0-9-]{72}$/.test(input.frameUrl)
@@ -75,17 +83,23 @@ export async function queryBailianTask(id: string) {
   }
 }
 // Exact allowlist only. Never follow Location, forward credentials or trust arbitrary OSS tenants.
-export async function downloadVideo(raw: string) {
+export function trustedVideo(raw: string) {
   const url = new URL(raw);
   if (
-    !generationEnabled() ||
+    !transportEnabled() ||
     url.protocol !== "https:" ||
     url.origin !== "https://video.invalid" ||
     url.username ||
     url.password
   )
     throw Error("host");
+  return url;
+}
+export async function downloadVideo(raw: string) {
+  const url = trustedVideo(raw);
   const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
+  if (res.status === 401 || res.status === 403 || res.status === 410) throw Error("expired");
+  if (res.status >= 300 && res.status < 400) throw Error("redirect");
   const size = Number(res.headers.get("content-length"));
   if (
     res.status !== 200 ||

@@ -1,4 +1,4 @@
-// Rehearse the two upgrades against a separate Wrangler database with legacy rows.
+// Rehearse the incremental upgrades against a separate Wrangler database with legacy rows.
 import { mkdtempSync, copyFileSync, writeFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,7 @@ const execute = (sql) => JSON.parse(cli("execute", "DB", "--json", "--command", 
 function apply(index) {
   for (const name of readdirSync("migrations").filter((n) => Number(n.slice(0, 4)) <= index))
     copyFileSync(join("migrations", name), join(root, "migrations", name));
-  assert.match(cli("migrations", "apply", "DB"), new RegExp("000" + index + "_.*✅"));
+  assert.match(cli("migrations", "apply", "DB"), new RegExp(String(index).padStart(4,"0") + "_.*✅"));
 }
 apply(7);
 execute(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits,auth_version)
@@ -39,6 +39,7 @@ execute(
   "INSERT INTO wan_jobs(id,user_id,request_key,fingerprint,resolution,duration,credits,cost_fen) VALUES('oldjob','old','fixture','fp','480P',5,75,750)",
 );
 apply(9);
+apply(10);
 assert.match(cli("migrations", "apply", "DB"), /No migrations to apply/);
 const result =
   execute(`SELECT c.*,j.state,j.reserved_cost_fen,j.actual_cost_fen,u.auth_version,u.email_verified_at,
@@ -64,4 +65,4 @@ assert.deepEqual(result, [
     codes: 1,
   },
 ]);
-console.log("Wrangler local incremental 0007 -> 0008 -> 0009 -> restart", result);
+console.log("Wrangler local incremental 0007 -> 0008 -> 0009 -> 0010 -> restart", result);

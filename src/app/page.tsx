@@ -36,7 +36,7 @@ interface HistoryItem {
   aspect: string;
   videoUrl: string | null;
   mode: string;
-  status?: string;
+  status?: string; expiresAt?:number|null;
   createdAt: string;
 }
 
@@ -628,7 +628,8 @@ export default function Home() {
                     <p className="truncate text-sm">{item.prompt}</p>
                     <p className="mt-1 text-xs text-[#85858B]">
                       {item.duration} 秒 · {item.aspect} · {item.mode === "mock" ? "演示" : item.mode}
-                      {item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} · {new Date(item.createdAt).toLocaleString("zh-CN")}
+                      {item.expiresAt && <span>下载到期 {new Date(item.expiresAt*1000).toLocaleString("zh-CN")} {!item.videoUrl && "（已过期）"} · </span>}
+                      {item.status==="unknown"?"待核查":item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} · {new Date(item.createdAt).toLocaleString("zh-CN")}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">

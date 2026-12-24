@@ -30,9 +30,9 @@ const wrangler = () =>
       encoding: "utf8",
     },
   );
-assert.match(wrangler(), /0009_paid_safety.sql.*✅/);
+assert.match(wrangler(), /0010_delivery.sql.*✅/);
 assert.match(wrangler(), /No migrations to apply/);
-console.log("Wrangler local D1 0001–0009, second apply empty");
+console.log("Wrangler local D1 0001–0010, second apply empty");
 const bundle = await build({
   entryPoints: ["worker.js"],
   bundle: true,
@@ -154,7 +154,7 @@ try {
   assert.equal((await first("SELECT state FROM wan_jobs")).state, "completed");
   assert.deepEqual([posts, polls, copies], [1, 1, 1]);
   assert.equal(await (await r2.get(job + ".mp4")).text(), "0000ftypisom");
-  assert.equal(await r2.get(job + ".json"), null);
+  assert.ok(await r2.head(job+".json"));
   assert.equal(
     (
       await first(

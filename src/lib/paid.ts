@@ -1,5 +1,7 @@
 import {
   generationEnabled,
+  transportEnabled,
+  trustedVideo,
   downloadVideo,
   queryBailianTask,
   submitBailianWan,
@@ -17,6 +19,14 @@ export interface Bindings {
     };
   };
   VIDEOS: {
+    list?(opts: {
+      limit: number;
+      cursor?: string;
+    }): Promise<{
+      objects: Array<{ key: string; uploaded: Date }>;
+      truncated: boolean;
+      cursor?: string;
+    }>;
     put(key: string, data: string | Uint8Array | ReadableStream): Promise<unknown>;
     get(key: string): Promise<{ body: ReadableStream; text(): Promise<string> } | null>;
     delete(key: string): Promise<void>;
@@ -28,7 +38,7 @@ type Job = {
   state: string;
   created: number;
   review_until: number | null;
-  result_url: string;
+
   provider_id: string;
   fingerprint: string;
   resolution: string;
@@ -105,12 +115,11 @@ export async function order(env: Bindings, user: string, key: string, input: Inp
   return job;
 }
 async function rejectQueued(env: Bindings, id: string) {
-  const failed = await env.DB.prepare(
+  await env.DB.prepare(
     "UPDATE wan_jobs SET state='failed',reason='not_submitted' WHERE id=? AND state='queued' RETURNING id",
   )
     .bind(id)
     .first();
-  if (failed) await env.VIDEOS.delete(id + ".json");
 }
 export const timeout = 1800;
 async function review(env: Bindings, id: string, reason: string, from: string) {
@@ -121,7 +130,18 @@ async function review(env: Bindings, id: string, reason: string, from: string) {
     .run();
 }
 async function transfer(env: Bindings, id: string, url: string) {
-  const bytes = await downloadVideo(url);
+  let bytes;
+  try {
+    bytes = await downloadVideo(url);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "";
+    if (["expired", "redirect", "invalid mp4", "oversize", "transfer", "host"].includes(reason)) {
+      return review(env, id, "download_" + reason, "copying");
+    }
+    throw Error("temporary download failure");
+  }
+  if (!(await env.DB.prepare("SELECT id FROM wan_jobs WHERE id=? AND state='copying'").bind(id).first()))
+    return;
   await env.VIDEOS.put(id + ".mp4", bytes);
   await env.DB.prepare(
     "UPDATE wan_jobs SET state='completed',result_url=NULL WHERE id=? AND state='copying'",
@@ -135,8 +155,9 @@ export async function processJob(env: Bindings, id: string) {
   if (!job || ["completed", "failed", "unknown"].includes(job.state)) return;
   if (Date.now() / 1000 >= (job.review_until ?? job.created + timeout))
     return review(env, id, "timeout", job.state);
-  if (!generationEnabled()) return;
+  if (!transportEnabled()) return;
   if (job.state === "queued") {
+    if (!generationEnabled()) return rejectQueued(env, id);
     const file = await env.VIDEOS.get(id + ".json");
     if (!file) return;
     const input = JSON.parse(await file.text()) as Input;
@@ -192,18 +213,19 @@ export async function processJob(env: Bindings, id: string) {
         )
         .bind(id)
         .run();
-      return env.VIDEOS.delete(id + ".json");
+      return;
     }
     if (result.status === "completed") {
+      if (!(await verifyHost(env, id, result.videoUrl, "polling"))) return;
       const claimed = await db
         .prepare(
-          `UPDATE wan_jobs SET state='copying',result_url=?,asset_hash=NULL,next_poll=unixepoch()+75
+          `UPDATE wan_jobs SET state='copying',review_host=NULL,asset_hash=NULL,next_poll=unixepoch()+75
         WHERE id=? AND state='polling' RETURNING id`,
         )
-        .bind(result.videoUrl, id)
+        .bind(id)
         .first();
       if (!claimed) return;
-      await env.VIDEOS.delete(id + ".json");
+
       return transfer(env, id, result.videoUrl);
     }
   } else if (job.state === "copying") {
@@ -213,8 +235,35 @@ export async function processJob(env: Bindings, id: string) {
       )
       .bind(id)
       .first();
-    if (due) return transfer(env, id, job.result_url);
+    if (due) {
+      // Reacquire an ephemeral URL from the same ID. Never persist a signed URL.
+      const result = await queryBailianTask(job.provider_id);
+      if (result.status !== "completed") return review(env, id, "copy_recheck", "copying");
+      if (await verifyHost(env, id, result.videoUrl, "copying"))
+        return transfer(env, id, result.videoUrl);
+    }
     return;
   } else return;
   await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
+}
+
+async function verifyHost(env: Bindings, id: string, raw: string, from: string) {
+  try {
+    trustedVideo(raw);
+    return true;
+  } catch {
+    let host: string | null = null;
+    try {
+      const name = new URL(raw).hostname;
+      if (/^[a-z0-9.-]{1,253}$/.test(name) && /[a-z]/.test(name)) host = name;
+    } catch {
+      /* malformed URL: no host to retain */
+    }
+    await env.DB.prepare(
+      "UPDATE wan_jobs SET state='unknown',reason='untrusted_host',review_host=?,asset_hash=NULL WHERE id=? AND state=?",
+    )
+      .bind(host, id, from)
+      .run();
+    return false;
+  }
 }

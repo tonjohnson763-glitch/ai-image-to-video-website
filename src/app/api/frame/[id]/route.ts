@@ -1,13 +1,13 @@
 // Provider-only short-lived capability for the first frame. Never return this URL to clients.
 import { resources } from "@/lib/paid-env";
 import { digest } from "@/lib/paid";
-import { generationEnabled } from "@/lib/bailian";
+import { transportEnabled } from "@/lib/bailian";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { DB, VIDEOS } = resources();
   const token = new URL(req.url).searchParams.get("token");
   const missing = () => new Response(null, { status: 404 });
-  if (!generationEnabled() || !DB || !VIDEOS || !token || token.length !== 72) return missing();
+  if (!transportEnabled() || !DB || !VIDEOS || !token || token.length !== 72) return missing();
   const valid = await DB.prepare(
     `SELECT id FROM wan_jobs WHERE id=? AND asset_hash=? AND asset_expiry>unixepoch()
     AND state IN ('sending','polling')`,

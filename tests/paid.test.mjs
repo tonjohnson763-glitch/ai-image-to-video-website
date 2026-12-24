@@ -33,6 +33,7 @@ function setup(t) {
     "0007_auth_security",
     "0008_credits",
     "0009_paid_safety",
+    "0010_delivery",
   ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
@@ -287,7 +288,12 @@ test("admin issuance, redemption and idempotent adjustment", async (t) => {
   const { adminAction } = await import("../src/lib/admin.ts");
   const { env, balances } = setup(t);
   globalThis.fixture = env;
-  const { code } = await adminAction({ action: "code-create", credits: 75 });
+  const { code } = await adminAction({
+    action: "code-create",
+    requestId: crypto.randomUUID(),
+    reason: "test issue",
+    credits: 75,
+  });
   await redeem(env.DB, "a", code);
   const adjust = {
     action: "credits-adjust",
@@ -648,7 +654,12 @@ test("five per account, fifteen per IP, and digest plus tail", async (t) => {
   assert.equal((await req("d")).status, 429);
   assert.equal((await req("d", "other")).status, 400);
   for (const credits of [75, 150, 300, 750]) {
-    const { code } = await adminAction({ action: "code-create", credits });
+    const { code } = await adminAction({
+      action: "code-create",
+      requestId: crypto.randomUUID(),
+      reason: "test issue",
+      credits,
+    });
     const data = db.prepare("SELECT * FROM redemption_codes WHERE credits=?").get(credits);
     assert.equal(data.tail, code.slice(-4));
     assert.equal(data.code_hash, await digest(code));
@@ -719,4 +730,240 @@ test("no credential or production enablement, no charges or fallback", async (t)
   assert.equal(row(db), undefined);
   assert.deepEqual(balances(), [500, 0]);
   assert.equal(calls.length, 0);
+});
+
+const { cleanExpired } = await import("../src/lib/retention.ts");
+function clock(t, db) {
+  let now = Date.parse("2026-12-31T23:59:00+08:00");
+  t.mock.method(Date, "now", () => now);
+  db.function("unixepoch", () => now / 1000);
+  db.function("date", (stamp, offset) => {
+    assert.equal(stamp, "now");
+    assert.equal(offset, "+8 hours");
+    return new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+  });
+  return (seconds) => {
+    now += seconds * 1000;
+  };
+}
+test("23:59 Hong Kong submit, 00:01 completion, cost delta remains on original day", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  const tick = clock(t, db);
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  tick(120);
+  process.env.WAN_ADMISSION = "closed";
+  t.after(() => delete process.env.WAN_ADMISSION);
+  await processJob(env, id);
+  await processJob(env, id);
+  assert.deepEqual(balances(), [425, 0]);
+  const record = () => db.prepare("SELECT * FROM wan_cost_check").get();
+  assert.equal(record().actual_cost_fen, null);
+  assert.equal(record().budget_fen, 360);
+  const bill = { ...action(id, "wan-cost"), actualCostFen: 500 };
+  assert.ok((await adminAction(bill)).ok);
+  assert.ok((await adminAction(bill)).ok);
+  assert.equal((await adminAction({ ...bill, actualCostFen: 600 })).ok, false);
+  assert.deepEqual([record().day, record().delta_fen, record().budget_fen], ["2026-12-31", 140, 500]);
+  assert.equal(
+    new Date(row(db).terminal_at * 1000 + 28800000).toISOString().slice(0, 16),
+    "2027-01-01T00:01",
+  );
+  assert.equal(row(db).video_expires_at - row(db).terminal_at, 604800);
+  reconcile(db);
+});
+test("two unknown orders across midnight retain holds until audited disposition", async (t) => {
+  const { env, db, balances, files } = setup(t);
+  globalThis.fixture = env;
+  const tick = clock(t, db);
+  db.exec(
+    "INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('b','b','grant',150,'fixture'),('c','c','grant',150,'fixture')",
+  );
+  globalThis.fetch.mock.mockImplementation(async () => {
+    throw Error("uncertain");
+  });
+  const a = await order(env, "a", key, input),
+    b = await order(env, "b", key, input);
+  await processJob(env, a.id);
+  await processJob(env, b.id);
+  tick(86401);
+  await cleanExpired(env);
+  assert.equal(files.size, 2);
+  assert.deepEqual(balances(), [425, 75]);
+  assert.equal(
+    db
+      .prepare(
+        "SELECT sum(budget_fen) n FROM wan_cost_check WHERE day='2026-12-31' AND actual_cost_fen IS NULL",
+      )
+      .get().n,
+    720,
+  );
+  await assert.rejects(order(env, "c", key, input), /concurrency/);
+  const refund = action(a.id, "wan-refund");
+  assert.ok((await adminAction(refund)).ok);
+  assert.ok((await adminAction(refund)).ok);
+  await processJob(env, a.id);
+  assert.deepEqual(balances(), [500, 0]);
+  const c = await order(env, "c", key, input);
+  assert.equal(c.day, "2027-01-01");
+  tick(86401);
+  await cleanExpired(env);
+  assert.ok(!files.has(a.id + ".json"));
+  assert.ok(files.has(b.id + ".json"));
+  reconcile(db);
+});
+test("resume is audited, pause version cannot replay, admission stays closed", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  db.exec("UPDATE wan_health SET failures=3,paused=1");
+  const cmd = { ...action("", "wan-resume"), version: 1 };
+  process.env.WAN_ADMISSION = "closed";
+  t.after(() => delete process.env.WAN_ADMISSION);
+  assert.equal((await adminAction({ ...cmd, reason: "" })).ok, false);
+  assert.ok((await adminAction(cmd)).ok);
+  assert.equal(db.prepare("SELECT paused FROM wan_health").get().paused, 0);
+  assert.equal((await generate({ mode: "real" })).status, 503);
+  db.exec("UPDATE wan_health SET paused=1");
+  await adminAction(cmd);
+  assert.equal(db.prepare("SELECT paused FROM wan_health").get().paused, 1);
+  assert.equal(db.prepare("SELECT count(*) n FROM admin_audit WHERE action='resume'").get().n, 1);
+});
+test("cleanup at 24h and 7d, missing R2 object and D1 retry preserve ledger", async (t) => {
+  const { env, db, files, balances } = setup(t);
+  globalThis.fixture = env;
+  const tick = clock(t, db);
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  tick(16);
+  await processJob(env, id);
+  tick(86399);
+  await cleanExpired(env);
+  assert.equal(files.size, 2);
+  tick(1);
+  db.exec(
+    "CREATE TRIGGER fail_marker BEFORE UPDATE OF input_removed_at ON wan_jobs BEGIN SELECT RAISE(ABORT,'marker'); END",
+  );
+  await assert.rejects(cleanExpired(env), /marker/);
+  assert.equal(files.size, 1);
+  assert.equal(row(db).input_removed_at, null);
+  db.exec("DROP TRIGGER fail_marker");
+  await cleanExpired(env);
+  assert.ok(row(db).input_removed_at);
+  tick(6 * 86400);
+  const status = await GET(
+    { headers: new Headers(), nextUrl: new URL("https://localhost/?download") },
+    { params: Promise.resolve({ id }) },
+  );
+  assert.equal(status.status, 410);
+  await assert.rejects(
+    cleanExpired({
+      ...env,
+      DB: {
+        prepare() {
+          throw Error("offline");
+        },
+      },
+    }),
+    /offline/,
+  );
+  assert.equal(files.size, 1);
+  await cleanExpired(env);
+  await cleanExpired(env);
+  assert.equal(files.size, 0);
+  assert.deepEqual(balances(), [425, 0]);
+  reconcile(db);
+});
+test("unknown result host is quarantined without retaining a signed URL, reviewed by ID only", async (t) => {
+  const { env, db, due, balances } = setup(t);
+  globalThis.fixture = env;
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  due();
+  let downloads = 0,
+    approved = false;
+  globalThis.fetch.mock.mockImplementation(async (url, opts) => {
+    assert.notEqual(opts.method, "POST");
+    if (String(url).includes("/tasks/remote"))
+      return Response.json({
+        output: {
+          task_status: "SUCCEEDED",
+          video_url: approved
+            ? "https://video.invalid/result"
+            : "https://opaque.invalid/file?test=discard",
+        },
+      });
+    downloads++;
+    return new Response("0000ftypisom", {
+      headers: { "content-length": "12", "content-type": "video/mp4" },
+    });
+  });
+  await processJob(env, id);
+  assert.equal(downloads, 0);
+  assert.equal(row(db).review_host, "opaque.invalid");
+  assert.equal(row(db).state, "unknown");
+  assert.equal(row(db).provider_id, "remote");
+  assert.ok(!JSON.stringify(row(db)).includes("discard"));
+  assert.deepEqual(balances(), [425, 75]);
+  approved = true;
+  assert.ok((await adminAction(action(id, "wan-recheck"))).ok);
+  await processJob(env, id);
+  assert.equal(downloads, 1);
+  assert.equal(row(db).state, "completed");
+});
+for (const issue of ["redirect", "expired", "oversize", "bad mp4", "timeout"]) {
+  test("video " + issue + " never settles before verified copy", async (t) => {
+    const { env, db, due, balances, files } = setup(t);
+    globalThis.fixture = env;
+    const tick = clock(t, db);
+    const { id } = await order(env, "a", key, input);
+    await processJob(env, id);
+    due();
+    globalThis.fetch.mock.mockImplementation(async (url, opts) => {
+      assert.notEqual(opts.method, "POST");
+      if (String(url).includes("/tasks/"))
+        return Response.json({
+          output: { task_status: "SUCCEEDED", video_url: "https://video.invalid/file" },
+        });
+      if (issue === "timeout") throw new DOMException("timeout", "TimeoutError");
+      if (issue === "redirect") return Response.redirect("https://127.0.0.1");
+      if (issue === "expired") return new Response(null, { status: 403 });
+      return new Response("bad container", {
+        headers: {
+          "content-type": "video/mp4",
+          "content-length": issue === "oversize" ? "33554433" : "13",
+        },
+      });
+    });
+    if (issue === "timeout") {
+      await assert.rejects(processJob(env, id), /temporary/);
+      assert.equal(row(db).state, "copying");
+      tick(86401);
+      await cleanExpired(env);
+      assert.ok(files.has(id + ".json"));
+      assert.ok((await adminAction(action(id, "wan-recheck"))).ok);
+    } else {
+      await processJob(env, id);
+      assert.equal(row(db).state, "unknown");
+    }
+    assert.deepEqual(balances(), [425, 75]);
+    assert.equal(row(db).result_url, null);
+  });
+}
+
+test("orphan sweep skips fresh, unrelated and referenced inputs", async (t) => {
+  const { env, files } = setup(t);
+  const { id } = await order(env, "a", key, input);
+  const old = "hw-" + crypto.randomUUID() + ".json",
+    fresh = "hw-" + crypto.randomUUID() + ".json";
+  for (const k of [old, fresh, "other.json"]) files.set(k, "unused");
+  env.VIDEOS.list = async () => ({
+    objects: [...files.keys()].map((key) => ({
+      key,
+      uploaded: key === fresh ? new Date() : new Date(0),
+    })),
+    truncated: false,
+  });
+  await cleanExpired(env);
+  assert.ok(!files.has(old) && files.has(fresh) && files.has("other.json") && files.has(id + ".json"));
 });

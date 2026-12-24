@@ -6,7 +6,7 @@ type Row = Record<string, unknown>;
 interface Data {
   configured: boolean;
   overview?: { mode: string; providers: Record<string, boolean>; database: string | null; counts: Record<string, number | null>; mail?: { configured: boolean; pending: number; failed: number; sent: number }; turnstileConfigured?: boolean };
-  wanJobs?: Row[]; users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[]; moderationLogs?: Row[]; mailJobs?: Row[];
+  wanHealth?:Row; wanJobs?: Row[]; users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[]; moderationLogs?: Row[]; mailJobs?: Row[];
   error?: string;
 }
 
@@ -46,10 +46,12 @@ export default function AdminPage() {
   }, [load]);
 
   const act = async (body: Row) => {
+    const reason=body.reason??window.prompt("填写管理员操作原因");
+    if(!reason)return null;
     const res = await fetch("/api/admin", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-admin-secret": secret },
-      body: JSON.stringify(body),
+      headers: { "content-type": "application/json","x-keylife-admin":"write", "x-admin-secret": secret },
+      body: JSON.stringify({requestId:crypto.randomUUID(),...body,reason}),
     });
     const json = (await res.json()) as { ok: boolean; error?: string; code?: string };
     if (!json.ok) { setMsg(json.error ?? "操作失败"); return null; }
@@ -141,12 +143,19 @@ export default function AdminPage() {
       )}
 
       {tab === "生成任务" && <div className="mt-4">
-        {table(data.wanJobs ?? [], ["id","provider_id","state","resolution","credits","reserved_cost_fen","actual_cost_fen","cost_status","reason"])}
+        <p>HappyWan · {data.wanHealth?.paused ? "已暂停" : "未暂停"} · 连续故障 {s(data.wanHealth?.failures)} 次。解除暂停不会打开生成总开关。</p>
+        {Boolean(data.wanHealth?.paused) && <button className="p-3" onClick={()=>void act({action:"wan-resume",version:data.wanHealth?.pause_version})}>解除模型暂停</button>}
+        {table(data.wanJobs ?? [], ["id","provider_id","state","copy_seconds","resolution","day","frozen","reserved_cost_fen","actual_cost_fen","cost_status","review_host","reason"])}
+        <button className="p-3" onClick={()=>{
+          const jobId=window.prompt("输入已核对供应商账单的任务号");
+          const raw=jobId && window.prompt("实际成本（整数分），未确认请取消");
+          if(raw && /^\d+$/.test(raw) && confirm("确认后不可覆盖，继续吗？"))void act({action:"wan-cost",jobId,actualCostFen:Number(raw)});
+        }}>确认实际成本</button>
         <button className="p-3" onClick={()=>{
           const jobId=window.prompt("仅重查已受理的异常任务或重试转存，输入任务号");
           const reason=jobId && window.prompt("核查原因");
           if(reason) void act({action:"wan-recheck",jobId,reason,requestId:crypto.randomUUID()});
-        }}>重查原任务</button>
+        }}>重查原任务 / 重试停滞转存</button>
         {table(data.tasks ?? [], ["created_at", "model", "mode", "status", "progress", "prompt", "error"])}</div>}
       {tab === "图片任务" && <div className="mt-4">{table(data.imageTasks ?? [], ["created_at", "aspect", "speed", "mode", "status", "prompt", "error"])}</div>}
 
