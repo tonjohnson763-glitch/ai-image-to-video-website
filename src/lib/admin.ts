@@ -1,11 +1,7 @@
 // 管理员后台：口令校验（env ADMIN_SECRET）+ 后台数据读写。
 // 未设 ADMIN_SECRET 时后台锁定，不暴露任何数据。口令只在 Cloudflare Secret 里填，勿发聊天/勿提交 Git。
 import { getDb, getDatabaseKind, listModerationLogs } from "@/lib/db";
-import { getMode } from "@/lib/kling";
-import { isSeedanceConfigured } from "@/lib/seedance";
-import { isApimodelsConfigured } from "@/lib/apimodels";
-import { isBailianConfigured } from "@/lib/bailian";
-import { isKlingConfigured } from "@/lib/kling";
+import { wanReady } from "@/lib/paid-env";
 import { isMjConfigured } from "@/lib/mj";
 import { isDeepSeekConfigured } from "@/lib/deepseek";
 import { listMailJobs, mailQueueStats, retryPendingMail } from "@/lib/mail";
@@ -73,11 +69,10 @@ export async function adminOverview() {
     } catch { /* 表未建 */ }
   }
   return {
-    mode: getMode(),
+    mode: wanReady()?"bailian":"mock",
     providers: {
-      seedance: isSeedanceConfigured() || isApimodelsConfigured(),
-      apimodels: isApimodelsConfigured(), kling: isKlingConfigured(),
-      bailian: isBailianConfigured(), mj: isMjConfigured(), deepseek: isDeepSeekConfigured(),
+      seedance:false, apimodels:false, kling:false,
+      bailian: wanReady(), mj: isMjConfigured(), deepseek: isDeepSeekConfigured(),
     },
     database: kind, counts,
     mail: await mailQueueStats(),
@@ -140,13 +135,18 @@ export async function adminAction(body: Record<string, unknown>): Promise<{ ok: 
     if (action === "credits-adjust") {
       const delta = Math.trunc(Number(body.delta) || 0);
       if (!body.userId || delta === 0) return { ok: false, error: "用户和积分变化必填" };
-      await db.prepare("UPDATE users SET credits = MAX(0, credits + ?) WHERE id=?").bind(delta, String(body.userId)).run();
+      const ref=String(body.requestId ?? "");
+      if(!/^[a-f0-9-]{36}$/.test(ref) || !Number.isSafeInteger(delta))
+        return {ok:false,error:"调账请求无效"};
+      await db.prepare(`INSERT INTO credit_ledger(user_id,ref,kind,amount)
+        VALUES(?,?,?,?) ON CONFLICT(ref,kind) DO NOTHING`)
+        .bind(String(body.userId),ref,delta>0?"grant":"remove",Math.abs(delta)).run();
       return { ok: true };
     }
     if (action === "code-create") {
       const credits = Math.trunc(Number(body.credits) || 0);
-      if (credits <= 0) return { ok: false, error: "积分必须大于 0" };
-      const raw = [...crypto.getRandomValues(new Uint8Array(8))]
+      if (!Number.isSafeInteger(credits) || credits <= 0) return { ok: false, error: "积分必须大于 0" };
+      const raw = [...crypto.getRandomValues(new Uint8Array(24))]
         .map((b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("");
       const code = `KL-${raw.slice(0, 4)}-${raw.slice(4)}`;
       await db.prepare(

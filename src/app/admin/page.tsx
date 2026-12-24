@@ -132,8 +132,8 @@ export default function AdminPage() {
             <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-3 text-sm">
               <span className="min-w-0 break-all sm:min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
               <span className="text-neutral-500">{s(u.created_at).slice(0, 10)} · {u.email_verified_at ? "已验证" : "未验证"}</span>
-              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", userId: u.id, delta: 100 }); }}>+100</button>
-              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", userId: u.id, delta: -100 }); }}>-100</button>
+              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", requestId: crypto.randomUUID(), userId: u.id, delta: 100 }); }}>+100</button>
+              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", requestId: crypto.randomUUID(), userId: u.id, delta: -100 }); }}>-100</button>
             </div>
           ))}
           {(data.users ?? []).length === 0 && <p className="text-neutral-400">暂无注册用户</p>}
@@ -203,7 +203,7 @@ export default function AdminPage() {
             {newCode && <span className="text-amber-300">新码（只显示一次）：{newCode}</span>}
           </div>
           <div className="mt-3">{table(data.codes ?? [], ["created_at", "credits", "used_by", "used_at"])}</div>
-          <p className="mt-2 text-xs text-neutral-500">兑换码库里只存哈希；用户兑换入口待接支付/账号积分时开通。</p>
+          <p className="mt-2 text-xs text-neutral-500">兑换码库里只存哈希；启用积分服务后，已验证用户可在首页兑换。</p>
         </div>
       )}
     </main>

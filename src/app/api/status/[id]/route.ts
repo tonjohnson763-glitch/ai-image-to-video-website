@@ -9,16 +9,24 @@ import { mockState } from "@/lib/mock";
 import { queryKlingTask } from "@/lib/kling";
 import { querySeedanceTask } from "@/lib/seedance";
 import { queryApimodelsTask } from "@/lib/apimodels";
-import { queryBailianTask } from "@/lib/bailian";
+import { getCurrentUser } from "@/lib/auth";
+import { bindings } from "@/lib/paid-env";
 import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
 
 function respond(task: Task) {
   return NextResponse.json({
-    id: task.id, status: task.status, progress: task.progress,
-    videoUrl: task.videoUrl, error: task.error, prompt: task.prompt,
-    duration: task.duration, aspect: task.aspect, mode: task.mode, model: task.model ?? null,
+    id: task.id,
+    status: task.status,
+    progress: task.progress,
+    videoUrl: task.videoUrl,
+    error: task.error,
+    prompt: task.prompt,
+    duration: task.duration,
+    aspect: task.aspect,
+    mode: task.mode,
+    model: task.model ?? null,
     createdAt: task.createdAt,
   });
 }
@@ -33,11 +41,43 @@ async function persist(id: string, patch: Partial<Task>, fallback: Task): Promis
 }
 
 // 注意：本版 Next.js 里动态路由的 params 是 Promise，必须 await。
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (id.startsWith("bailian.")) return new Response(null, { status: 404 });
+  if (id.startsWith("hw-")) {
+    const user = await getCurrentUser(_req);
+    const env = bindings();
+    const job =
+      user &&
+      env &&
+      (await env.DB.prepare("SELECT state,created FROM wan_jobs WHERE id=? AND user_id=?")
+        .bind(id, user.id)
+        .first<{ state: string; created: number }>());
+    if (!job || !env) return new Response(null, { status: 404 });
+    const complete = job.state === "completed";
+    if (_req.nextUrl.searchParams.has("download")) {
+      const file = complete && (await env.VIDEOS.get(id + ".mp4"));
+      if (!file) return new Response(null, { status: 404 });
+      return new Response(file.body, {
+        headers: {
+          "Content-Type": "video/mp4",
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    return NextResponse.json({
+      id,
+      mode: "bailian",
+      model: "happywan",
+      duration: 5,
+      status: complete || job.state === "failed" ? job.state : "processing",
+      progress: complete ? 100 : 45,
+      createdAt: new Date(job.created * 1000).toISOString(),
+      videoUrl: complete ? `/api/status/${id}?download=1` : null,
+      error: job.state === "failed" ? "生成失败，积分已退还" : null,
+    });
+  }
   let task = getTask(id);
   // 内存里没有、或只有从 id 还原的任务壳（prompt 为空）时，先查数据库拿完整记录
   if (!task || !task.prompt) {
@@ -65,16 +105,21 @@ export async function GET(
     return respond(await persist(id, failed, task));
   }
   try {
-    const r = task.mode === "apimodels"
-      ? await queryApimodelsTask(task.providerTaskId)
-      : task.mode === "bailian"
-      ? await queryBailianTask(task.providerTaskId)
-      : task.mode === "seedance"
-      ? await querySeedanceTask(task.providerTaskId, (task.model ?? "").includes("flash"))
-      : await queryKlingTask(task.providerTaskId);
+    const r =
+      task.mode === "apimodels"
+        ? await queryApimodelsTask(task.providerTaskId)
+        : task.mode === "bailian"
+          ? { status: "failed" as const, videoUrl: null, error: "旧任务不可用" }
+          : task.mode === "seedance"
+            ? await querySeedanceTask(task.providerTaskId, (task.model ?? "").includes("flash"))
+            : await queryKlingTask(task.providerTaskId);
     if (r.status === "completed") {
-      const done = { status: "completed" as const, progress: 100, videoUrl: r.videoUrl,
-        error: r.videoUrl ? null : "模型服务返回成功但没有视频地址" };
+      const done = {
+        status: "completed" as const,
+        progress: 100,
+        videoUrl: r.videoUrl,
+        error: r.videoUrl ? null : "模型服务返回成功但没有视频地址",
+      };
       return respond(await persist(id, done, task));
     }
     if (r.status === "failed") {
@@ -86,8 +131,10 @@ export async function GET(
     const processing = { status: "processing" as const, progress };
     return respond(await persist(id, processing, task));
   } catch (e) {
-    const failed = { status: "failed" as const,
-      error: e instanceof Error ? e.message : "查询模型任务时出错" };
+    const failed = {
+      status: "failed" as const,
+      error: e instanceof Error ? e.message : "查询模型任务时出错",
+    };
     return respond(await persist(id, failed, task));
   }
 }

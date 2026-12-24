@@ -286,7 +286,7 @@ return;
 if (mode === "video") {
 // 视频模式：助手内直连视频生成 API（Seedance/Kling/Wan 按所选模型），首帧图可选
 if (!quotaCheck("i2v-quota")) { appendMsgs(userMsg, { role: "ai", text: "今日免费视频次数已用完（每天 3 次），明天再来。", mode }); return; }
-const modelName = videoModel === "kling-3.0" ? "Kling 3.0" : videoModel === "wan2.2" ? "Wan2.2 百炼" : videoModel.includes("flash") ? "Seedance 2.5 Flash" : "Seedance 2.5";
+const modelName = videoModel === "kling-3.0" ? "Kling 3.0" : videoModel.includes("flash") ? "Seedance 2.5 Flash" : "Seedance 2.5";
 const aiId = appendMsgs({ ...userMsg, attachName: attach?.name }, { role: "ai", text: `🎬 ${modelName} 正在生成视频…${attach ? "" : "（未上传首帧，用底图生成）"}`, mode, progress: 3 });
 setSending(true);
 try {
@@ -526,7 +526,7 @@ className={`min-h-11 flex-1 whitespace-nowrap rounded-full py-2 text-sm transiti
 </div>
 {mode === "video" && (
 <div className="mb-2 flex flex-wrap gap-1.5">
-{[["seedance-2.5", "Seedance 2.5"], ["seedance-2.5-flash", "SD Flash"], ["kling-3.0", "Kling 3.0"], ["wan2.2", "Wan 百炼"]].map(([id, label]) => (
+{[["seedance-2.5", "Seedance 2.5"], ["seedance-2.5-flash", "SD Flash"], ["kling-3.0", "Kling 3.0"]].map(([id, label]) => (
 <button key={id} type="button" onClick={() => setVideoModel(id)}
 className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3 py-2 text-sm ${videoModel === id ? "bg-blue-600 text-white" : "bg-white/5 text-neutral-400"}`}>{label}</button>))}
 {[5, 10].map((d) => (

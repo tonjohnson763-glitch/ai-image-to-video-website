@@ -116,7 +116,13 @@ export default function Home() {
   const [modelId, setModelId] = useState("seedance-2.5");
   const [providers, setProviders] = useState<{seedance:boolean;kling:boolean;wan:boolean}>({seedance:false,kling:false,wan:false});
   const selectedProvider = VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
-  const mode: "mock" | "kling" | "seedance" = providers[selectedProvider] && selectedProvider!=="wan" ? selectedProvider : "mock";
+  const mode = providers[selectedProvider] ? selectedProvider : "mock";
+  const [prices,setPrices] = useState<Record<string,number>>({});
+  function quote(id:string, seconds:number) {
+    return prices[id] ?? videoCredits(id,seconds);
+  }
+  const requestKey = useRef("");
+
   const [generating, setGenerating] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [status, setStatus] = useState<TaskStatus | null>(null);
@@ -165,7 +171,8 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/mode")
       .then((r) => r.json())
-      .then((d: { mode?: "mock" | "kling"; label?: string; providers?: {seedance:boolean;kling:boolean;wan:boolean} }) => {
+      .then((d: { videoModels?: typeof VIDEO_MODELS; providers?: {seedance:boolean;kling:boolean;wan:boolean} }) => {
+        if (d.videoModels) setPrices(Object.fromEntries(d.videoModels.filter(m=>m.provider==="wan").map(m=>[m.id,m.credits5s])));
         if (d.providers) setProviders(d.providers);
       })
       .catch(() => {});
@@ -240,6 +247,8 @@ export default function Home() {
           mode?: string;
           createdAt?: string;
         };
+        if(taskId.startsWith("hw-") && (data.status==="completed" || data.status==="failed"))
+          void fetch("/api/auth/me").then(r=>r.json()).then(d=>handleAuthChange(d.user)).catch(()=>{});
         if (data.status) setStatus(data.status);
         if (typeof data.progress === "number") setProgress(data.progress);
         if (data.status === "completed") {
@@ -289,13 +298,14 @@ export default function Home() {
       setError("请填写画面描述（提示词）");
       return;
     }
-    if (remaining <= 0) {
+    if (mode !== "wan" && remaining <= 0) {
       setError(`今日免费次数已用完（每天 ${DAILY_LIMIT} 次），明天再来`);
       return;
     }
     setError(null);
     setVideoUrl(null);
     setProgress(0);
+    setTaskId(null);
     setStatus("queued");
     setGenerating(true);
 
@@ -306,16 +316,24 @@ export default function Home() {
     form.append("image", imageFile);
     form.append("prompt", finalPrompt);
     form.append("negativePrompt", negativePrompt.trim());
-    form.append("duration", String(duration));
+    form.append("duration", selectedProvider==="wan"?"5":String(duration));
     form.append("aspect", aspect);
     form.append("model", modelId);
+    form.append("expectedCredits", String(mode==="wan"?quote(modelId,5):0));
 
     try {
-      const res = await fetch("/api/generate", { method: "POST", body: form });
+      requestKey.current ||= crypto.randomUUID();
+      const res = await fetch("/api/generate", { method: "POST", body: form,
+        headers:{"Idempotency-Key":requestKey.current} });
       const data = (await res.json()) as { id?: string; error?: string };
+      if(res.status<500) requestKey.current="";
       if (!res.ok || !data.id) {
         setGenerating(false);
         setError(data.error ?? "提交失败，请重试");
+        return;
+      }
+      if (data.id.startsWith("hw-")) {
+        setTaskId(data.id);
         return;
       }
       // 提交成功才扣一次免费额度
@@ -350,7 +368,7 @@ export default function Home() {
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFAA0A] text-lg font-black text-black">K</span>
           <div>
             <h1 className="truncate text-[15px] font-semibold leading-tight md:text-lg">未命名项目 · 图生视频</h1>
-            <p className="hidden text-xs text-[#85858B] sm:block">多模型聚合创作台 · 演示定价，未接支付</p>
+            <p className="hidden text-xs text-[#85858B] sm:block">多模型聚合创作台 · 兑换积分，未接支付</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -362,6 +380,17 @@ export default function Home() {
           <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-neutral-200 md:inline-flex">
             ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
           </span>
+          {user && <button type="button" onClick={async()=>{
+            const code=window.prompt("输入一次性积分兑换码（1 元 = 10 积分）");
+            if(!code) return;
+            try {
+              const res=await fetch("/api/credits",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
+              const data=await res.json();
+              if(!res.ok) return setToast({msg:data.error,kind:"error"});
+              handleAuthChange((await (await fetch("/api/auth/me")).json()).user);
+              setToast({msg:"兑换已确认",kind:"info"});
+            } catch {setToast({msg:"请用相同兑换码重试",kind:"error"});}
+          }}>兑换</button>}
           <AuthBar user={user} onAuthChange={handleAuthChange} />
         </div>
       </header>
@@ -469,13 +498,13 @@ export default function Home() {
         <div className="scroll-mb-24 rounded-3xl border border-[#303034] bg-[#171719] p-3 shadow-2xl sm:p-5">
           <div className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {VIDEO_MODELS.map((m) => (
-              <button key={m.id} type="button" onClick={() => setModelId(m.id)}
+              <button key={m.id} type="button" onClick={() => {setModelId(m.id); if(m.provider==="wan") setDuration(5);}}
                 className={`min-h-11 shrink-0 rounded-full border px-3.5 py-2 text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] font-semibold text-amber-100" : "border-[#303034] bg-white/5 text-[#85858B] hover:border-white/30 hover:text-neutral-200"}`}>
-                {m.name}{m.badge ? ` · ${m.badge}` : ""}{providers[m.provider] ? " · 已接通" : ""} · {videoCredits(m.id, duration)}⚡
+                {m.name}{m.badge ? ` · ${m.badge}` : ""}{providers[m.provider] ? " · 已接通" : ""} · {quote(m.id, duration)}⚡
               </button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · 积分⚡为演示标价，未接支付不扣费</p>
+          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {mode==="wan"?"先冻结积分，成功扣除，失败退还":"演示模式不扣费"}</p>
 
           <textarea
             id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -503,7 +532,7 @@ export default function Home() {
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {([5, 10] as const).map((d) => (
-              <button key={d} type="button" onClick={() => setDuration(d)}
+              <button key={d} disabled={selectedProvider==="wan" && d!==5} type="button" onClick={() => setDuration(d)}
                 className={`min-h-11 rounded-full px-4 py-2 text-sm ${duration === d ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
             ))}
             {(["9:16", "16:9"] as const).map((a) => (
@@ -524,11 +553,11 @@ export default function Home() {
           </label>
 
           <div className="sticky bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 mt-4 flex flex-wrap items-center gap-3 rounded-full bg-[#171719]/90 p-1 backdrop-blur sm:static sm:bg-transparent sm:p-0 md:mt-5 md:gap-4">
-            <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || remaining <= 0}
+            <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || (mode !== "wan" && remaining <= 0)}
               className={`h-12 w-full rounded-full bg-[#FFAA0A] ${status==="completed"?"kl-success":status==="failed"?"kl-error":""} px-10 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,170,10,0.25)] transition hover:bg-[#ffb52e] sm:w-auto disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-[#a7a7ad]`}>
-              {generating ? "生成中…" : remaining <= 0 ? "今日免费次数已用完" : `✦ 生成 · ${videoCredits(modelId, duration)}⚡`}
+              {generating ? "生成中…" : (mode !== "wan" && remaining <= 0) ? "今日免费次数已用完" : `✦ 生成 · ${quote(modelId, duration)}⚡`}
             </button>
-            <p className="hidden text-xs text-[#85858B] sm:block">本次消耗 1 次免费次数 · 未接密钥时演示模式返回示例视频</p>
+            <p className="hidden text-xs text-[#85858B] sm:block">{mode==="wan"?"1 元 = 10 积分":"本次消耗 1 次免费次数 · 返回示例视频"}</p>
           </div>
           {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
         </div>

@@ -2,6 +2,13 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "ai-image-to-video-website",
   "main": ".open-next/worker.js",
+  // 待 Jordan 批准后将 main 改为 worker.js，并同时启用以下声明。R2 必须私有。
+  // "r2_buckets": [{"binding":"VIDEOS","bucket_name":"keylife-videos"}],
+  // "queues": {
+  //   "producers":[{"binding":"WAN_QUEUE","queue":"keylife-wan"}],
+  //   "consumers":[{"queue":"keylife-wan","max_batch_size":1,"max_retries":5}]
+  // },
+  // "triggers":{"crons":["* * * * *"]},
   "compatibility_date": "2026-12-11",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
