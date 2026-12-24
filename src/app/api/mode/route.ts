@@ -13,7 +13,9 @@ export async function GET() {
   const prices = db
     ? (
         await db
-          .prepare("SELECT resolution,credits FROM model_prices WHERE model='happywan' AND duration=5")
+          .prepare(
+            "SELECT resolution,credits FROM model_prices WHERE model='happywan' AND duration=5 AND (SELECT paused FROM wan_health WHERE id=1)=0",
+          )
           .bind()
           .all<{ resolution: string; credits: number }>()
       ).results

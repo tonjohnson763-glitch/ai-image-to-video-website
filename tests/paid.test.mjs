@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 
 registerHooks({
   resolve(name, ctx, next) {
-    return next(name === "./bailian" ? name + ".ts" : name, ctx);
+    return next(["./bailian", "./paid", "./paid-env"].includes(name) ? name + ".ts" : name, ctx);
   },
 });
 const { isBailianConfigured, submitBailianWan } = await import("../src/lib/bailian.ts");
@@ -21,15 +21,22 @@ const input = {
 };
 
 function setup(t) {
+  process.env.NODE_ENV = "test";
   process.env.DASHSCOPE_API_KEY = "mock";
   process.env.DASHSCOPE_WORKSPACE_ID = "ws-test";
   delete process.env.DASHSCOPE_REGION;
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
-  for (const file of ["0001_init", "0002_auth", "0007_auth_security", "0008_credits"])
+  for (const file of [
+    "0001_init",
+    "0002_auth",
+    "0007_auth_security",
+    "0008_credits",
+    "0009_paid_safety",
+  ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
-    VALUES ('a','a','','','','yes',500),('b','b','','','','yes',0)`);
+    VALUES ('a','a','','','','yes',0),('b','b','','','','yes',0),('c','c','','','','yes',0); INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('a','initial','grant',500,'seed')`);
   const files = new Map(),
     queue = [],
     calls = [];
@@ -62,14 +69,16 @@ function setup(t) {
       return Response.json({
         output: {
           task_status: mock.state,
-          video_url: "https://example.aliyuncs.com/movie",
+          video_url: "https://video.invalid/movie",
         },
       });
-    return new Response("movie", { headers: { "Content-Type": "video/mp4" } });
+    return new Response("0000ftypisom", {
+      headers: { "Content-Type": "video/mp4", "content-length": "12" },
+    });
   });
   const balances = () =>
     Object.values(db.prepare("SELECT credits,frozen FROM users WHERE id='a'").get());
-  const due = () => db.exec("UPDATE wan_jobs SET next_poll=0 WHERE state='polling'");
+  const due = () => db.exec("UPDATE wan_jobs SET next_poll=0 WHERE state IN ('polling','copying')");
   return { env, db, balances, files, calls, queue, mock, due };
 }
 test("one redemption, replay and immutable ledger", async (t) => {
@@ -77,7 +86,7 @@ test("one redemption, replay and immutable ledger", async (t) => {
   db.prepare("INSERT INTO redemption_codes(id,code_hash,credits,created_at) VALUES('v',?,75,'')").run(
     await digest("voucher"),
   );
-  await Promise.all([1, 2].map(() => redeem(env.DB, "a", "voucher")));
+  await Promise.all(Array.from({ length: 50 }, () => redeem(env.DB, "a", "voucher")));
   assert.ok(!(await redeem(env.DB, "b", "voucher")));
   assert.deepEqual(balances(), [575, 0]);
   assert.throws(() => db.exec("DELETE FROM credit_ledger"), /immutable/);
@@ -114,7 +123,7 @@ test("unverified and insufficient balance", async (t) => {
   for (const user of ["a", "b"]) await assert.rejects(order(env, user, key, input), /balance/);
   assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
 });
-test("daily cap including failed jobs, server price", async (t) => {
+test("concurrency after refund, server price", async (t) => {
   const { env, balances, mock, due } = setup(t);
   const high = { ...input, resolution: "720P", credits: 1, cost_fen: 1 };
   const { id } = await order(env, "a", key, high);
@@ -123,12 +132,12 @@ test("daily cap including failed jobs, server price", async (t) => {
   due();
   await processJob(env, id);
   await order(env, "a", key + "2", high);
-  await assert.rejects(order(env, "a", key + "3", high), /budget/);
+  await assert.rejects(order(env, "a", key + "3", high), /concurrency/);
   assert.deepEqual(balances(), [350, 150]);
 });
 test("duplicate submit, poll, R2 delivery and snapshot settlement", async (t) => {
   const { env, db, calls, balances, files, queue, mock, due } = setup(t);
-  const [a, b] = await Promise.all([1, 2].map(() => order(env, "a", key, input)));
+  const [a, b] = await Promise.all(Array.from({ length: 20 }, () => order(env, "a", key, input)));
   assert.equal(a.id, b.id);
   await assert.rejects(order(env, "a", key, { ...input, prompt: "different" }), /conflict/);
   assert.deepEqual(balances(), [425, 75]);
@@ -137,7 +146,11 @@ test("duplicate submit, poll, R2 delivery and snapshot settlement", async (t) =>
   await Promise.all([run(), run()]);
   assert.equal(calls.length, 1);
   assert.equal(new URL(calls[0][0]).host, "ws-test.cn-hongkong.maas.aliyuncs.com");
-  assert.deepEqual(JSON.parse(calls[0][1].body).parameters, { duration: 5, resolution: "480P" });
+  assert.deepEqual(JSON.parse(calls[0][1].body).parameters, {
+    ratio: "adaptive",
+    duration: 5,
+    resolution: "480P",
+  });
   assert.deepEqual(queue, [[a.id], [a.id, { delaySeconds: 15 }]]);
   mock.state = "RUNNING";
   due();
@@ -147,18 +160,18 @@ test("duplicate submit, poll, R2 delivery and snapshot settlement", async (t) =>
   due();
   await Promise.all([run(), run()]);
   await run();
-  assert.equal(files.get(a.id + ".mp4"), "movie");
+  assert.equal(files.get(a.id + ".mp4"), "0000ftypisom");
   assert.deepEqual(balances(), [425, 0]);
   assert.deepEqual(
     db
       .prepare("SELECT kind FROM credit_ledger ORDER BY id")
       .all()
       .map((x) => x.kind),
-    ["hold", "settle"],
+    ["grant", "hold", "settle"],
   );
   assert.equal(calls.length, 4);
 });
-for (const reason of ["timeout", "FAILED", "lost response", "queue failure"])
+for (const reason of ["FAILED", "queue failure"])
   test(reason + " refunds once", async (t) => {
     const { env, db, balances, mock, due } = setup(t);
     if (reason === "queue failure")
@@ -166,13 +179,10 @@ for (const reason of ["timeout", "FAILED", "lost response", "queue failure"])
         throw Error();
       };
     const result = await order(env, "a", key, input).catch(() => null);
-    if (reason === "lost response")
-      globalThis.fetch.mock.mockImplementation(async () => {
-        throw Error();
-      });
+
     if (result) {
       await processJob(env, result.id);
-      if (reason === "timeout") db.exec("UPDATE wan_jobs SET created=0");
+
       mock.state = "FAILED";
       due();
       await processJob(env, result.id);
@@ -186,10 +196,11 @@ for (const reason of ["timeout", "FAILED", "lost response", "queue failure"])
 const stubs = {
   "next/server": "export const NextRequest=Request, NextResponse=Response",
   "@opennextjs/cloudflare": "export const getCloudflareContext=()=>({env:globalThis.fixture})",
-  "@/lib/auth": `export const getCurrentUser=async req=>({id:req.headers.get("user")||"a",verified:!req.headers.has("unverified")});
-    export const requireVerified=u=>u.verified?null:{status:403,error:"verify"}`,
-  "@/lib/mail": "export const listMailJobs=()=>[], mailQueueStats=()=>null, retryPendingMail=()=>null",
-  "@/lib/db": `export const getDb=async()=>globalThis.fixture.DB,getDatabaseKind=()=>"d1",listModerationLogs=()=>[], saveTaskToDb=async()=>{},saveModerationLog=async()=>{},
+  "@/lib/auth": `export const getCurrentUser=async req=>req.headers.has("guest")?null:({id:req.headers.get("user")||"a",verified:!req.headers.has("unverified")});
+    export const requireVerified=u=>!u?{status:401,error:"login"}:u.verified?null:{status:403,error:"verify"}`,
+  "@/lib/mail":
+    "export const enqueueMail=async(e,p,s,b)=>{globalThis.mail=b},siteUrl=()=>'https://local.invalid',mailSendStats=async()=>({lastHour:0,lastDay:0}),listMailJobs=()=>[], mailQueueStats=()=>null, retryPendingMail=()=>null",
+  "@/lib/db": `export const getDb=async()=>globalThis.fixture.DB,getDatabaseKind=()=>"d1",listUserTasks=async()=>[],listModerationLogs=()=>[], saveTaskToDb=async()=>{},saveModerationLog=async()=>{},
     getTaskFromDb=async()=>null,updateTaskInDb=async()=>{},hasDatabase=async()=>true`,
   "@/lib/mj": "export const isMjConfigured=()=>false",
   "@/lib/deepseek": "export const isDeepSeekConfigured=()=>false",
@@ -207,9 +218,13 @@ const { POST } = await import("../src/app/api/generate/route.ts");
 const { GET } = await import("../src/app/api/status/[id]/route.ts");
 const mode = await import("../src/app/api/mode/route.ts");
 const credits = await import("../src/app/api/credits/route.ts");
+const { default: sharp } = await import("sharp");
+const frame = await sharp({ create: { width: 320, height: 256, channels: 3, background: "white" } })
+  .png()
+  .toBuffer();
 function generate(fields = {}, headers = {}) {
   const form = new FormData();
-  form.set("image", new File(["frame"], "frame.png", { type: "image/png" }));
+  form.set("image", new File([frame], "frame.png", { type: "image/png" }));
   for (const [k, v] of Object.entries({
     model: "happywan",
     prompt: "sunrise",
@@ -230,7 +245,8 @@ test("unconfigured route returns demo and reports disconnected", async (t) => {
   globalThis.fixture = env;
   delete process.env.DASHSCOPE_WORKSPACE_ID;
   assert.equal((await (await mode.GET()).json()).providers.wan, false);
-  assert.equal((await (await generate()).json()).mode, "mock");
+  assert.equal((await generate()).status, 503);
+  assert.equal((await (await generate({ mode: "demo" })).json()).mode, "mock");
   assert.equal(calls.length, 0);
 });
 test("route blocks overrides, stale price and unverified session", async (t) => {
@@ -257,7 +273,7 @@ test("owner-only R2 download, no upstream URL", async (t) => {
   await processJob(env, id);
   assert.equal((await (await read("a")).json()).videoUrl, "/api/status/" + id + "?download=1");
   assert.equal((await read("b", "?download")).status, 404);
-  assert.equal(await (await read("a", "?download")).text(), "movie");
+  assert.equal(await (await read("a", "?download")).text(), "0000ftypisom");
 });
 test("redemption attempt throttle", async (t) => {
   const { env } = setup(t);
@@ -273,7 +289,13 @@ test("admin issuance, redemption and idempotent adjustment", async (t) => {
   globalThis.fixture = env;
   const { code } = await adminAction({ action: "code-create", credits: 75 });
   await redeem(env.DB, "a", code);
-  const adjust = { action: "credits-adjust", userId: "a", requestId: crypto.randomUUID(), delta: -100 };
+  const adjust = {
+    action: "credits-adjust",
+    reason: "reviewed",
+    userId: "a",
+    requestId: crypto.randomUUID(),
+    delta: -100,
+  };
   await adminAction(adjust);
   await adminAction(adjust);
   assert.deepEqual(balances(), [475, 0]);
@@ -300,10 +322,10 @@ test("worker crash after claiming submission never repeats POST", async (t) => {
   const { id } = await order(env, "a", key, input);
   db.exec("UPDATE wan_jobs SET state='sending'");
   await processJob(env, id);
-  db.exec("UPDATE wan_jobs SET created=0");
+  t.mock.method(Date, "now", () => 4102444800000);
   await processJob(env, id);
   assert.equal(calls.length, 0);
-  assert.deepEqual(balances(), [500, 0]);
+  assert.deepEqual(balances(), [425, 75]);
 });
 test("720P quote comes from D1, payload ignores client parameters", async (t) => {
   const { env, db, balances, calls } = setup(t);
@@ -320,6 +342,381 @@ test("720P quote comes from D1, payload ignores client parameters", async (t) =>
     })
   ).json();
   await processJob(env, id);
-  assert.deepEqual(JSON.parse(calls[0][1].body).parameters, { duration: 5, resolution: "720P" });
+  assert.deepEqual(JSON.parse(calls[0][1].body).parameters, {
+    ratio: "adaptive",
+    duration: 5,
+    resolution: "720P",
+  });
   assert.deepEqual(balances(), [345, 155]);
+});
+const { adminAction } = await import("../src/lib/admin.ts");
+const row = (db) => db.prepare("SELECT * FROM wan_jobs ORDER BY rowid DESC LIMIT 1").get();
+const reconcile = (db) =>
+  assert.equal(
+    db
+      .prepare(
+        "SELECT count(*) n FROM credit_check WHERE credits<>ledger_available OR frozen<>ledger_frozen",
+      )
+      .get().n,
+    0,
+  );
+const action = (jobId, action) => ({
+  action,
+  jobId,
+  requestId: crypto.randomUUID(),
+  reason: "verified incident",
+});
+for (const [resolution, credits, model, reserved] of [
+  ["480P", 75, 300, 360],
+  ["720P", 150, 600, 720],
+]) {
+  test(resolution + " independent cost snapshot", async (t) => {
+    const { env, db } = setup(t);
+    await order(env, "a", key, { ...input, resolution });
+    db.exec("UPDATE model_prices SET credits=900,output_rate_fen=90");
+    const x = row(db);
+    assert.deepEqual(
+      [
+        x.credits,
+        x.input_seconds,
+        x.estimated_input_seconds,
+        x.output_seconds,
+        x.overhead_bps,
+        x.estimated_model_cost_fen,
+        x.estimated_cost_fen,
+        x.reserved_cost_fen,
+        x.actual_cost_fen,
+        x.cost_status,
+      ],
+      [credits, 0, 5, 5, 2000, model, reserved, reserved, null, "unconfirmed"],
+    );
+    assert.throws(() => db.exec("UPDATE wan_jobs SET reserved_cost_fen=1"), /locked/);
+    reconcile(db);
+  });
+}
+test("300 remaining, 800 single cap and ledger abort", async (t) => {
+  const { env, db, balances } = setup(t);
+  db.exec("UPDATE model_prices SET output_rate_fen=200");
+  await assert.rejects(order(env, "a", key, input), /budget/);
+  db.exec(
+    "UPDATE model_prices SET output_rate_fen=30; CREATE TRIGGER abort_ledger BEFORE INSERT ON credit_ledger BEGIN SELECT RAISE(ABORT,'ledger'); END",
+  );
+  await assert.rejects(order(env, "a", key, input), /ledger/);
+  assert.deepEqual(balances(), [500, 0]);
+  assert.equal(row(db), undefined);
+  db.exec("DROP TRIGGER abort_ledger");
+  globalThis.fixture = env;
+  for (let i = 0; i < 7; i++) {
+    const { id } = await order(env, "a", key + i, input);
+    db.exec("UPDATE wan_jobs SET state='failed',reason='not_submitted' WHERE state='queued'");
+    if (!i) assert.ok((await adminAction({ ...action(id, "wan-cost"), actualCostFen: 540 })).ok);
+  }
+  assert.equal(
+    db
+      .prepare(
+        "SELECT sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))) s FROM wan_jobs",
+      )
+      .get().s,
+    2700,
+  );
+  await assert.rejects(order(env, "a", key + "8", input), /budget/);
+  reconcile(db);
+});
+test("10 concurrent 30 credit holds on 100, user 1 and global 2", async (t) => {
+  const { env, db, balances } = setup(t);
+  db.exec(`INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('a','adj','remove',400,'fixture'),('b','b','grant',100,'fixture'),('c','c','grant',100,'fixture');
+    UPDATE model_prices SET credits=30`);
+  const results = await Promise.allSettled(
+    Array.from({ length: 10 }, (_, i) => order(env, "a", key + i, input)),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.deepEqual(balances(), [70, 30]);
+  await order(env, "b", key, input);
+  await assert.rejects(order(env, "c", key, input), /concurrency/);
+  reconcile(db);
+});
+for (const reason of ["timeout", "lost", "malformed", "UNKNOWN", "missing url"]) {
+  test(reason + " holds for review without second POST", async (t) => {
+    const { env, db, balances, calls, mock, due } = setup(t);
+    const { id } = await order(env, "a", key, input);
+    if (reason === "lost")
+      globalThis.fetch.mock.mockImplementation(async () => {
+        calls.push(["lost", { method: "POST" }]);
+        throw Error();
+      });
+    if (reason === "malformed")
+      globalThis.fetch.mock.mockImplementation(async () => Response.json({ output: {} }));
+    await processJob(env, id);
+    if (reason === "timeout") t.mock.method(Date, "now", () => 4102444800000);
+    if (reason === "missing url")
+      globalThis.fetch.mock.mockImplementation(async () =>
+        Response.json({ output: { task_status: "SUCCEEDED" } }),
+      );
+    mock.state = "UNKNOWN";
+    due();
+    await processJob(env, id);
+    await processJob(env, id);
+    assert.equal(row(db).state, "unknown");
+    assert.deepEqual(balances(), [425, 75]);
+    assert.ok(calls.filter(([, o]) => o.method === "POST").length <= 1);
+    reconcile(db);
+  });
+}
+test("manual refund, late success, billing and immutable audit", async (t) => {
+  const { env, db, balances, due } = setup(t);
+  globalThis.fixture = env;
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  due();
+  env.VIDEOS.put = async () => {
+    throw Error("copy");
+  };
+  await assert.rejects(processJob(env, id), /copy/);
+  const cost = { ...action(id, "wan-cost"), actualCostFen: 150, actualOutputSeconds: 5 };
+  assert.ok((await adminAction(cost)).ok);
+  const refund = action(id, "wan-refund");
+  assert.equal((await adminAction({ ...refund, reason: "" })).ok, false);
+  assert.ok((await adminAction(refund)).ok);
+  assert.ok((await adminAction(refund)).ok);
+  await processJob(env, id);
+  db.exec("UPDATE wan_jobs SET state='completed' WHERE state='copying'");
+  assert.deepEqual(balances(), [500, 0]);
+  assert.deepEqual(
+    [row(db).state, row(db).actual_cost_fen, row(db).reserved_cost_fen],
+    ["failed", 150, 360],
+  );
+  assert.throws(() => db.exec("UPDATE admin_audit SET reason='changed'"), /immutable/);
+  assert.equal(db.prepare("SELECT count(*) n FROM admin_audit WHERE action='refund'").get().n, 1);
+  reconcile(db);
+});
+test("three consecutive provider failures pause model", async (t) => {
+  const { env, db, due } = setup(t);
+  let seq = 0;
+  globalThis.fetch.mock.mockImplementation(async (u, o) =>
+    Response.json({
+      output: o.method === "POST" ? { task_id: "remote" + ++seq } : { task_status: "FAILED" },
+    }),
+  );
+  for (let i = 0; i < 3; i++) {
+    const { id } = await order(env, "a", key + i, input);
+    await processJob(env, id);
+    due();
+    await processJob(env, id);
+  }
+  await assert.rejects(order(env, "a", key + "4", input), /paused/);
+  assert.equal(db.prepare("SELECT failures FROM wan_health").get().failures, 3);
+});
+test("auth gates, disabled before and after hold, demo never charges", async (t) => {
+  const { env, balances, db, calls } = setup(t);
+  globalThis.fixture = env;
+  for (const [header, status] of [
+    ["guest", 401],
+    ["unverified", 403],
+  ]) {
+    assert.equal((await generate({}, { [header]: "1" })).status, status);
+    assert.equal((await credits.POST({ headers: new Headers({ [header]: "1" }) })).status, status);
+  }
+  assert.equal((await (await generate({ mode: "demo" })).json()).mode, "mock");
+  assert.equal(row(db), undefined);
+  const { id } = await order(env, "a", key, input);
+  db.exec("UPDATE users SET disabled=1 WHERE id='a'");
+  assert.equal((await generate()).status, 403);
+  await processJob(env, id);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(balances(), [500, 0]);
+});
+test("missing bindings and region mismatch fail closed before reservation", async (t) => {
+  const { env, db, balances } = setup(t);
+  for (const [binding, code] of [
+    ["VIDEOS", "STORAGE_NOT_CONFIGURED"],
+    ["WAN_QUEUE", "QUEUE_NOT_CONFIGURED"],
+    ["DB", "GENERATION_UNAVAILABLE"],
+  ]) {
+    globalThis.fixture = { ...env, [binding]: undefined };
+    const response = await generate({ mode: "real" });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, code);
+  }
+  globalThis.fixture = env;
+  process.env.DASHSCOPE_REGION = "cn-beijing";
+  assert.equal((await generate()).status, 503);
+  assert.equal(row(db), undefined);
+  assert.deepEqual(balances(), [500, 0]);
+});
+test("first-frame capability, spec and queued response", async (t) => {
+  const { env, calls, mock, due, db } = setup(t);
+  globalThis.fixture = env;
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  const [url, opts] = calls[0],
+    body = JSON.parse(opts.body);
+  assert.ok(url.endsWith("/api/v1/services/aigc/video-generation/video-synthesis"));
+  assert.equal(body.model, "happywan");
+  assert.equal(body.input.media[0].type, "first_frame");
+  assert.ok(!("img_url" in body.input));
+  const { GET: frameGet } = await import("../src/app/api/frame/[id]/route.ts");
+  const read = (url) => frameGet(new Request(url), { params: Promise.resolve({ id }) });
+  assert.equal((await read(body.input.media[0].url)).status, 200);
+  assert.equal((await read(body.input.media[0].url + "x")).status, 404);
+  mock.state = "PENDING";
+  due();
+  await processJob(env, id);
+  assert.equal(row(db).state, "polling");
+  db.exec("UPDATE wan_jobs SET asset_expiry=0");
+  assert.equal((await read(body.input.media[0].url)).status, 404);
+});
+test("file signatures, image bounds, URL prohibition and unsafe downloads", async (t) => {
+  const { validFrame } = await import("../src/lib/frame.ts");
+  const { downloadVideo } = await import("../src/lib/bailian.ts");
+  const { env, calls } = setup(t);
+  globalThis.fixture = env;
+  for (const type of ["png", "jpeg", "webp"]) {
+    const data = await sharp(frame).toFormat(type).toBuffer();
+    assert.ok(await validFrame(new File([data], "x", { type: "image/" + type })));
+    assert.equal(await validFrame(new File(["invalid"], "x", { type: "image/" + type })), false);
+  }
+  assert.equal(
+    await validFrame(new File([await sharp(frame).resize(16).toBuffer()], "x", { type: "image/png" })),
+    false,
+  );
+  assert.equal(
+    await validFrame(new File([new Uint8Array(10485761)], "x", { type: "image/png" })),
+    false,
+  );
+  assert.equal((await generate({ img_url: "https://example.invalid" })).status, 400);
+  for (const url of [
+    "blob:https://video.invalid/test",
+    "http://video.invalid",
+    "https://localhost",
+    "https://127.0.0.1",
+    "https://10.0.0.1",
+    "https://[::1]",
+    "https://video.invalid.evil.invalid",
+    "https://evil.aliyuncs.com",
+  ])
+    await assert.rejects(downloadVideo(url), /host/);
+  assert.equal(calls.length, 0);
+  for (const response of [
+    Response.redirect("https://127.0.0.1"),
+    new Response("x", { headers: { "content-length": "987654321", "content-type": "video/mp4" } }),
+    new Response("0000ftypisom", { headers: { "content-length": "12", "content-type": "text/html" } }),
+  ]) {
+    globalThis.fetch.mock.mockImplementation(async () => response);
+    await assert.rejects(downloadVideo("https://video.invalid/out"));
+  }
+});
+test("registered account starts at zero, login throttle, verification, reset and revocation", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  const auth = await import("../src/lib/auth.ts");
+  const email = "account@example.invalid",
+    password = "fixture-password";
+  const token = () => globalThis.mail.match(/token=([a-f0-9]+)/)[1];
+  assert.equal((await auth.registerUser(email, password)).status, 202);
+  const before = await auth.loginUser(email, password, "ip");
+  assert.equal(before.user.credits, 0);
+  assert.equal(auth.requireVerified(before.user).status, 403);
+  assert.ok((await auth.verifyEmailToken(token())).ok);
+  assert.equal((await auth.verifyEmailToken(token())).status, 400);
+  assert.equal((await auth.loginUser(email, password, "ip")).user.emailVerified, true);
+  await auth.createSession(before.user.id);
+  await auth.requestPasswordReset(email);
+  assert.ok((await auth.resetPasswordWithToken(token(), password + "2")).ok);
+  assert.equal(db.prepare("SELECT count(*) n FROM sessions").get().n, 0);
+  assert.equal((await auth.resetPasswordWithToken(token(), password)).status, 400);
+  assert.ok((await auth.loginUser(email, password + "2", "ip")).user);
+  for (let i = 0; i < 5; i++) assert.equal((await auth.loginUser(email, password, "ip")).status, 401);
+  assert.equal((await auth.loginUser(email, password, "ip")).status, 429);
+});
+test("five per account, fifteen per IP, and digest plus tail", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  const req = (user, ip = "fixture") =>
+    credits.POST({
+      headers: new Headers({ user, "cf-connecting-ip": ip }),
+      json: async () => ({ code: "wrong" }),
+    });
+  // Freeze the SQL minute for deterministic boundary tests.
+  db.function("unixepoch", () => 123456);
+  db.exec(
+    "INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at) VALUES('d','d','','','','yes')",
+  );
+  for (const user of ["a", "b", "c"]) {
+    for (let i = 0; i < 5; i++) assert.equal((await req(user)).status, 400);
+    assert.equal((await req(user)).status, 429);
+  }
+  assert.equal((await req("d")).status, 429);
+  assert.equal((await req("d", "other")).status, 400);
+  for (const credits of [75, 150, 300, 750]) {
+    const { code } = await adminAction({ action: "code-create", credits });
+    const data = db.prepare("SELECT * FROM redemption_codes WHERE credits=?").get(credits);
+    assert.equal(data.tail, code.slice(-4));
+    assert.equal(data.code_hash, await digest(code));
+    assert.ok(!JSON.stringify(data).includes(code));
+  }
+});
+test("admin reason required, immutable journal and admin access control", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  const { checkAdmin } = await import("../src/lib/admin.ts");
+  process.env.ADMIN_SECRET = "mock-admin";
+  assert.equal(checkAdmin(new Request("https://local.invalid")), false);
+  assert.equal(
+    checkAdmin(new Request("https://local.invalid", { headers: { "x-admin-secret": "mock-admin" } })),
+    true,
+  );
+  const change = { action: "credits-adjust", userId: "a", requestId: crypto.randomUUID(), delta: 30 };
+  assert.equal((await adminAction(change)).ok, false);
+  assert.deepEqual(balances(), [500, 0]);
+  assert.ok((await adminAction({ ...change, reason: "correction" })).ok);
+  assert.equal((await adminAction({ ...change, reason: "correction", delta: -30 })).ok, false);
+  assert.deepEqual(balances(), [530, 0]);
+  reconcile(db);
+});
+test("unknown can only recheck existing provider id, never POST again", async (t) => {
+  const { env, db, due, mock, calls } = setup(t);
+  globalThis.fixture = env;
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  mock.state = "UNKNOWN";
+  due();
+  await processJob(env, id);
+  assert.ok((await adminAction(action(id, "wan-recheck"))).ok);
+  mock.state = "SUCCEEDED";
+  await processJob(env, id);
+  assert.equal(row(db).state, "completed");
+  assert.equal(calls.filter(([, opts]) => opts.method === "POST").length, 1);
+  reconcile(db);
+});
+test("history and status require ownership, guest demo bound to browser", async (t) => {
+  const { env, balances } = setup(t);
+  globalThis.fixture = env;
+  const history = await import("../src/app/api/history/route.ts");
+  const { id } = await (await generate()).json();
+  const request = (user) => ({ headers: new Headers({ user }), nextUrl: new URL("https://localhost/") });
+  assert.equal((await GET(request("b"), { params: Promise.resolve({ id }) })).status, 404);
+  assert.equal((await (await history.GET(request("b"))).json()).items.length, 0);
+  assert.equal((await (await history.GET(request("a"))).json()).items[0].id, id);
+  const demo = await generate({ mode: "demo" }, { guest: "1" });
+  const cookie = demo.headers.get("set-cookie").match(/keylife-demo=([^;]+)/)[1];
+  const ctx = { params: Promise.resolve(await demo.json()) };
+  const read = (token) =>
+    GET({ headers: new Headers({ guest: "1" }), cookies: { get: () => ({ value: token }) } }, ctx);
+  assert.equal((await read("wrong")).status, 404);
+  assert.equal((await read(cookie)).status, 200);
+  assert.deepEqual(balances(), [425, 75]);
+});
+test("no credential or production enablement, no charges or fallback", async (t) => {
+  const { env, db, balances, calls } = setup(t);
+  globalThis.fixture = env;
+  delete process.env.DASHSCOPE_API_KEY;
+  const missing = await generate({ mode: "real" });
+  assert.equal(missing.status, 503);
+  assert.equal((await missing.json()).code, "PROVIDER_NOT_CONFIGURED");
+  process.env.DASHSCOPE_API_KEY = "mock";
+  process.env.NODE_ENV = "production";
+  assert.equal((await generate({ mode: "real" })).status, 503);
+  assert.equal(row(db), undefined);
+  assert.deepEqual(balances(), [500, 0]);
+  assert.equal(calls.length, 0);
 });

@@ -1,0 +1,8 @@
+{
+  "name":"keylife-offline-test",
+  "compatibility_date":"2026-01-01",
+  "compatibility_flags":["nodejs_compat"],
+  "d1_databases":[{"binding":"DB","database_name":"local-only","database_id":"00000000-0000-4000-8000-000000000009","migrations_dir":"migrations"}],
+  "r2_buckets":[{"binding":"VIDEOS","bucket_name":"keylife-local-only"}],
+  "queues":{"producers":[{"binding":"WAN_QUEUE","queue":"local-only"}],"consumers":[{"queue":"local-only","max_batch_size":1}]}
+}

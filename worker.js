@@ -11,16 +11,17 @@ const worker = {
         await processJob(env, message.body);
         message.ack();
       } catch {
-        message.retry({ delaySeconds: 15 });
+        // Exceed the transfer lease so a failed R2 write can be retried even without cron.
+        message.retry({ delaySeconds: 80 });
       }
     }
   },
   async scheduled(event, env) {
-    // Recover lost sends and expire ambiguous submissions without reordering.
+    // Recover lost sends and flag ambiguous submissions without reordering.
     const { results } = await env.DB.prepare(
       `SELECT id FROM wan_jobs
-      WHERE (state IN ('sending','queued','polling') AND created<=unixepoch()-?)
-      OR (state='polling' AND next_poll<=unixepoch()-15)
+      WHERE (state IN ('sending','queued','polling','copying') AND coalesce(review_until,created+?)<=unixepoch())
+      OR (state IN ('polling','copying') AND next_poll<=unixepoch()-15)
       OR (state='queued' AND created<=unixepoch()-60) LIMIT 100`,
     )
       .bind(timeout)

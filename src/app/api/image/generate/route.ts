@@ -1,3 +1,4 @@
+import {demoIdentity,disabled} from "@/lib/ownership";
 // POST /api/image/generate：MJ V8.2 出图（第三方 BeatAPI 接口）。
 // 请求 JSON：{ prompt, aspect_ratio: "9:16"|"1:1"|"16:9", speed: "relax"|"fast" }
 // 无 BEATAPI_API_KEY 时演示模式：直接返回 4 张占位图并标注 demo:true。
@@ -38,13 +39,17 @@ export async function POST(req: NextRequest) {
 
     const user = await getCurrentUser(req).catch(() => null);
 
+    if(await disabled(user)) return NextResponse.json({error:"账号已禁用"},{status:403});
     if (!isMjConfigured()) {
+      const identity=await demoIdentity(req,user);
       const task = newImageTask({
         prompt, aspect, speed, mode: "mock", status: "succeeded",
-        images: demoImages(prompt, aspect), userId: user?.id ?? null,
+        images: demoImages(prompt, aspect), userId:identity.id,
       });
       await saveImageTask(task);
-      return NextResponse.json(publicImageTask(task));
+      const response=NextResponse.json(publicImageTask(task));
+      if(identity.cookie) response.headers.append("Set-Cookie",identity.cookie);
+      return response;
     }
 
     const gate = requireVerified(user);

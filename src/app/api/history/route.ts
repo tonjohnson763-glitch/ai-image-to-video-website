@@ -1,4 +1,4 @@
-import { bindings } from "@/lib/paid-env";
+import { resources } from "@/lib/paid-env";
 // GET /api/history：登录用户的云端生成历史（最近 50 条，跨设备）。
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
@@ -12,15 +12,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "请先登录" }, { status: 401 });
   }
   const tasks = await listUserTasks(user.id);
-  const db = bindings()?.DB;
+  const db = resources()?.DB;
   const paid = db
     ? (
         await db
           .prepare(
-            "SELECT id,created,resolution FROM wan_jobs WHERE user_id=? AND state='completed' ORDER BY created DESC LIMIT 50",
+            "SELECT id,created,resolution,state FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
           )
           .bind(user.id)
-          .all<{ id: string; created: number; resolution: string }>()
+          .all<{ id: string; created: number; resolution: string; state: string }>()
       ).results
     : [];
   return NextResponse.json({
@@ -28,11 +28,11 @@ export async function GET(req: NextRequest) {
       ...paid.map((t) => ({
         id: t.id,
         createdAt: new Date(t.created * 1000).toISOString(),
-        videoUrl: `/api/status/${t.id}?download=1`,
+        videoUrl: t.state === "completed" ? `/api/status/${t.id}?download=1` : null,
         duration: 5,
         mode: "HappyWan",
         prompt: t.resolution,
-        status: "completed",
+        status: t.state,
       })),
       ...tasks
         .filter((t) => t.mode !== "bailian")

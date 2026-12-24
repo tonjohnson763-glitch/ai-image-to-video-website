@@ -237,7 +237,7 @@ export default function Home() {
       try {
         const res = await fetch(`/api/status/${taskId}`);
         const data = (await res.json()) as {
-          status?: TaskStatus;
+          status?: TaskStatus | "unknown";
           progress?: number;
           videoUrl?: string | null;
           error?: string | null;
@@ -249,6 +249,9 @@ export default function Home() {
         };
         if(taskId.startsWith("hw-") && (data.status==="completed" || data.status==="failed"))
           void fetch("/api/auth/me").then(r=>r.json()).then(d=>handleAuthChange(d.user)).catch(()=>{});
+        if(data.status==="unknown"){
+          setGenerating(false);setError("任务待核查，积分仍冻结，请勿重复提交");return;
+        }
         if (data.status) setStatus(data.status);
         if (typeof data.progress === "number") setProgress(data.progress);
         if (data.status === "completed") {
@@ -319,6 +322,7 @@ export default function Home() {
     form.append("duration", selectedProvider==="wan"?"5":String(duration));
     form.append("aspect", aspect);
     form.append("model", modelId);
+    form.append("mode",mode==="wan"?"real":"demo");
     form.append("expectedCredits", String(mode==="wan"?quote(modelId,5):0));
 
     try {
@@ -504,7 +508,7 @@ export default function Home() {
               </button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {mode==="wan"?"先冻结积分，成功扣除，失败退还":"演示模式不扣费"}</p>
+          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {mode==="wan"?"先冻结积分，成功扣除，异常待核查":"演示模式不扣费"}</p>
 
           <textarea
             id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -555,7 +559,7 @@ export default function Home() {
           <div className="sticky bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 mt-4 flex flex-wrap items-center gap-3 rounded-full bg-[#171719]/90 p-1 backdrop-blur sm:static sm:bg-transparent sm:p-0 md:mt-5 md:gap-4">
             <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || (mode !== "wan" && remaining <= 0)}
               className={`h-12 w-full rounded-full bg-[#FFAA0A] ${status==="completed"?"kl-success":status==="failed"?"kl-error":""} px-10 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,170,10,0.25)] transition hover:bg-[#ffb52e] sm:w-auto disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-[#a7a7ad]`}>
-              {generating ? "生成中…" : (mode !== "wan" && remaining <= 0) ? "今日免费次数已用完" : `✦ 生成 · ${quote(modelId, duration)}⚡`}
+              {generating ? "生成中…" : (mode !== "wan" && remaining <= 0) ? "今日免费次数已用完" : mode==="mock"?"演示生成 · 不扣积分":`✦ 真实生成 · ${quote(modelId, duration)}⚡`}
             </button>
             <p className="hidden text-xs text-[#85858B] sm:block">{mode==="wan"?"1 元 = 10 积分":"本次消耗 1 次免费次数 · 返回示例视频"}</p>
           </div>

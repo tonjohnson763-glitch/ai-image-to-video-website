@@ -1,3 +1,4 @@
+import {owns,disabled} from "@/lib/ownership";
 // POST /api/image/upscale：放大 MJ 四格图中的一张（BeatAPI upscale，$0.02/次）。
 // 请求 JSON：{ source_task_id: 本站任务 id, index: 1-4 }
 // 演示模式返回对应占位图单张；真实模式创建 BeatAPI upscale 任务后轮询状态接口。
@@ -19,18 +20,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "参数有误：需要 source_task_id 和 1-4 的 index" }, { status: 400 });
     }
     const source = await getImageTask(sourceId);
-    if (!source) return NextResponse.json({ error: "原任务不存在" }, { status: 404 });
+    const user=await getCurrentUser(req);
+    if (!source || !await owns(req,user,source)) return NextResponse.json({ error: "原任务不存在" }, { status: 404 });
+    if(await disabled(user)) return NextResponse.json({error:"账号已禁用"},{status:403});
     if (source.status !== "succeeded") {
       return NextResponse.json({ error: "原任务还没生成完成，不能放大" }, { status: 400 });
     }
-    const user = await getCurrentUser(req).catch(() => null);
+
 
     if (!isMjConfigured() || source.mode === "mock") {
       const img = source.images[index - 1] ?? demoImages(source.prompt, source.aspect, 1)[0];
       const task = newImageTask({
         prompt: source.prompt, aspect: source.aspect, speed: source.speed,
         action: "upscale", sourceTaskId: source.id, sourceIndex: index,
-        mode: "mock", status: "succeeded", images: [img], userId: user?.id ?? null,
+        mode: "mock", status: "succeeded", images: [img], userId:source.userId,
       });
       await saveImageTask(task);
       return NextResponse.json(publicImageTask(task));
@@ -45,7 +48,7 @@ export async function POST(req: NextRequest) {
       const task = newImageTask({
         prompt: source.prompt, aspect: source.aspect, speed: source.speed,
         action: "upscale", sourceTaskId: source.id, sourceIndex: index,
-        mode: "mj", status: "processing", providerTaskId, userId: user?.id ?? null,
+        mode: "mj", status: "processing", providerTaskId, userId:source.userId,
       });
       await saveImageTask(task);
       return NextResponse.json(publicImageTask(task));

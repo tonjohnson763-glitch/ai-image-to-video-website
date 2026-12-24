@@ -11,7 +11,9 @@
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "test:cloudflare": "node tests/cloudflare.mjs",
+    "test:upgrade": "node tests/upgrade.mjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.20.20",

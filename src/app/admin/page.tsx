@@ -6,7 +6,7 @@ type Row = Record<string, unknown>;
 interface Data {
   configured: boolean;
   overview?: { mode: string; providers: Record<string, boolean>; database: string | null; counts: Record<string, number | null>; mail?: { configured: boolean; pending: number; failed: number; sent: number }; turnstileConfigured?: boolean };
-  users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[]; moderationLogs?: Row[]; mailJobs?: Row[];
+  wanJobs?: Row[]; users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[]; moderationLogs?: Row[]; mailJobs?: Row[];
   error?: string;
 }
 
@@ -18,7 +18,7 @@ export default function AdminPage() {
   const [msg, setMsg] = useState("");
   const [tab, setTab] = useState("概览");
   const [form, setForm] = useState({ id: "", rank: "99", title: "", category: "热门", prompt: "", tag: "后台添加", modelId: "seedance-2.5", duration: "10", aspect: "9:16", enabled: true });
-  const [codeCredits, setCodeCredits] = useState("100");
+  const [codeCredits, setCodeCredits] = useState("75");
   const [newCode, setNewCode] = useState("");
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => {
@@ -132,15 +132,22 @@ export default function AdminPage() {
             <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-3 text-sm">
               <span className="min-w-0 break-all sm:min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
               <span className="text-neutral-500">{s(u.created_at).slice(0, 10)} · {u.email_verified_at ? "已验证" : "未验证"}</span>
-              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", requestId: crypto.randomUUID(), userId: u.id, delta: 100 }); }}>+100</button>
-              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", requestId: crypto.randomUUID(), userId: u.id, delta: -100 }); }}>-100</button>
+              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), requestId: crypto.randomUUID(), userId: u.id, delta: 100 }); }}>+100</button>
+              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), requestId: crypto.randomUUID(), userId: u.id, delta: -100 }); }}>-100</button>
             </div>
           ))}
           {(data.users ?? []).length === 0 && <p className="text-neutral-400">暂无注册用户</p>}
         </div>
       )}
 
-      {tab === "生成任务" && <div className="mt-4">{table(data.tasks ?? [], ["created_at", "model", "mode", "status", "progress", "prompt", "error"])}</div>}
+      {tab === "生成任务" && <div className="mt-4">
+        {table(data.wanJobs ?? [], ["id","provider_id","state","resolution","credits","reserved_cost_fen","actual_cost_fen","cost_status","reason"])}
+        <button className="p-3" onClick={()=>{
+          const jobId=window.prompt("仅重查已受理的异常任务或重试转存，输入任务号");
+          const reason=jobId && window.prompt("核查原因");
+          if(reason) void act({action:"wan-recheck",jobId,reason,requestId:crypto.randomUUID()});
+        }}>重查原任务</button>
+        {table(data.tasks ?? [], ["created_at", "model", "mode", "status", "progress", "prompt", "error"])}</div>}
       {tab === "图片任务" && <div className="mt-4">{table(data.imageTasks ?? [], ["created_at", "aspect", "speed", "mode", "status", "prompt", "error"])}</div>}
 
       {tab === "热门提示词" && (
@@ -190,11 +197,17 @@ export default function AdminPage() {
         </div>
       )}
 
+      {tab==="积分兑换码" && <button className="p-3" onClick={()=>{
+        const jobId=window.prompt("人工退款：输入已核查的任务号");
+        const reason=jobId && window.prompt("填写核查记录和无法交付原因");
+        if(reason && window.confirm("确认退还冻结积分？保留供应商成本。"))
+          void act({action:"wan-refund",jobId,reason,requestId:crypto.randomUUID()});
+      }}>异常任务退款</button>}
       {tab === "积分兑换码" && (
         <div className="mt-4">
           <div className="flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-4 text-sm">
             <span>生成兑换码，积分</span>
-            <input value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="min-h-11 w-24 rounded bg-neutral-800 p-2 text-base" />
+            <select value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="min-h-11 w-24 rounded bg-neutral-800 p-2 text-base">{[75,150,300,750].map(v=><option key={v}>{v}</option>)}</select>
             <button className="min-h-11 rounded bg-blue-600 px-4 py-2 font-bold" onClick={async () => {
               if (!guard("生成兑换码")) return;
               const r = await act({ action: "code-create", credits: Number(codeCredits) });
@@ -202,7 +215,7 @@ export default function AdminPage() {
             }}>生成</button>
             {newCode && <span className="text-amber-300">新码（只显示一次）：{newCode}</span>}
           </div>
-          <div className="mt-3">{table(data.codes ?? [], ["created_at", "credits", "used_by", "used_at"])}</div>
+          <div className="mt-3">{table(data.codes ?? [], ["created_at", "tail", "credits", "used_by", "used_at"])}</div>
           <p className="mt-2 text-xs text-neutral-500">兑换码库里只存哈希；启用积分服务后，已验证用户可在首页兑换。</p>
         </div>
       )}

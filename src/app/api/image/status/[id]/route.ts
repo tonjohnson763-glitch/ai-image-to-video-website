@@ -1,3 +1,5 @@
+import {owns} from "@/lib/ownership";
+import {getCurrentUser} from "@/lib/auth";
 // GET /api/image/status/[id]：查询 MJ 出图任务状态。
 // 真实模式向 BeatAPI 轮询并把结果写回库；演示模式直接返回占位图。
 import { NextRequest, NextResponse } from "next/server";
@@ -10,7 +12,8 @@ export const dynamic = "force-dynamic";
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const task = await getImageTask(id);
-  if (!task) return NextResponse.json({ error: "任务不存在" }, { status: 404 });
+  const user=await getCurrentUser(_req);
+  if (!task || !await owns(_req,user,task)) return NextResponse.json({ error: "任务不存在" }, { status: 404 });
   if (task.mode === "mock" || task.status === "succeeded" || task.status === "failed" || !task.providerTaskId) {
     return NextResponse.json(publicImageTask(task));
   }

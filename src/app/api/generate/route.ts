@@ -2,7 +2,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { countTasksToday, createTask } from "@/lib/tasks";
 import { validSpec } from "@/lib/bailian";
-import { bindings, wanReady } from "@/lib/paid-env";
+import { bindings, unavailable } from "@/lib/paid-env";
+import { validFrame } from "@/lib/frame";
+import { demoIdentity, disabled } from "@/lib/ownership";
 import { order } from "@/lib/paid";
 import { VIDEO_MODELS } from "@/lib/models";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
@@ -72,7 +74,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: imgMod.error ?? "图片校验未通过" }, { status: 400 });
     }
 
-    const mode = modelDef.provider === "wan" && wanReady() ? "bailian" : "mock";
+    if (
+      !(await validFrame(image)) ||
+      form.has("image_url") ||
+      form.has("img_url") ||
+      form.has("media") ||
+      form.getAll("image").length !== 1
+    )
+      return NextResponse.json(
+        { error: "仅支持单张 JPG、PNG 或 WebP，尺寸 240–8000 像素，最大 10MB" },
+        { status: 400 },
+      );
+    const intent = form.get("mode");
+    if (intent !== null && !["demo", "real"].includes(String(intent)))
+      return NextResponse.json({ error: "无效模式" }, { status: 400 });
+    if (intent === "real" && modelDef.provider !== "wan")
+      return NextResponse.json({ code: "GENERATION_UNAVAILABLE" }, { status: 503 });
+    const mode = modelDef.provider === "wan" && intent !== "demo" ? "bailian" : "mock";
+    if (await disabled(user)) return NextResponse.json({ error: "账号已禁用" }, { status: 403 });
     if (mode === "bailian") {
       const gate = requireVerified(user);
       if (gate || !user)
@@ -80,6 +99,8 @@ export async function POST(req: NextRequest) {
           { error: gate?.error, code: gate?.code },
           { status: gate?.status ?? 401 },
         );
+      const code = unavailable();
+      if (code) return NextResponse.json({ code, error: "真实生成暂不可用，未扣积分" }, { status: 503 });
       const key = req.headers.get("Idempotency-Key") ?? "";
       try {
         const job = await order(
@@ -99,6 +120,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ id: job.id, status: job.state, mode, credits: job.credits });
       } catch (e) {
         const errors: Record<string, [number, string]> = {
+          concurrency: [429, "并发任务已满，请等待上一任务结束"],
+          paused: [503, "模型暂停，等待核查"],
           invalid: [400, "缺少有效请求编号"],
           conflict: [409, "价格或请求已变更，请刷新确认"],
           budget: [429, "今日预算已用完"],
@@ -116,8 +139,12 @@ export async function POST(req: NextRequest) {
       imageName: image.name,
       model: modelDef.id,
     });
-    await saveTaskToDb(task, user?.id ?? null);
-    return NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
+    const identity = await demoIdentity(req, user);
+    task.userId = identity.id;
+    await saveTaskToDb(task, task.userId);
+    const response = NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
+    if (identity.cookie) response.headers.append("Set-Cookie", identity.cookie);
+    return response;
   } catch {
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });
   }

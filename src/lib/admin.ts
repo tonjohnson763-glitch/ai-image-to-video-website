@@ -88,10 +88,11 @@ export async function adminLists() {
   };
   return {
     users: await q("SELECT id,email,credits,created_at,email_verified_at FROM users ORDER BY created_at DESC LIMIT 100"),
+    wanJobs: await q("SELECT id,user_id,provider_id,state,resolution,credits,reserved_cost_fen,actual_cost_fen,cost_status,reason FROM wan_jobs ORDER BY created DESC LIMIT 100"),
     tasks: await q("SELECT id,prompt,model,mode,status,progress,error,user_id,created_at FROM generation_tasks ORDER BY created_at DESC LIMIT 50"),
     imageTasks: await q("SELECT id,prompt,aspect,speed,mode,status,error,user_id,created_at FROM image_tasks ORDER BY created_at DESC LIMIT 50"),
     hotPrompts: await q("SELECT id,rank,title,category,prompt,tag,uses,model_id,duration,aspect,enabled,author,code FROM hot_prompts ORDER BY rank ASC LIMIT 100"),
-    codes: await q("SELECT id,credits,used_by,used_at,created_at FROM redemption_codes ORDER BY created_at DESC LIMIT 100"),
+    codes: await q("SELECT id,tail,credits,used_by,used_at,created_at FROM redemption_codes ORDER BY created_at DESC LIMIT 100"),
     mailJobs: await listMailJobs(50),
     moderationLogs: (await listModerationLogs(50)).map((l) => ({
       created_at: l.createdAt, category: l.category, entry: l.entry,
@@ -132,26 +133,49 @@ export async function adminAction(body: Record<string, unknown>): Promise<{ ok: 
       await db.prepare("DELETE FROM hot_prompts WHERE id=?").bind(Number(body.id)).run();
       return { ok: true };
     }
-    if (action === "credits-adjust") {
-      const delta = Math.trunc(Number(body.delta) || 0);
-      if (!body.userId || delta === 0) return { ok: false, error: "用户和积分变化必填" };
-      const ref=String(body.requestId ?? "");
-      if(!/^[a-f0-9-]{36}$/.test(ref) || !Number.isSafeInteger(delta))
-        return {ok:false,error:"调账请求无效"};
-      await db.prepare(`INSERT INTO credit_ledger(user_id,ref,kind,amount)
-        VALUES(?,?,?,?) ON CONFLICT(ref,kind) DO NOTHING`)
-        .bind(String(body.userId),ref,delta>0?"grant":"remove",Math.abs(delta)).run();
-      return { ok: true };
+    if(["credits-adjust","wan-refund","wan-cost","wan-recheck"].includes(action)){
+      const reason=typeof body.reason==="string"?body.reason.trim():"";
+      const ref=String(body.requestId??"");
+      if(!/^[a-f0-9-]{36}$/.test(ref)||!reason||reason.length>500)
+        return {ok:false,error:"请填写核查原因和有效请求编号"};
+      const job=String(body.jobId??"");
+      if(action==="credits-adjust"){
+        const delta=Number(body.delta);
+        if(!body.userId || !Number.isSafeInteger(delta)||!delta) return {ok:false,error:"调账无效"};
+        await db.prepare(`INSERT INTO credit_ledger(user_id,ref,kind,amount,reason)
+          VALUES(?,?,?,?,?) ON CONFLICT(ref,kind) DO NOTHING`)
+          .bind(String(body.userId),ref,delta>0?"grant":"remove",Math.abs(delta),reason).run();
+      }else if(action==="wan-recheck"){
+        await db.prepare(`UPDATE wan_jobs SET state=CASE WHEN result_url IS NULL THEN 'polling' ELSE 'copying' END,
+          recheck_ref=?,reason=?,next_poll=0,review_until=unixepoch()+1800 WHERE id=? AND state='unknown'
+          AND provider_id IS NOT NULL AND cost_mode='first_frame' AND NOT EXISTS(SELECT 1 FROM admin_audit WHERE request_id=?)`)
+          .bind(ref,reason,job,ref).run();
+      }else if(action==="wan-refund"){
+        await db.prepare(`UPDATE wan_jobs SET state='failed',manual_ref=?,reason=?,asset_hash=NULL,result_url=NULL
+          WHERE id=? AND state IN ('unknown','copying','polling')`).bind(ref,reason,job).run();
+      }else{
+        const cost=body.actualCostFen, seconds=body.actualOutputSeconds??null;
+        if(typeof cost!=="number"||!Number.isSafeInteger(cost)||cost<0||
+          (seconds!==null && (typeof seconds!=="number"||!Number.isSafeInteger(seconds)||seconds<0)))
+          return {ok:false,error:"请核实实际成本和输出时长"};
+        await db.prepare(`UPDATE wan_jobs SET actual_cost_fen=?,actual_output_seconds=?,cost_status='confirmed',cost_ref=?,cost_reason=?
+          WHERE id=? AND cost_status='unconfirmed'`).bind(cost,seconds,ref,reason,job).run();
+      }
+      const row=await db.prepare("SELECT * FROM admin_audit WHERE request_id=?").bind(ref).first();
+      const matches=row && row.reason===reason && (action==="credits-adjust"?
+        row.user_id===body.userId && row.amount===Math.abs(Number(body.delta)) && row.action===(Number(body.delta)>0?"grant":"remove"):
+        row.job_id===job && (action==="wan-recheck"?row.action==="recheck":action==="wan-refund"?row.action==="refund":row.action==="confirm_cost_fen"&&row.amount===body.actualCostFen));
+      return matches?{ok:true}:{ok:false,error:"状态或请求编号冲突"};
     }
     if (action === "code-create") {
       const credits = Math.trunc(Number(body.credits) || 0);
-      if (!Number.isSafeInteger(credits) || credits <= 0) return { ok: false, error: "积分必须大于 0" };
+      if (![75,150,300,750].includes(credits)) return {ok:false,error:"不支持的面值"};
       const raw = [...crypto.getRandomValues(new Uint8Array(24))]
         .map((b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("");
       const code = `KL-${raw.slice(0, 4)}-${raw.slice(4)}`;
       await db.prepare(
-        "INSERT INTO redemption_codes (id,code_hash,credits,created_at) VALUES (?,?,?,?)",
-      ).bind(crypto.randomUUID(), await sha256Hex(code), credits, new Date().toISOString()).run();
+        "INSERT INTO redemption_codes (id,code_hash,credits,created_at,tail) VALUES (?,?,?,?,?)",
+      ).bind(crypto.randomUUID(), await sha256Hex(code), credits, new Date().toISOString(),code.slice(-4)).run();
       return { ok: true, code }; // 明文只返回这一次，库里只存哈希
     }
     if (action === "mail-retry") {

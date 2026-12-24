@@ -1,87 +1,115 @@
-// HappyWan only. No public endpoint or caller-defined model/parameters.
-function endpoint() {
+// Keep production disabled until the workspace and exact output hosts are verified.
+// Tests intercept every request. No public DashScope fallback or cross-region retry.
+export function endpoint() {
   const workspace = process.env.DASHSCOPE_WORKSPACE_ID?.trim();
   const region = process.env.DASHSCOPE_REGION?.trim() || "cn-hongkong";
-  const label = /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/;
-  if (!workspace || !label.test(workspace) || !label.test(region)) return null;
+  if (region !== "cn-hongkong" || !workspace || !/^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/.test(workspace))
+    return null;
   return `https://${workspace}.${region}.maas.aliyuncs.com`;
 }
 export function isBailianConfigured() {
   return Boolean(endpoint() && process.env.DASHSCOPE_API_KEY?.trim());
 }
-function cfg() {
-  if (!isBailianConfigured()) throw new Error("HappyWan 未配置");
-  return { base: endpoint(), key: process.env.DASHSCOPE_API_KEY!.trim(), model: "happywan" };
+export function generationEnabled() {
+  return (
+    process.env.NODE_ENV === "test" &&
+    endpoint() === "https://ws-test.cn-hongkong.maas.aliyuncs.com" &&
+    process.env.DASHSCOPE_API_KEY === "mock"
+  );
 }
 export function validSpec(resolution: unknown, duration: unknown) {
   return (resolution === "480P" || resolution === "720P") && duration === 5;
 }
-type DashJson = {
-  code?: string;
-  message?: string;
-  output?: {
-    task_id?: string;
-    task_status?: string;
-    video_url?: string;
-    code?: string;
-    message?: string;
-  };
-};
-export async function submitBailianWan(input: {
-  imageBase64: string;
-  imageMime: string;
-  prompt: string;
-  duration: number;
-  resolution: string;
-  negativePrompt?: string;
-}): Promise<string> {
-  if (!validSpec(input.resolution, input.duration)) throw new Error("invalid spec");
-  const c = cfg();
-  const parameters = { resolution: input.resolution, duration: 5 };
-  const res = await fetch(`${c.base}/api/v1/services/aigc/video-generation/video-synthesis`, {
-    method: "POST",
-    redirect: "error",
+async function request(path: string, body?: unknown) {
+  if (!generationEnabled()) throw Error("disabled");
+  const response = await fetch(endpoint() + path, {
+    method: body ? "POST" : "GET",
+    redirect: "manual",
     signal: AbortSignal.timeout(30000),
     headers: {
-      Authorization: `Bearer ${c.key}`,
-      "Content-Type": "application/json",
-      "X-DashScope-Async": "enable",
+      Authorization: `Bearer ${process.env.DASHSCOPE_API_KEY}`,
+      ...(body ? { "Content-Type": "application/json", "X-DashScope-Async": "enable" } : {}),
     },
-    body: JSON.stringify({
-      model: c.model,
-      input: {
-        prompt: input.prompt,
-        ...(input.negativePrompt ? { negative_prompt: input.negativePrompt } : {}),
-        img_url: `data:${input.imageMime};base64,${input.imageBase64}`,
-      },
-      parameters,
-    }),
+    body: body ? JSON.stringify(body) : undefined,
   });
-  const json = (await res.json().catch(() => ({}))) as DashJson;
-  const taskId = json.output?.task_id;
-  if (!res.ok || !taskId) throw new Error("HappyWan 请求失败");
-  return taskId;
+  if (!response.ok) throw Error("provider");
+  const { output } = await response.json();
+  if (!output || typeof output !== "object") throw Error("format");
+  return output;
 }
-export async function queryBailianTask(providerTaskId: string): Promise<{
-  status: "processing" | "completed" | "failed";
-  videoUrl: string | null;
-  error?: string;
-}> {
-  const c = cfg();
-  const res = await fetch(`${c.base}/api/v1/tasks/${encodeURIComponent(providerTaskId)}`, {
-    redirect: "error",
-    signal: AbortSignal.timeout(30000),
-    headers: { Authorization: `Bearer ${c.key}` },
+export async function submitBailianWan(input: {
+  frameUrl: string;
+  prompt: string;
+  resolution: string;
+  duration: number;
+}): Promise<string> {
+  if (!validSpec(input.resolution, input.duration)) throw Error("invalid spec");
+  if (
+    !/^https:\/\/keylife\.cyou\/api\/frame\/hw-[a-f0-9-]{36}\?token=[a-f0-9-]{72}$/.test(input.frameUrl)
+  )
+    throw Error("frame");
+  const output = await request("/api/v1/services/aigc/video-generation/video-synthesis", {
+    model: "happywan",
+    input: { prompt: input.prompt, media: [{ type: "first_frame", url: input.frameUrl }] },
+    parameters: { resolution: input.resolution, duration: 5, ratio: "adaptive" },
   });
-  const json = (await res.json().catch(() => ({}))) as DashJson;
-  if (!res.ok) throw new Error("HappyWan 请求失败");
-  const state = json.output?.task_status;
-  if (state === "SUCCEEDED") return { status: "completed", videoUrl: json.output?.video_url ?? null };
-  if (state === "FAILED" || state === "CANCELED" || state === "UNKNOWN")
-    return {
-      status: "failed",
-      videoUrl: null,
-      error: json.output?.message ?? json.message ?? "百炼侧生成失败，请重试",
-    };
-  return { status: "processing", videoUrl: null };
+  if (typeof output.task_id !== "string" || !/^[-\w]{1,160}$/.test(output.task_id))
+    throw Error("format");
+  return output.task_id;
+}
+export async function queryBailianTask(id: string) {
+  const output = await request("/api/v1/tasks/" + encodeURIComponent(id));
+  if (output.task_id !== undefined && output.task_id !== id) throw Error("mismatch");
+  switch (output.task_status) {
+    case "SUCCEEDED":
+      if (typeof output.video_url !== "string" || !output.video_url) throw Error("format");
+      return { status: "completed", videoUrl: output.video_url as string } as const;
+    case "PENDING":
+    case "RUNNING":
+      return { status: "processing" } as const;
+    case "FAILED":
+    case "CANCELED":
+      return { status: "failed" } as const;
+    default:
+      return { status: "unknown" } as const;
+  }
+}
+// Exact allowlist only. Never follow Location, forward credentials or trust arbitrary OSS tenants.
+export async function downloadVideo(raw: string) {
+  const url = new URL(raw);
+  if (
+    !generationEnabled() ||
+    url.protocol !== "https:" ||
+    url.origin !== "https://video.invalid" ||
+    url.username ||
+    url.password
+  )
+    throw Error("host");
+  const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
+  const size = Number(res.headers.get("content-length"));
+  if (
+    res.status !== 200 ||
+    res.redirected ||
+    !res.body ||
+    !Number.isSafeInteger(size) ||
+    size < 12 ||
+    size > 32 * 1024 * 1024 ||
+    !/^video\/mp4(?:;|$)/i.test(res.headers.get("content-type") ?? "")
+  )
+    throw Error("transfer");
+  const reader = res.body.getReader(),
+    bytes = new Uint8Array(size);
+  let n = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (n + value.length > size) {
+      await reader.cancel();
+      throw Error("oversize");
+    }
+    bytes.set(value, n);
+    n += value.length;
+  }
+  if (n !== size || String.fromCharCode(...bytes.subarray(4, 8)) !== "ftyp") throw Error("invalid mp4");
+  return bytes;
 }
