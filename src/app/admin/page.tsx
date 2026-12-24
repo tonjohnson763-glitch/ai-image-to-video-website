@@ -1,23 +1,19 @@
 "use client";
-// keylife 管理员后台：口令登录（存 sessionStorage），概览/用户/任务/图片/热门提示词/积分兑换码。
-import { useCallback, useEffect, useState } from "react";
+import { failure, readAdmin, type State } from "./state";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Row = Record<string, unknown>;
-interface Data {
-  configured: boolean;
-  overview?: { mode: string; providers: Record<string, boolean>; database: string | null; counts: Record<string, number | null>; mail?: { configured: boolean; pending: number; failed: number; sent: number }; turnstileConfigured?: boolean };
-  wanHealth?:Row; wanJobs?: Row[]; users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[]; moderationLogs?: Row[]; mailJobs?: Row[];
-  error?: string;
-}
-
 const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+
+const initialForm = { id: "", rank: "99", title: "", category: "热门", prompt: "", tag: "后台添加", modelId: "seedance-2.5", duration: "10", aspect: "9:16", enabled: true };
 
 export default function AdminPage() {
   const [secret, setSecret] = useState("");
-  const [data, setData] = useState<Data | null>(null);
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const revision = useRef(0);
   const [msg, setMsg] = useState("");
   const [tab, setTab] = useState("概览");
-  const [form, setForm] = useState({ id: "", rank: "99", title: "", category: "热门", prompt: "", tag: "后台添加", modelId: "seedance-2.5", duration: "10", aspect: "9:16", enabled: true });
+  const [form, setForm] = useState(initialForm);
   const [codeCredits, setCodeCredits] = useState("75");
   const [newCode, setNewCode] = useState("");
   const [isMobile, setIsMobile] = useState(false);
@@ -31,38 +27,97 @@ export default function AdminPage() {
   // 手机端危险操作二次确认，防误触；完整管理建议用电脑。
   const guard = (label: string) => !isMobile || window.confirm(`手机端操作「${label}」容易误触，建议用电脑管理。确定继续吗？`);
 
-  const load = useCallback(async (sec: string) => {
-    const res = await fetch("/api/admin", { headers: { "x-admin-secret": sec } });
-    const json = (await res.json()) as Data;
-    setData(json);
-    if (res.ok) { sessionStorage.setItem("admin-secret", sec); setMsg(""); }
-    else setMsg(json.error ?? "加载失败");
+  const transition = useCallback((next: State) => {
+    if (next.kind !== "authenticated") {
+      setSecret("");
+      setNewCode("");
+      setForm(initialForm);
+      setCodeCredits("75");
+      setMsg("");
+      setTab("概览");
+    }
+    setState(next);
   }, []);
 
+  const load = useCallback(async () => {
+    const id = ++revision.current;
+    const next = await readAdmin(() => fetch("/api/admin", { cache: "no-store" }));
+    if (id !== revision.current) return false;
+    transition(next);
+    return next.kind === "authenticated";
+  }, [transition]);
+
   useEffect(() => {
-    const saved = sessionStorage.getItem("admin-secret");
-    if (saved) { setSecret(saved); void load(saved); }
-    else void load("");
+    try { sessionStorage.removeItem("admin-secret"); } catch { /* Storage may be disabled. */ }
+    void load();
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) void load(); };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
   }, [load]);
 
-  const act = async (body: Row) => {
-    const reason=body.reason??window.prompt("填写管理员操作原因");
-    if(!reason)return null;
-    const res = await fetch("/api/admin", {
-      method: "POST",
-      headers: { "content-type": "application/json","x-keylife-admin":"write", "x-admin-secret": secret },
-      body: JSON.stringify({requestId:crypto.randomUUID(),...body,reason}),
-    });
-    const json = (await res.json()) as { ok: boolean; error?: string; code?: string };
-    if (!json.ok) { setMsg(json.error ?? "操作失败"); return null; }
-    setMsg("操作成功");
-    await load(secret);
-    return json;
+  useEffect(() => {
+    if (state.kind !== "authenticated") return;
+    const timer = window.setTimeout(() => {
+      revision.current++;
+      transition(failure(401, null));
+    }, Math.max(0, state.data.expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [state, transition]);
+
+  const post = (body: Row, password?: string) => fetch("/api/admin", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-keylife-admin": "write",
+      ...(password ? { "x-admin-secret": password } : {}) },
+    body: JSON.stringify(body),
+  });
+  const authenticate = async (action: "login" | "logout") => {
+    const id = ++revision.current;
+    transition({kind:"loading"});
+    try {
+      const res = await post({action}, action === "login" ? secret : undefined);
+      const json = await res.json().catch(() => null);
+      if (id !== revision.current) return;
+      if (!res.ok || json?.ok !== true) return transition(failure(res.status, json, true));
+      if (action === "logout") transition(failure(401, null));
+      else await load();
+    } catch {
+      if (id === revision.current) transition(failure(0, null));
+    }
   };
 
-  if (!data) return <main className="p-6 text-neutral-300">加载中…</main>;
+  const act = async (body: Row) => {
+    const reason = body.reason ?? window.prompt("填写管理员操作原因");
+    if (!reason) return null;
+    const id = revision.current;
+    try {
+      const res = await post({requestId:crypto.randomUUID(),...body,reason});
+      const json = await res.json().catch(() => null);
+      if (id !== revision.current) return null;
+      if (res.status === 400 && typeof json?.error === "string") {
+        setMsg(json.error);
+        return null;
+      }
+      if (!res.ok || json?.ok !== true) {
+        revision.current++;
+        transition(failure(res.status, json));
+        return null;
+      }
+      if (!await load()) return null;
+      setMsg("操作成功");
+      return json;
+    } catch {
+      if (id === revision.current) transition(failure(0, null));
+      return null;
+    }
+  };
 
-  if (!data.configured) {
+  if (state.kind === "loading") return <main className="p-6 text-neutral-300">加载中…</main>;
+  if (state.kind === "error") return <main className="p-6">
+    <p role="alert">{state.message}</p>
+    <button className="min-h-11" onClick={() => void load()}>重新加载</button>
+    <button className="ml-6 min-h-11" onClick={() => void authenticate("logout")}>退出登录</button>
+  </main>;
+  if (state.kind === "unconfigured") {
     return (
       <main className="mx-auto max-w-lg px-4 py-6 md:px-6">
         <h1 className="text-xl font-bold">keylife 后台未配置</h1>
@@ -75,18 +130,19 @@ export default function AdminPage() {
     );
   }
 
-  if (!data.overview) {
+  if (state.kind === "unauthenticated") {
     return (
       <main className="mx-auto max-w-sm px-4 py-6 md:px-6">
         <h1 className="text-xl font-bold">keylife 后台登录</h1>
         <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)}
           placeholder="管理员口令" className="mt-4 min-h-11 w-full rounded-lg bg-neutral-800 p-3 text-base" />
-        <button onClick={() => void load(secret)} className="mt-3 min-h-11 w-full rounded-lg bg-blue-600 p-3 font-bold">登录</button>
-        {msg && <p className="mt-2 text-sm text-red-400">{msg}</p>}
+        <button disabled={!secret} onClick={() => void authenticate("login")} className="mt-3 min-h-11 w-full rounded-lg bg-blue-600 p-3 font-bold">登录</button>
+        {state.message && <p role="alert" className="mt-2 text-sm text-red-400">{state.message}</p>}
       </main>
     );
   }
 
+  const data = state.data;
   const o = data.overview;
   const tabs = ["概览", "用户", "生成任务", "图片任务", "热门提示词", "审核拦截", "邮件队列", "积分兑换码"];
   const table = (rows: Row[], cols: string[]) => (
@@ -106,7 +162,8 @@ export default function AdminPage() {
           <button key={t} onClick={() => setTab(t)}
             className={`min-h-11 rounded-full px-4 py-2 text-sm ${tab === t ? "bg-blue-600" : "bg-neutral-800"}`}>{t}</button>
         ))}
-        <button onClick={() => void load(secret)} className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm">刷新</button>
+        <button onClick={() => void load()} className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm">刷新</button>
+        <button className="min-h-11 rounded-full bg-neutral-800 px-4 text-sm" onClick={() => void authenticate("logout")}>退出登录</button>
       </div>
       {msg && <p className="mt-2 text-sm text-amber-300">{msg}</p>}
 

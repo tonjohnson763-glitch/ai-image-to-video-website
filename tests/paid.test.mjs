@@ -967,3 +967,81 @@ test("orphan sweep skips fresh, unrelated and referenced inputs", async (t) => {
   await cleanExpired(env);
   assert.ok(!files.has(old) && files.has(fresh) && files.has("other.json") && files.has(id + ".json"));
 });
+
+// Admin route + client state contract. Only this process's ephemeral database is used.
+const adminRoute = await import("../src/app/api/admin/route.ts");
+const {readAdmin} = await import("../src/app/admin/state.ts");
+const adminRequest = (cookie="",action="",password="") => new Request("https://local.invalid/api/admin",{
+ method:action?"POST":"GET",
+ headers:{cookie,origin:"https://local.invalid","x-keylife-admin":"write","content-type":"application/json","x-admin-secret":password},
+ body:action?JSON.stringify({action}):undefined
+});
+function consoleFixture(t){
+ const {env,db}=setup(t);
+ globalThis.fixture=env;
+ process.env.ADMIN_SECRET=crypto.randomUUID();
+ t.after(()=>{delete process.env.ADMIN_SECRET});
+ return db;
+}
+async function loginConsole(){
+ const res=await adminRoute.POST(adminRequest("","login",process.env.ADMIN_SECRET));
+ assert.equal(res.status,200);
+ return res.headers.get("set-cookie").split(";")[0];
+}
+const view = cookie=>readAdmin(()=>adminRoute.GET(adminRequest(cookie)));
+test("admin missing configuration locks GET and POST",async t=>{
+ consoleFixture(t);delete process.env.ADMIN_SECRET;
+ assert.equal((await view()).kind,"unconfigured");
+ assert.equal((await adminRoute.POST(adminRequest("","login"))).status,503);
+});
+for(const [label,status,body,kind] of [
+ ["legacy 401",401,{},"unauthenticated"],
+ ["configured 401",401,{configured:true},"unauthenticated"],
+ ["permission",403,{configured:false},"error"],
+ ["throttled",429,{},"error"],
+ ["ordinary outage",503,{},"error"],
+ ["server error",500,{configured:false},"error"],
+ ["malformed success",200,{configured:true,overview:{}},"error"],
+]){
+ test("admin "+label,async()=>{
+ const state=await readAdmin(async()=>Response.json(body,{status}));
+ assert.equal(state.kind,kind);
+ if(status===403)assert.match(state.message,/权限/);
+ if(status===429)assert.match(state.message,/频繁/);
+ });
+}
+test("admin non-JSON and network failures cannot grant access",async()=>{
+ for(const request of [async()=>new Response("<html>"),async()=>{throw Error("offline")}]){
+ assert.equal((await readAdmin(request)).kind,"error");
+ }
+});
+test("admin authenticated 200 requires session",async t=>{
+ consoleFixture(t);
+ assert.equal((await view()).kind,"unauthenticated");
+ assert.equal((await view(await loginConsole())).kind,"authenticated");
+});
+test("admin wrong password never issues session",async t=>{
+ consoleFixture(t);
+ const res=await adminRoute.POST(adminRequest("","login",crypto.randomUUID()));
+ assert.equal(res.status,401);assert.equal(res.headers.has("set-cookie"),false);
+});
+test("admin expiry clears dashboard and denies write",async t=>{
+ const db=consoleFixture(t),cookie=await loginConsole();
+ db.exec("UPDATE sessions SET expires_at='2000-01-01'");
+ const state=await view(cookie);
+ assert.equal(state.kind,"unauthenticated");assert.ok(!state.data);
+ assert.equal((await adminRoute.POST(adminRequest(cookie,"wan-refund"))).status,401);
+});
+test("admin logout revokes captured cookie",async t=>{
+ consoleFixture(t);const cookie=await loginConsole();
+ const res=await adminRoute.POST(adminRequest(cookie,"logout"));
+ assert.match(res.headers.get("set-cookie"),/Max-Age=0/);
+ assert.equal((await view(cookie)).kind,"unauthenticated");
+ assert.equal((await adminRoute.POST(adminRequest(cookie,"wan-cost"))).status,401);
+});
+test("ordinary account cannot reuse a token as admin",async t=>{
+ const db=consoleFixture(t);
+ const token=crypto.randomUUID().replaceAll("-","").repeat(2);
+ db.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,'a','2099','now')").run(await digest(token));
+ assert.equal((await view("__Host-keylife-admin="+token)).kind,"unauthenticated");
+});

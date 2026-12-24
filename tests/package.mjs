@@ -192,7 +192,8 @@ function form() {
     body.set(k, v);
   return body;
 }
-const adminHeaders = { "x-admin-secret": admin, "x-keylife-admin": "write" };
+let adminCookie = "";
+const adminHeaders = { "x-keylife-admin": "write" };
 const issue = {
   action: "code-create",
   reason: "offline test",
@@ -200,7 +201,7 @@ const issue = {
   requestId: crypto.randomUUID(),
 };
 const adminPost = (body, expected = 200, headers = adminHeaders) =>
-  request("/api/admin", expected, body, "", headers);
+  request("/api/admin", expected, body, adminCookie, headers);
 async function waitFor(id, state) {
   for (let n = 0; n < 140; n++) {
     const x = await first("SELECT state,reason FROM wan_jobs WHERE id=?", id);
@@ -224,8 +225,25 @@ try {
   const a = await account("localone", true),
     b = await account("localtwo");
   await request("/api/admin", 401);
+  await request("/api/admin", 401, null, a);
+  await request("/api/admin", 401, issue, a, adminHeaders);
+  await adminPost({ action: "login" }, 401, { ...adminHeaders, "x-admin-secret": crypto.randomUUID() });
+  const loginAdmin = async () => {
+    const res = await adminPost({ action: "login" }, 200, { ...adminHeaders, "x-admin-secret": admin });
+    const header = res.headers.get("set-cookie");
+    for (const flag of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/"]) assert.ok(header?.includes(flag));
+    adminCookie = header.split(";")[0];
+    const page = await request("/api/admin", 200, null, adminCookie);
+    assert.ok((await page.json()).overview);
+  };
+  await loginAdmin();
+  await adminPost({action:"logout"});
+  await request("/api/admin", 401, null, adminCookie);
+  await adminPost(issue, 401);
+  await loginAdmin();
+  console.log("admin first visit, wrong secret, user isolation, login, logout and replay rejection OK");
   await adminPost(issue, 403, { ...adminHeaders, origin: "https://foreign.invalid" });
-  await adminPost(issue, 403, { "x-admin-secret": admin });
+  await adminPost(issue, 403, {});
   const code = (await (await adminPost(issue)).json()).code;
   assert.ok(code);
   await request("/api/credits", 200, { code }, a);
