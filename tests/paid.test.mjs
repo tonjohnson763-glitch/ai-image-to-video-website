@@ -27,6 +27,8 @@ function setup(t) {
   process.env.DASHSCOPE_WORKSPACE_ID = "ws-test";
   delete process.env.DASHSCOPE_REGION;
   process.env.WAN_ADMISSION = "open";
+  process.env.PAID_ACCESS = "public";
+  delete process.env.PAID_INTERNAL_USER_IDS; delete process.env.PAID_INTERNAL_EMAILS;
   for (const k of ["XPIVOT_ENABLED","XPIVOT_ADMISSION","XPIVOT_API_KEY","XPIVOT_MOCK","XPIVOT_BASE_URL","XPIVOT_DOWNLOAD_HOSTS"]) delete process.env[k];
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
@@ -251,7 +253,7 @@ test("unconfigured route returns demo and reports disconnected", async (t) => {
   const { env, calls } = setup(t);
   globalThis.fixture = env;
   delete process.env.DASHSCOPE_WORKSPACE_ID;
-  assert.equal((await (await mode.GET()).json()).providers.wan, false);
+  assert.equal((await (await mode.GET(new Request("https://localhost/api/mode"))).json()).providers.wan, false);
   assert.equal((await generate()).status, 503);
   assert.equal((await (await generate({ mode: "demo" })).json()).mode, "mock");
   assert.equal(calls.length, 0);
@@ -343,7 +345,7 @@ test("720P quote comes from D1, payload ignores client parameters", async (t) =>
   const { env, db, balances, calls } = setup(t);
   globalThis.fixture = env;
   db.exec("UPDATE model_prices SET credits=155 WHERE resolution='720P'");
-  const catalog = await (await mode.GET()).json();
+  const catalog = await (await mode.GET(new Request("https://localhost/api/mode"))).json();
   assert.equal(catalog.videoModels.find((m) => m.id === "happywan-720").credits5s, 155);
   const { id } = await (
     await generate({
@@ -1083,7 +1085,7 @@ test("origin required before hold, invalid origins and request-host substitution
   ]) {
     process.env.APP_ORIGIN = origin;
     assert.equal((await generate({ mode: "real" }, headers)).status, 503);
-    assert.equal((await (await mode.GET()).json()).providers.wan, false);
+    assert.equal((await (await mode.GET(new Request("https://localhost/api/mode"))).json()).providers.wan, false);
   }
   assert.deepEqual(balances(), [500, 0]);
   assert.equal(row(db), undefined);
@@ -1130,7 +1132,7 @@ test("incomplete paid schema with all bindings fails closed, demo remains availa
   const before = db.prepare("PRAGMA schema_version").get().schema_version;
   assert.equal((await generate()).status, 503);
   assert.equal((await credits.POST(new Request("https://local.invalid"))).status, 503);
-  assert.equal((await (await mode.GET()).json()).mode, "mock");
+  assert.equal((await (await mode.GET(new Request("https://localhost/api/mode"))).json()).mode, "mock");
   assert.equal((await (await generate({ mode: "demo" })).json()).mode, "mock");
   assert.equal(db.prepare("PRAGMA schema_version").get().schema_version, before);
   assert.deepEqual(balances(), [500, 0]);
@@ -1651,4 +1653,77 @@ test("0013 seeds: xpivot prices/provider/enabled corrected, disabled excluded fr
   db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance-mini'");
   assert.equal(db.prepare("SELECT count(*) n FROM wan_quotes WHERE model='xpivot-seedance-mini'").get().n, 0);
   assert.equal(db.prepare("SELECT count(*) n FROM wan_quotes WHERE model='xpivot-seedance'").get().n, 1);
+});
+
+// --- GPT final review P0 ---
+test("admission closed: in-flight xpivot settles, queued never submits", async (t) => {
+  const { env, db, balances, due } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  const res = await generate({ model: "xpivot-seedance-480", mode: "real" });
+  const { id } = await res.json();
+  await processJob(env, id); // submitted -> polling
+  assert.equal(db.prepare("SELECT state FROM wan_jobs WHERE id=?").get(id).state, "polling");
+  // Close admission + drop mock, keep transport armed: query/download allowed.
+  delete process.env.XPIVOT_MOCK;
+  process.env.XPIVOT_ENABLED = "true";
+  process.env.XPIVOT_ADMISSION = "closed";
+  process.env.XPIVOT_API_KEY = "fixture";
+  assert.equal(xpivot.xpivotRealEnabled(), false);
+  assert.equal(xpivot.xpivotTransportEnabled(), true);
+  await assert.rejects(xpivot.realXpivotAdapter.submit({ ...input }), /disabled/);
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => String(url).endsWith(".mp4")
+    ? new Response(new TextEncoder().encode("0000ftypisom"), { headers: { "content-type": "video/mp4", "content-length": "12" } })
+    : Response.json({ status: "completed", result_url: "https://www.xpivot.top/v.mp4" });
+  t.after(() => { globalThis.fetch = origFetch; });
+  due();
+  await processJob(env, id);
+  assert.equal(db.prepare("SELECT state FROM wan_jobs WHERE id=?").get(id).state, "completed");
+  assert.deepEqual(balances(), [425, 0]);
+  // Queued (never submitted) with admission closed: rejected + refunded.
+  process.env.XPIVOT_MOCK = "1";
+  const q = await order(env, "a", key + "adm1", input, 75, { provider: "xpivot", priceModel: "xpivot-seedance" });
+  delete process.env.XPIVOT_MOCK;
+  await processJob(env, q.id);
+  assert.equal(db.prepare("SELECT state FROM wan_jobs WHERE id=?").get(q.id).state, "failed");
+  assert.deepEqual(balances(), [425, 0]);
+});
+test("idempotency key reuse across models/providers conflicts without second freeze", async (t) => {
+  const { env, db, balances } = setup(t);
+  process.env.XPIVOT_MOCK = "1";
+  const first = await order(env, "a", key + "idem1", input, 75, { provider: "xpivot", priceModel: "xpivot-seedance" });
+  assert.ok(first.id.startsWith("xp-"));
+  await assert.rejects(
+    order(env, "a", key + "idem1", input, 75, { provider: "xpivot", priceModel: "xpivot-seedance-mini" }),
+    /conflict/);
+  await assert.rejects(order(env, "a", key + "idem1", input, 75), /conflict/);
+  // Same key + same model + same input replays the same job.
+  const replay = await order(env, "a", key + "idem1", input, 75, { provider: "xpivot", priceModel: "xpivot-seedance" });
+  assert.equal(replay.id, first.id);
+  assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 1);
+  assert.deepEqual(balances(), [425, 75]);
+});
+test("paid access: internal default, empty allowlist denies, public explicit", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  const { paidAccessAllowed } = await import("../src/lib/paid-access.ts");
+  const user = { id: "a", email: "a@example.com", emailVerified: true };
+  delete process.env.PAID_ACCESS;
+  assert.equal(paidAccessAllowed(user), false); // empty allowlist
+  process.env.PAID_INTERNAL_EMAILS = "other@example.com";
+  assert.equal(paidAccessAllowed(user), false);
+  const denied = await generate({ model: "xpivot-seedance-480", mode: "real" });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).code, "INTERNAL_ONLY");
+  process.env.PAID_INTERNAL_EMAILS = "A@Example.com";
+  assert.equal(paidAccessAllowed(user), true);
+  assert.equal(paidAccessAllowed({ ...user, emailVerified: false }), false);
+  delete process.env.PAID_INTERNAL_EMAILS;
+  process.env.PAID_ACCESS = "public";
+  assert.equal(paidAccessAllowed(user), true);
+  assert.equal(paidAccessAllowed({ ...user, emailVerified: false }), false);
+  assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
+  assert.deepEqual(balances(), [500, 0]);
 });

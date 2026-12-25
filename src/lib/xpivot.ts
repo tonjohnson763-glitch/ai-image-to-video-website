@@ -62,13 +62,21 @@ export function xpivotBaseUrl(): string | null {
 export function xpivotMockEnabled() {
   return process.env.NODE_ENV === "test" && process.env.XPIVOT_MOCK === "1";
 }
-export function xpivotRealEnabled() {
+// Admission (new orders / new submissions) vs in-flight processing are
+// separate switches: closing admission stops new orders, but jobs already
+// submitted upstream must still be queried, downloaded and settled.
+export function xpivotAdmissionOpen() {
+  return process.env.XPIVOT_ADMISSION === "open";
+}
+export function xpivotTransportEnabled() {
   return (
     process.env.XPIVOT_ENABLED === "true" &&
-    process.env.XPIVOT_ADMISSION === "open" &&
     Boolean(process.env.XPIVOT_API_KEY?.trim()) &&
     xpivotBaseUrl() !== null
   );
+}
+export function xpivotRealEnabled() {
+  return xpivotTransportEnabled() && xpivotAdmissionOpen();
 }
 export function xpivotUnavailable(): string | null {
   if (xpivotMockEnabled() || xpivotRealEnabled()) return null;
@@ -167,7 +175,7 @@ export const realXpivotAdapter: VideoProviderAdapter = {
     return id;
   },
   async query(providerId) {
-    if (!xpivotRealEnabled()) throw Error("disabled");
+    if (!xpivotTransportEnabled()) throw Error("disabled");
     const res = await fetch(
       `${xpivotBaseUrl()}/video/generations/${encodeURIComponent(providerId)}`,
       { headers: authHeaders(), signal: AbortSignal.timeout(60000) },
@@ -191,7 +199,7 @@ export const realXpivotAdapter: VideoProviderAdapter = {
     return { status: "unknown" };
   },
   async download(videoUrl) {
-    if (!xpivotRealEnabled()) throw Error("disabled");
+    if (!xpivotTransportEnabled()) throw Error("disabled");
     const url = xpivotDownloadUrl(videoUrl);
     const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
     if (res.status === 401 || res.status === 403 || res.status === 410) throw Error("expired");

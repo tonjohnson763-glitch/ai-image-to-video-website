@@ -16,7 +16,8 @@
     "test:upgrade": "node tests/upgrade.mjs",
     "build:worker": "opennextjs-cloudflare build -c wrangler.local.json",
     "test:default": "node tests/package.mjs --default",
-    "test:package": "node tests/package.mjs"
+    "test:package": "node tests/package.mjs",
+    "check:migrations": "node scripts/check-migrations.mjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.20.20",

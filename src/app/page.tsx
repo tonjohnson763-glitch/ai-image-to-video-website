@@ -247,7 +247,7 @@ export default function Home() {
           mode?: string;
           createdAt?: string;
         };
-        if(taskId.startsWith("hw-") && (data.status==="completed" || data.status==="failed"))
+        if((taskId.startsWith("hw-")||taskId.startsWith("xp-")) && (data.status==="completed" || data.status==="failed"))
           void fetch("/api/auth/me").then(r=>r.json()).then(d=>handleAuthChange(d.user)).catch(()=>{});
         if(data.status==="unknown"){
           setGenerating(false);setError("任务待核查，积分仍冻结，请勿重复提交");return;
@@ -301,7 +301,13 @@ export default function Home() {
       setError("请填写画面描述（提示词）");
       return;
     }
-    const paidMode = (selectedProvider === "wan" || selectedProvider === "xpivot") && providers[selectedProvider];
+    const paidProvider = selectedProvider === "wan" || selectedProvider === "xpivot";
+    // Server (/api/mode) decides real paid availability for this user.
+    const paidMode = paidProvider && providers[selectedProvider];
+    if (paidProvider && !paidMode) {
+      setError("该真实模型暂未开放（内部测试中），未扣积分");
+      return;
+    }
     if (!paidMode && remaining <= 0) {
       setError(`今日免费次数已用完（每天 ${DAILY_LIMIT} 次），明天再来`);
       return;
@@ -337,7 +343,8 @@ export default function Home() {
         setError(data.error ?? "提交失败，请重试");
         return;
       }
-      if (data.id.startsWith("hw-")) {
+      const respMode = (data as { mode?: string }).mode;
+      if (data.id.startsWith("hw-") || data.id.startsWith("xp-") || respMode === "bailian" || respMode === "xpivot") {
         setTaskId(data.id);
         return;
       }

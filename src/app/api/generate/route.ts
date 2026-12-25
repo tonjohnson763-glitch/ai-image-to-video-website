@@ -13,6 +13,7 @@ import { xpivotUnavailable } from "@/lib/xpivot";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
+import { paidAccessAllowed } from "@/lib/paid-access";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
@@ -122,6 +123,14 @@ async function handlePOST(req: NextRequest) {
         return NextResponse.json(
           { error: gate?.error, code: gate?.code },
           { status: gate?.status ?? 401 },
+        );
+      // Internal-test isolation: real orders default to allowlisted
+      // verified users only; empty allowlist denies all real orders.
+      // Public opening requires explicit PAID_ACCESS=public.
+      if (!paidAccessAllowed(user))
+        return NextResponse.json(
+          { code: "INTERNAL_ONLY", error: "真实生成内部测试中，暂未开放，未扣积分" },
+          { status: 403 },
         );
       const route = routeModel(modelId)!;
       const code =

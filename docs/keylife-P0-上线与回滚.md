@@ -89,3 +89,9 @@ SELECT paused,failures,pause_version FROM wan_health;
 数据库能力不足时保留演示和旧历史，关闭积分兑换和真实下单。D1 结构变更只走批准的迁移。管理员登录按 Cloudflare 来源地址的带密钥摘要计数，15 分钟内连续失败 5 次后窗口内拒绝登录，成功清零。未提供可信来源的本地请求共用一个计数。此策略不代替边缘防护。
 
 客户端需与接口同步更新。480P 使用 happywan480，720P 使用 happywan-720，均为 5 秒，供应商侧模型仍为 happywan。旧 wan2.2 和未知 ID 返回 400，Seedance 只允许演示。切换时提示旧页面刷新，避免过期的模型 ID。
+
+## 3. 生产交付能力与迁移核查（配置已补，未创建资源）
+- `wrangler.jsonc` 已声明：入口 `worker.js`（队列消费+Cron恢复+私有API头）、R2 `VIDEOS=keylife-videos`（必须私有）、Queue `WAN_QUEUE=keylife-wan`（生产/消费 max_batch_size=1）、Cron `* * * * *`、D1 `DB`。`previews:{}` 不继承生产绑定。部署前须经批准创建 R2/Queue 并核对名称，配置本身不创建资源。
+- 接单与在途分离：`XPIVOT_ADMISSION/WAN_ADMISSION=closed` 只停新单/未提交任务（退款），已提交上游的 polling/copying 任务继续查询、下载、结算；`XPIVOT_ENABLED=false` 才停在途处理（转人工核查）。
+- 真实访问隔离：默认 `PAID_ACCESS=internal`，仅 `PAID_INTERNAL_USER_IDS/PAID_INTERNAL_EMAILS` 白名单已验证用户可下真实单，空名单全拒；公开须显式 `PAID_ACCESS=public`。
+- 迁移只读核查：`npm run check:migrations`（本地序列+期望 `d1_migrations` 清单）；`node scripts/check-migrations.mjs --remote` 只读列远端 `d1_migrations` 对比，禁止据此自动 apply。期望连续 0001–0013，无跳号、无额外记录；0007 运行时补列须单独核对。

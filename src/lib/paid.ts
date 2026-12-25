@@ -8,7 +8,7 @@ import {
   submitBailianWan,
   validSpec,
 } from "./bailian";
-import { xpivotAdapter, xpivotMockEnabled, xpivotRealEnabled } from "./xpivot";
+import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled } from "./xpivot";
 
 export interface Bindings {
   DB: {
@@ -83,7 +83,12 @@ export async function order(
   if (!validSpec(input.resolution, input.duration) || !/^[-\w]{16,100}$/.test(key))
     throw Error("invalid");
   const data = JSON.stringify(input);
-  const fingerprint = await digest(data);
+  // Idempotency scope includes provider + price model: reusing a request
+  // key for a different model/provider is a 409 conflict, never a second
+  // freeze and never a silent reuse of the other model's job.
+  const fingerprint = await digest(
+    JSON.stringify({ provider: route.provider, priceModel: route.priceModel, input }),
+  );
   const id = (route.provider === "xpivot" ? "xp-" : "hw-") + crypto.randomUUID();
   const find = () =>
     env.DB.prepare("SELECT * FROM wan_jobs WHERE user_id=? AND request_key=?")
@@ -119,7 +124,13 @@ export async function order(
       }
     } else job = await find();
   }
-  if (!job || job.fingerprint !== fingerprint) throw Error("conflict");
+  if (
+    !job ||
+    job.fingerprint !== fingerprint ||
+    (job.provider && job.provider !== route.provider) ||
+    (job.model_id && job.model_id !== route.priceModel)
+  )
+    throw Error("conflict");
   return job;
 }
 async function rejectQueued(env: Bindings, id: string) {
@@ -178,10 +189,14 @@ async function transfer(env: Bindings, id: string, url: string, preloaded?: Uint
 // refunded, never sent real.
 async function processXpivotJob(env: Bindings, job: Job) {
   const db = env.DB, id = job.id;
-  if (!xpivotMockEnabled() && !xpivotRealEnabled()) {
+  if (!xpivotMockEnabled() && !xpivotTransportEnabled()) {
     if (job.state === "queued") return rejectQueued(env, id);
     return review(env, id, "xpivot_disabled", job.state);
   }
+  // Admission closed: never submit a queued job, but polling/copying jobs
+  // already submitted upstream continue to query/download/settle below.
+  if (job.state === "queued" && !xpivotMockEnabled() && !xpivotAdmissionOpen())
+    return rejectQueued(env, id);
   const adapter = xpivotAdapter();
   if (job.state === "queued") {
     const file = await env.VIDEOS.get(id + ".json");
