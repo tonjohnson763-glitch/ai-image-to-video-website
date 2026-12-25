@@ -1,23 +1,26 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { generationEnabled, isBailianConfigured } from "./bailian";
 import type { Bindings } from "./paid";
-import { b2Storage, type ObjectStore } from "./storage";
-export function resources(): Partial<Bindings> {
+import { storageFromEnv, type ObjectStore } from "./storage";
+function workerEnv() {
   try {
-    return getCloudflareContext().env as Partial<Bindings>;
+    return getCloudflareContext().env as Partial<Bindings> & Record<string, unknown>;
   } catch {
-    return {};
+    return undefined;
   }
+}
+export function resources(): Partial<Bindings> {
+  return workerEnv() ?? {};
 }
 // B2 (free, no card) is the default store; a bound R2 VIDEOS bucket overrides.
 export function storage(): ObjectStore | null {
-  return resources().VIDEOS ?? b2Storage();
+  return storageFromEnv(workerEnv() ?? process.env);
 }
 export function bindings(): Bindings | null {
-  const env = resources();
-  const store = storage();
-  return env.DB && store && env.WAN_QUEUE
-    ? ({ ...env, VIDEOS: store } as Bindings) : null;
+  const env = workerEnv();
+  if (!env?.DB || !env.WAN_QUEUE) return null;
+  const store = storageFromEnv(env);
+  return store ? { ...env, DB: env.DB, WAN_QUEUE: env.WAN_QUEUE, VIDEOS: store } : null;
 }
 // Read-only probes: missing migrations are not permission to bootstrap a paid schema.
 export async function paidSchema(db: Bindings["DB"] | undefined) {
@@ -36,14 +39,22 @@ export async function paidSchema(db: Bindings["DB"] | undefined) {
     AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='provider')
     AND EXISTS(SELECT 1 FROM pragma_table_info('model_prices') WHERE name='provider')
     AND EXISTS(SELECT 1 FROM pragma_table_info('model_prices') WHERE name='enabled')
-    AND (SELECT count(*) FROM model_prices WHERE provider='xpivot' AND enabled=1
-      AND resolution='480P' AND duration=5
-      AND model IN ('xpivot-seedance','xpivot-seedance-mini'))=2
     AS ready`,
     )
     .bind()
     .first<{ ready: number }>();
-  return row?.ready === 1;
+  // SQLite resolves table and column names before evaluating AND. A 0007
+  // database must still serve demo history without preparing the 0013 query.
+  if (row?.ready !== 1) return false;
+  const prices = await db
+    .prepare(
+      `SELECT count(*)=2 AS ready FROM model_prices WHERE provider='xpivot' AND enabled=1
+      AND resolution='480P' AND duration=5
+      AND model IN ('xpivot-seedance','xpivot-seedance-mini')`,
+    )
+    .bind()
+    .first<{ ready: number }>();
+  return prices?.ready === 1;
 }
 // Old databases may predate admin_audit. High-impact admin writes must not
 // run unaudited; callers surface this as "database upgrade pending" (503).

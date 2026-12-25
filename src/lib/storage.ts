@@ -3,37 +3,46 @@
 // Private bucket only — objects are read back through Worker routes that
 // check ownership, never via public URLs. Keys come from server secrets.
 export interface ObjectStore {
-  list?(opts: { limit: number; cursor?: string }): Promise<{
+  readonly softLimitBytes?: number;
+  list?(opts: { limit: number; cursor?: string; prefix?: string }): Promise<{
     objects: Array<{ key: string; uploaded: Date; size?: number }>;
     truncated: boolean;
     cursor?: string;
   }>;
   put(key: string, data: string | Uint8Array | ReadableStream): Promise<unknown>;
   get(key: string): Promise<{ body: ReadableStream; text(): Promise<string> } | null>;
+  head?(key: string): Promise<{ size: number } | null>;
   delete(key: string): Promise<void>;
 }
 
-type B2Config = { endpoint: string; region: string; bucket: string; keyId: string; appKey: string };
+type B2Config = { endpoint: string; region: string; bucket: string; keyId: string; appKey: string; softLimitBytes?: number };
 
-export function b2Config(env: Record<string, string | undefined> = process.env): B2Config | null {
-  const endpoint = env.B2_ENDPOINT?.trim().replace(/\/$/, "");
-  const bucket = env.B2_BUCKET?.trim();
-  const keyId = env.B2_KEY_ID?.trim();
-  const appKey = env.B2_APPLICATION_KEY?.trim();
+export function b2Config(env: Record<string, unknown> = process.env): B2Config | null {
+  const read = (name: string) => typeof env[name] === "string" ? env[name].trim() : "";
+  const endpoint = read("B2_ENDPOINT").replace(/\/$/, "");
+  const bucket = read("B2_BUCKET");
+  const keyId = read("B2_KEY_ID");
+  const appKey = read("B2_APPLICATION_KEY");
   if (!endpoint || !bucket || !keyId || !appKey) return null;
   let url: URL;
   try { url = new URL(endpoint); } catch { return null; }
-  if (url.protocol !== "https:" || url.username || url.password) return null;
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
   // Region from explicit var or s3.<region>.backblazeb2.com host.
-  const region = env.B2_REGION?.trim() || url.hostname.match(/^s3\.([\w-]+)\.backblazeb2\.com$/)?.[1];
+  const region = read("B2_REGION") || url.hostname.match(/^s3\.([\w-]+)\.backblazeb2\.com$/)?.[1];
   if (!region) return null;
-  return { endpoint, region, bucket, keyId, appKey };
+  return { endpoint, region, bucket, keyId, appKey, softLimitBytes: b2SoftLimitBytes(env) };
 }
 export const b2Configured = () => b2Config() !== null;
 
+// Same resolution for fetch, queue and scheduled handlers. Never mix credentials
+// from different environments or pass raw Worker bindings to the signer.
+export function storageFromEnv(env: Record<string, unknown> & { VIDEOS?: ObjectStore }) {
+  return env.VIDEOS ?? b2Storage(b2Config(env));
+}
+
 // Free-tier guard: refuse new paid orders before freezing credits when the
 // bucket approaches the 10GB free cap. Default soft limit 9GB.
-export function b2SoftLimitBytes(env: Record<string, string | undefined> = process.env) {
+export function b2SoftLimitBytes(env: Record<string, unknown> = process.env) {
   const n = Number(env.B2_SOFT_LIMIT_BYTES);
   return Number.isFinite(n) && n > 0 ? n : 9_000_000_000;
 }
@@ -49,10 +58,41 @@ async function hmac(key: Uint8Array | string, data: string) {
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(data)));
 }
 
+// SigV4 uses RFC 3986 escapes (including %20 for spaces). Opaque tokens
+// enter as raw values and are encoded once, never as form-urlencoded data.
+function awsEncode(value: string) {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (ch) =>
+    "%" + ch.charCodeAt(0).toString(16).toUpperCase());
+}
+
+type Query = Record<string, string> | string;
+function canonicalQuery(query: Query) {
+  // The exported signer also accepts its original encoded query string.
+  // Literal '+' in an S3 query represents a plus, never a form space.
+  const pairs = typeof query === "string"
+    ? [...new URLSearchParams(query.replace(/\+/g, "%2B"))]
+    : Object.entries(query);
+  const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+  return pairs
+    .map(([key, value]) => [awsEncode(key), awsEncode(value)] as const)
+    .sort(([a, v], [b, w]) => compare(a, b) || compare(v, w))
+    .map(([key, value]) => key + "=" + value)
+    .join("&");
+}
+
+// S3 XML text must be unescaped once before reusing a cursor or object key.
+function xmlText(value: string) {
+  const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+  return value.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);/g, (_, name: string) =>
+    entities[name] ?? String.fromCodePoint(Number(name.slice(1).replace(/^x/, "0x"))));
+}
+
 // AWS Signature V4 for B2's S3-compatible API.
 export async function signedB2Request(cfg: B2Config, method: string, key: string,
-  body?: Uint8Array, query = "", now = new Date()) {
-  const url = new URL(`${cfg.endpoint}/${cfg.bucket}/${key.split("/").map(encodeURIComponent).join("/")}${query}`);
+  body?: Uint8Array, query: Query = {}, now = new Date()) {
+  const url = new URL(`${cfg.endpoint}/${cfg.bucket}/${key.split("/").map(awsEncode).join("/")}`);
+  const search = canonicalQuery(query);
+  url.search = search;
   const payloadHash = await sha256Hex(body ?? new Uint8Array());
   const amzDate = now.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
   const date = amzDate.slice(0, 8);
@@ -60,7 +100,7 @@ export async function signedB2Request(cfg: B2Config, method: string, key: string
     host: url.host, "x-amz-content-sha256": payloadHash, "x-amz-date": amzDate,
   };
   const signed = Object.keys(headers).sort().join(";");
-  const canonical = [method, url.pathname, url.search.slice(1),
+  const canonical = [method, url.pathname, search,
     Object.keys(headers).sort().map((h) => `${h}:${headers[h]}`).join("\n") + "\n",
     signed, payloadHash].join("\n");
   const scope = `${date}/${cfg.region}/s3/aws4_request`;
@@ -75,11 +115,12 @@ export async function signedB2Request(cfg: B2Config, method: string, key: string
 
 export function b2Storage(cfg = b2Config(), fetchFn: typeof fetch = fetch): ObjectStore | null {
   if (!cfg) return null;
-  const call = async (method: string, key: string, body?: Uint8Array, query = "") => {
+  const call = async (method: string, key: string, body?: Uint8Array, query?: Query) => {
     const { url, headers } = await signedB2Request(cfg, method, key, body, query);
-    return fetchFn(url, { method, headers, body: body as BodyInit | undefined });
+    return fetchFn(url, { method, headers, body: body as BodyInit | undefined, redirect: "manual" });
   };
   return {
+    softLimitBytes: cfg.softLimitBytes,
     async put(key, data) {
       const bytes = typeof data === "string" ? enc.encode(data)
         : data instanceof Uint8Array ? data
@@ -93,23 +134,42 @@ export function b2Storage(cfg = b2Config(), fetchFn: typeof fetch = fetch): Obje
       if (!res.ok || !res.body) throw Error("storage_get_" + res.status);
       return { body: res.body, text: () => res.clone().text() };
     },
+    async head(key) {
+      const res = await call("HEAD", key);
+      if (res.status === 404) return null;
+      if (!res.ok) throw Error("storage_head_" + res.status);
+      const length = res.headers.get("content-length");
+      if (!length || !/^\d+$/.test(length)) throw Error("storage_head_length");
+      return { size: Number(length) };
+    },
     async delete(key) {
       const res = await call("DELETE", key);
       if (!res.ok && res.status !== 404) throw Error("storage_delete_" + res.status);
     },
-    async list({ limit, cursor }) {
-      const q = `?list-type=2&max-keys=${limit}` +
-        (cursor ? `&continuation-token=${encodeURIComponent(cursor)}` : "");
+    async list({ limit, cursor, prefix }) {
+      const q: Record<string, string> = { "list-type": "2", "max-keys": String(limit) };
+      if (cursor) q["continuation-token"] = cursor;
+      if (prefix !== undefined) q.prefix = prefix;
       const res = await call("GET", "", undefined, q);
       if (!res.ok) throw Error("storage_list_" + res.status);
       const xml = await res.text();
-      const objects = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((m) => ({
-        key: m[1].match(/<Key>([^<]*)<\/Key>/)?.[1] ?? "",
-        uploaded: new Date(m[1].match(/<LastModified>([^<]*)<\/LastModified>/)?.[1] ?? 0),
-        size: Number(m[1].match(/<Size>(\d+)<\/Size>/)?.[1] ?? 0),
-      })).filter((o) => o.key);
-      const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
-      const next = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1];
+      const flag = xml.match(/<IsTruncated>\s*(true|false)\s*<\/IsTruncated>/)?.[1];
+      if (!flag || !/<ListBucketResult\b[^>]*>[\s\S]*<\/ListBucketResult>/.test(xml))
+        throw Error("storage_list_format");
+      const objects = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map(([, item]) => {
+        const key = item.match(/<Key>([^<]+)<\/Key>/)?.[1];
+        const uploaded = new Date(item.match(/<LastModified>([^<]*)<\/LastModified>/)?.[1] ?? "");
+        const size = Number(item.match(/<Size>(\d+)<\/Size>/)?.[1]);
+        if (!key || !Number.isFinite(uploaded.getTime()) || !Number.isSafeInteger(size))
+          throw Error("storage_list_object");
+        return { key: xmlText(key), uploaded, size };
+      });
+      const count = xml.match(/<KeyCount>(\d+)<\/KeyCount>/)?.[1];
+      if (objects.length !== (xml.match(/<Contents>/g)?.length ?? 0) ||
+          (count !== undefined && Number(count) !== objects.length)) throw Error("storage_list_format");
+      const truncated = flag === "true";
+      const next = xmlText(xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1] ?? "");
+      if (truncated && (!next || next === cursor)) throw Error("storage_list_cursor");
       return { objects, truncated, cursor: truncated ? next : undefined };
     },
   };
@@ -124,7 +184,7 @@ export async function storageQuotaOk(store: ObjectStore | null | undefined): Pro
     for (let page = 0; page < 20; page++) {
       const r = await store.list({ limit: 1000, cursor });
       total += r.objects.reduce((s, o) => s + (o.size ?? 0), 0);
-      if (total >= b2SoftLimitBytes()) return false;
+      if (total >= (store.softLimitBytes ?? b2SoftLimitBytes())) return false;
       if (!r.truncated) return true;
       cursor = r.cursor;
     }

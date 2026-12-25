@@ -436,15 +436,16 @@ test("300 remaining, 800 single cap and ledger abort", async (t) => {
   await assert.rejects(order(env, "a", key + "8", input), /budget/);
   reconcile(db);
 });
-test("10 concurrent 30 credit holds on 100, user 1 and global 2", async (t) => {
+test("10 concurrent 75 credit holds on 250, user 1 and global 2", async (t) => {
   const { env, db, balances } = setup(t);
-  db.exec(`INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('a','adj','remove',400,'fixture'),('b','b','grant',100,'fixture'),('c','c','grant',100,'fixture');
-    UPDATE model_prices SET credits=30`);
+  // Enough for three orders: the concurrency limit must win before balance does.
+  db.exec(`INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('a','adj','remove',250,'fixture'),('b','b','grant',100,'fixture'),('c','c','grant',100,'fixture')`);
   const results = await Promise.allSettled(
     Array.from({ length: 10 }, (_, i) => order(env, "a", key + i, input)),
   );
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
-  assert.deepEqual(balances(), [70, 30]);
+  for (const r of results) if (r.status === "rejected") assert.match(r.reason.message, /concurrency/);
+  assert.deepEqual(balances(), [175, 75]);
   await order(env, "b", key, input);
   await assert.rejects(order(env, "c", key, input), /concurrency/);
   reconcile(db);
@@ -741,6 +742,34 @@ test("no credential or production enablement, no charges or fallback", async (t)
 });
 
 const { cleanExpired } = await import("../src/lib/retention.ts");
+test("retention persists the raw B2 cursor, retries a failed page and resets only at the end", async (t) => {
+  const { db, env } = setup(t);
+  const { b2Storage, b2Config } = await import("../src/lib/storage.ts");
+  const checkpoint = () => db.prepare("SELECT cursor FROM wan_cleanup_cursor WHERE id=1").get().cursor;
+  const cfg = b2Config({
+    B2_ENDPOINT: "https://storage.example.invalid", B2_REGION: "test", B2_BUCKET: "test",
+    B2_KEY_ID: crypto.randomUUID(), B2_APPLICATION_KEY: crypto.randomUUID(),
+  });
+  let calls = 0;
+  const token = "a +/=%2B&中";
+  env.VIDEOS = b2Storage(cfg, async (url) => {
+    const params = new URL(url).searchParams;
+    assert.equal(params.get("max-keys"), "6");
+    assert.equal(params.get("continuation-token"), calls === 0 ? null : token);
+    calls++;
+    if (calls === 2) return new Response(null, { status: 503 });
+    return new Response("<ListBucketResult>" + (calls === 1
+      ? "<IsTruncated>true</IsTruncated><NextContinuationToken>a +/=%2B&amp;中</NextContinuationToken>"
+      : "<IsTruncated>false</IsTruncated>") + "</ListBucketResult>");
+  });
+  await cleanExpired(env);
+  assert.equal(checkpoint(), token);
+  await assert.rejects(cleanExpired(env), /storage_list_503/);
+  assert.equal(checkpoint(), token);
+  await cleanExpired(env);
+  assert.equal(checkpoint(), null);
+  assert.equal(calls, 3);
+});
 function clock(t, db) {
   let now = Date.parse("2026-12-31T23:59:00+08:00");
   t.mock.method(Date, "now", () => now);
@@ -1124,6 +1153,27 @@ test("720P ID survives status and history", async (t) => {
     (await (await GET(req, { params: Promise.resolve({ id }) })).json()).model,
     "happywan-720",
   );
+});
+test("history distinguishes a legacy database from a failed readiness probe", async (t) => {
+  const { env } = setup(t);
+  const history = await import("../src/app/api/history/route.ts");
+  const legacy = new DatabaseSync(":memory:");
+  t.after(() => legacy.close());
+  for (const name of ["0001_init", "0002_auth", "0007_auth_security"])
+    legacy.exec(readFileSync("migrations/" + name + ".sql", "utf8"));
+  const before = legacy.prepare("PRAGMA schema_version").get().schema_version;
+  globalThis.fixture = { ...env, DB: {
+    prepare(sql) {
+      const stmt = legacy.prepare(sql);
+      return { bind: () => ({ first: async () => stmt.get() }) };
+    },
+  } };
+  const request = () => new Request("https://local.invalid/api/history");
+  assert.equal((await history.GET(request())).status, 200);
+  assert.equal((await generate()).status, 503);
+  assert.equal(legacy.prepare("PRAGMA schema_version").get().schema_version, before);
+  globalThis.fixture = { DB: { prepare() { throw Error("offline"); } } };
+  assert.equal((await history.GET(request())).status, 503);
 });
 test("incomplete paid schema with all bindings fails closed, demo remains available", async (t) => {
   const { env, db, balances } = setup(t);
@@ -1642,7 +1692,9 @@ test("provider task id unique per provider, not globally", async (t) => {
 });
 
 test("0013 seeds: xpivot prices/provider/enabled corrected, disabled excluded from quotes", async (t) => {
-  const { db } = setup(t);
+  const { db, env } = setup(t);
+  const { paidSchema } = await import("../src/lib/paid-env.ts");
+  assert.equal(await paidSchema(env.DB), true);
   const rows = db.prepare(
     "SELECT model,credits,input_rate_fen,output_rate_fen,provider,enabled FROM model_prices WHERE model LIKE 'xpivot%' ORDER BY model",
   ).all().map((r) => ({ ...r }));
@@ -1651,6 +1703,7 @@ test("0013 seeds: xpivot prices/provider/enabled corrected, disabled excluded fr
     { model: "xpivot-seedance-mini", credits: 75, input_rate_fen: 6, output_rate_fen: 6, provider: "xpivot", enabled: 1 },
   ]);
   db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance-mini'");
+  assert.equal(await paidSchema(env.DB), false);
   assert.equal(db.prepare("SELECT count(*) n FROM wan_quotes WHERE model='xpivot-seedance-mini'").get().n, 0);
   assert.equal(db.prepare("SELECT count(*) n FROM wan_quotes WHERE model='xpivot-seedance'").get().n, 1);
 });

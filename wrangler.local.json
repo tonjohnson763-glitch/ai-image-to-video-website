@@ -1,6 +1,6 @@
 {
   "name":"keylife-offline-test",
-  "compatibility_date":"2026-12-01",
+  "compatibility_date":"2026-12-11",
   "compatibility_flags":["nodejs_compat"],
   "d1_databases":[{"binding":"DB","database_name":"local-only","database_id":"00000000-0000-4000-8000-000000000009","migrations_dir":"migrations"}],
   "r2_buckets":[{"binding":"VIDEOS","bucket_name":"keylife-local-only"}],

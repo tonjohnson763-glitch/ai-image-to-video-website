@@ -2,19 +2,31 @@
 import { Miniflare, convertV4MiniflareOptions, Response } from "miniflare";
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
+import { parseConfigFileTextToJson } from "typescript";
 import sharp from "sharp";
-const cfg = JSON.parse(readFileSync("wrangler.local.json"));
-const root = mkdtempSync(join(tmpdir(), "keylife-package-"));
-const runtime = readFileSync("wrangler.jsonc", "utf8");
-const date = runtime.match(/^\s*"compatibility_date":\s*"([0-9-]+)"/m)?.[1];
-assert.ok(date);
+const local = JSON.parse(readFileSync("wrangler.local.json"));
+const { config: runtime, error } = parseConfigFileTextToJson("wrangler.jsonc", readFileSync("wrangler.jsonc", "utf8"));
+assert.ok(!error, "invalid wrangler.jsonc");
+assert.equal(runtime.main, "worker.js");
+assert.equal(local.compatibility_date, runtime.compatibility_date);
+assert.deepEqual(local.compatibility_flags, runtime.compatibility_flags);
+assert.equal(local.d1_databases[0].database_name, "local-only");
+assert.equal(local.d1_databases[0].database_id, "00000000-0000-4000-8000-000000000009");
+assert.equal(local.queues.producers[0].binding, "WAN_QUEUE");
+assert.equal(local.r2_buckets[0].binding, "VIDEOS");
 const defaultEntry = process.argv.includes("--default");
-const entry = defaultEntry ? ".open-next/worker.js" : "worker.js";
+// Keep the 0007 fallback separate from the deployed queue/cron entrypoint.
+// Both test profiles use only local resources, never production vars or bindings.
+const { name, compatibility_date: date, compatibility_flags, d1_databases } = local;
+const cfg = defaultEntry
+  ? { name, compatibility_date: date, compatibility_flags, d1_databases, main: ".open-next/worker.js" }
+  : { ...local, main: runtime.main };
+const entry = cfg.main;
 const browser = process.argv.includes("--browser");
 const admin = crypto.randomUUID(),
   password = crypto.randomUUID() + "A1!";
@@ -63,20 +75,19 @@ console.log(
   bundle.outputFiles[0].contents.length,
   defaultEntry ? "bytes: default OpenNext fetch" : "bytes: fetch + queue + scheduled",
 );
-assert.equal(cfg.d1_databases[0].database_name, "local-only");
-let configPath = "wrangler.local.json";
 if (defaultEntry) {
   assert.ok(!bundle.metafile.inputs["worker.js"]);
-  assert.match(runtime, /^\s*"main":\s*"\.open-next\/worker.js"/m);
-  configPath = join(root, "wrangler.json");
-  mkdirSync(join(root, "migrations"));
-  for (const name of readdirSync("migrations").filter((n) => /^000[1-7]_/.test(n)))
-    copyFileSync(join("migrations", name), join(root, "migrations", name));
-  const { name, compatibility_date, compatibility_flags, d1_databases } = cfg;
-  writeFileSync(
-    configPath,
-    JSON.stringify({ name, compatibility_date, compatibility_flags, d1_databases }),
-  );
+  assert.equal(cfg.main, ".open-next/worker.js");
+  assert.ok(!cfg.queues && !cfg.r2_buckets && !cfg.triggers);
+}
+const root = mkdtempSync(join(tmpdir(), "keylife-package-"));
+process.on("exit", () => rmSync(root, { recursive: true, force: true }));
+const configPath = join(root, "wrangler.json");
+writeFileSync(configPath, JSON.stringify({ ...cfg, main: resolve(entry) }));
+mkdirSync(join(root, "migrations"));
+for (const file of readdirSync("migrations").filter((n) => n.endsWith(".sql"))) {
+  if (!defaultEntry || /^000[1-7]_/.test(file))
+    copyFileSync(join("migrations", file), join(root, "migrations", file));
 }
 execFileSync(
   "node_modules/.bin/wrangler",
@@ -101,15 +112,20 @@ const options = () => ({
       binding: "ASSETS",
       routerConfig: { has_user_worker: true },
     },
-    bindings: defaultEntry
-      ? { ADMIN_SECRET: admin, WAN_ADMISSION: "closed" }
-      : {
-          ADMIN_SECRET: admin,
-          APP_ORIGIN: "https://preview.example.invalid",
-          DASHSCOPE_API_KEY: "mock",
-          DASHSCOPE_WORKSPACE_ID: "ws-test",
-          WAN_ADMISSION: "open",
-        },
+    bindings: {
+      ADMIN_SECRET: admin,
+      PAID_ACCESS: "internal",
+      PAID_INTERNAL_EMAILS: "localone@example.invalid",
+      XPIVOT_ENABLED: "false",
+      XPIVOT_ADMISSION: "closed",
+      WAN_ADMISSION: defaultEntry ? "closed" : "open",
+      ...(!defaultEntry && {
+        APP_ORIGIN: "https://preview.example.invalid",
+        DASHSCOPE_REGION: "cn-hongkong",
+        DASHSCOPE_API_KEY: "mock",
+        DASHSCOPE_WORKSPACE_ID: "ws-test",
+      }),
+    },
     d1Databases: { DB: cfg.d1_databases[0].database_id },
     ...(defaultEntry
       ? {}
@@ -209,14 +225,26 @@ async function account(name, check = false) {
   };
   if (check) {
     const session = await signIn();
+    await checkMode(session, false);
     await request("/api/credits", 403, { code: "bad" }, session);
-    await request("/api/generate", 403, form(), session);
+    const unverified = await request("/api/generate", 403, form(), session);
+    assert.equal((await unverified.json()).code, "email_unverified");
   }
   const mail = await first("SELECT body_text FROM mail_jobs WHERE to_email=?", email);
   const token = mail?.body_text.match(/token=([a-f0-9]+)/)?.[1];
   assert.ok(token);
   await request("/api/auth/verify-email", 200, { token });
   return signIn();
+}
+async function checkMode(cookie, enabled) {
+  const mode = await (await request("/api/mode", 200, null, cookie)).json();
+  assert.equal(mode.database, true);
+  assert.equal(mode.mode, enabled ? "bailian" : "mock");
+  assert.equal(mode.providers.wan, enabled);
+  assert.equal(mode.providers.bailian, enabled);
+  assert.equal(mode.providers.xpivot, false);
+  assert.equal(mode.videoModels.find((x) => x.id === "happywan480").credits5s, 75);
+  assert.equal(mode.videoModels.find((x) => x.id === "happywan-720").credits5s, 150);
 }
 function form() {
   const body = new FormData();
@@ -258,13 +286,17 @@ try {
   await request(js);
   await request("/assistant");
   await request("/admin");
-  const mode = await (await request("/api/mode")).json();
-  console.log("HTTP / /assistant /admin JS", mode.database, mode.mode);
-  assert.equal(mode.providers.wan, !defaultEntry);
-  assert.equal(mode.videoModels.find((x) => x.id === "happywan480").credits5s, 75);
-  assert.equal(mode.videoModels.find((x) => x.id === "happywan-720").credits5s, 150);
+  await checkMode("", false);
+  const guest = await request("/api/generate", 401, form());
+  assert.equal((await guest.json()).code, "login_required");
   const a = await account("localone", true),
     b = await account("localtwo");
+  await checkMode(a, !defaultEntry);
+  await checkMode(b, false);
+  const denied = await request("/api/generate", 403, form(), b, { "idempotency-key": crypto.randomUUID() });
+  assert.equal((await denied.json()).code, "INTERNAL_ONLY");
+  assert.equal(posts, 0);
+  console.log("Guest, unverified, verified ordinary and allowlisted roles OK");
   await request("/api/admin", 401);
   await request("/api/admin", 401, null, a);
   await request("/api/admin", 401, issue, a, adminHeaders);
@@ -333,6 +365,12 @@ async function paidFlow(a, b) {
     await new Promise((resolve) => process.on("SIGTERM", resolve));
   } else {
     const headers = { "idempotency-key": crypto.randomUUID() };
+    const stale = form();
+    stale.set("expectedCredits", "30");
+    await request("/api/generate", 409, stale, a, headers);
+    assert.equal((await first("SELECT count(*) n FROM wan_jobs")).n, 0);
+    assert.equal((await first("SELECT count(*) n FROM credit_ledger WHERE kind='hold'")).n, 0);
+    assert.equal(posts, 0);
     const { id } = await (await request("/api/generate", 200, form(), a, headers)).json();
     const hold = await first(
       "SELECT frozen,reserved_cost_fen FROM users JOIN wan_jobs ON users.id=user_id WHERE wan_jobs.id=?",

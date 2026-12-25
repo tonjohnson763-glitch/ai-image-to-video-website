@@ -1,12 +1,15 @@
-// Enable this entrypoint and the commented bindings together after approval.
 import { privateHeaders } from "./src/lib/private-api";
 import { cleanExpired } from "./src/lib/retention";
 import app from "./.open-next/worker.js";
 export * from "./.open-next/worker.js";
 import { processJob, timeout } from "./src/lib/paid";
-import { b2Storage } from "./src/lib/storage";
+import { storageFromEnv } from "./src/lib/storage";
 // B2 default store; bound R2 VIDEOS overrides when present.
-const withStorage = (env) => env.VIDEOS ? env : { ...env, VIDEOS: b2Storage(undefined, undefined) ?? b2Storage(env) };
+function withStorage(env) {
+  const VIDEOS = storageFromEnv(env);
+  if (!VIDEOS) throw Error("storage_unavailable");
+  return env.VIDEOS ? env : { ...env, VIDEOS };
+}
 
 const worker = {
   ...app,
@@ -48,7 +51,8 @@ const worker = {
     )
       .bind(timeout, Math.floor(event.scheduledTime / 1000))
       .all();
-    await Promise.all([cleanExpired(withStorage(env)), ...results.map(({ id }) => processJob(withStorage(env), id))]);
+    const bound = withStorage(env);
+    await Promise.all([cleanExpired(bound), ...results.map(({ id }) => processJob(bound, id))]);
   },
 };
 export default worker;

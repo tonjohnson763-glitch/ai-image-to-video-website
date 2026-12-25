@@ -27,7 +27,10 @@ export async function cleanExpired(env: Bindings) {
   const state = await env.DB.prepare("SELECT cursor FROM wan_cleanup_cursor WHERE id=1")
     .bind()
     .first<{ cursor: string | null }>();
-  const page = await env.VIDEOS.list({ limit: 6, cursor: state?.cursor ?? undefined });
+  const cursor = state?.cursor ?? undefined;
+  const page = await env.VIDEOS.list({ limit: 6, cursor });
+  // Preserve the last durable checkpoint when the provider cannot advance.
+  if (page.truncated && (!page.cursor || page.cursor === cursor)) throw Error("storage_list_cursor");
   for (const { key, uploaded } of page.objects) {
     // A late put can finish after the marker was written, even after a worker crash.
     // Recheck listed objects irrespective of markers. Failed/completed are immutable.

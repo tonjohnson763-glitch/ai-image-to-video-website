@@ -71,18 +71,20 @@ SELECT paused,failures,pause_version FROM wan_health;
 
 先在隔离库恢复迁移前导出，按已审修复迁移升级。以快照间差异提取新增用户、兑换占用、流水 ref、任务幂等键、供应商 ID、真实费用及审计，逐笔与 R2 和账单核对。按依赖顺序仅重放缺失业务事件一次，避免触发器与余额双写，禁止重复提交供应商。重跑一致性 SQL 并由两人核对后另批切换。确需 Time Travel 原库恢复时先保全全部增量和回退点，停写恢复后完成同样的差异回放再放流。无法对齐的记录隔离人工核查，禁止删除新表、覆盖新账本或恢复已过期下载。
 
-## D-2 入口配置方案（仅供审查，未启用）
+## D-2 本地入口验证与生产配置
 
-| 项目 | 默认入口 | 完整入口（需另批） |
+| 项目 | 旧库兼容测试入口 | 完整入口（部署需另批） |
 |---|---|---|
 | main | .open-next/worker.js | worker.js，继续导出并调用同一 OpenNext 模块 |
-| 基础资源 | ASSETS 指向 .open-next/assets，DB 至少核实 0007 | 沿用同环境 ASSETS、DB，确认 0008 → 0009 → 0010 及关键约束齐全 |
-| 交付资源 | 不要求 R2、Queues 或定时器 | 私有 VIDEOS 桶、WAN_QUEUE 生产者及同名队列消费者。批量 1、重试 5，另审失败队列和告警 |
+| 基础资源 | ASSETS 指向 .open-next/assets，测试库迁移至 0007 | 沿用同环境 ASSETS、DB，确认 0008 至 0013 及关键约束齐全 |
+| 交付资源 | 不要求 R2、Queues 或定时器 | 私有 B2 或绑定私有 R2 VIDEOS 桶、WAN_QUEUE 生产者及同名队列消费者。生产批量 1、重试 5，另审失败队列和告警 |
 | 定时任务 | 无 | 每分钟一次，恢复原任务并小批清理。启用前先复核待删清单 |
 | 接单 | WAN_ADMISSION=closed | 切换和回滚期间同样保持 closed，真实传输另有代码锁 |
 | 本地验证 | npm run test:default | npm run test:package |
 
-先运行 npm run build:worker。两项测试使用相同构建产物，读取 wrangler.jsonc 的兼容日期，资源只来自本地临时目录。默认入口测试不定义离线供应商标记，使用 0007 旧库。完整入口测试仅在内存打包时定义测试标记，模拟供应商出站，禁止发布测试包。默认入口不导出自定义队列和定时处理器，不得为它开启消费者。
+先运行 `npm run build:worker`。两项测试复用构建产物，对照 `wrangler.jsonc` 核验完整入口、兼容日期和兼容标志。各自从 `wrangler.local.json` 生成临时配置，使用独立本地 D1。旧库测试关闭接单，禁用出站，不定义离线供应商标记，不启用队列和定时器。完整包在内存打包时定义测试标记，使用本地 R2、队列和模拟供应商，禁止发布该包。
+
+两组测试都显式使用内部访问和单个测试邮箱白名单。游客、未验证用户、已验证普通用户在 `/api/mode` 看到演示模式，下单分别返回 401、403、403。已验证白名单用户仅在完整离线包中可模拟下单。旧库保留演示历史，付费能力返回 503，不自动建表。
 
 预览、生产分别配置 APP_ORIGIN。只允许运维核验过的 HTTPS 站点源，如预览环境独立的固定域名，禁止跨环境共用桶、队列、DB 或生产回读地址。不得从请求 Host、转发头、SITE_URL 或任意客户端字段推断。未验证的分支预览应留空并关闭接单。首帧路径含短时授权参数，检查平台访问日志、错误采集和代理脱敏策略，禁止记录查询串。应用不输出首帧令牌。真实付费前另验外部可达性。
 
@@ -91,7 +93,7 @@ SELECT paused,failures,pause_version FROM wan_health;
 客户端需与接口同步更新。480P 使用 happywan480，720P 使用 happywan-720，均为 5 秒，供应商侧模型仍为 happywan。旧 wan2.2 和未知 ID 返回 400，Seedance 只允许演示。切换时提示旧页面刷新，避免过期的模型 ID。
 
 ## 3. 生产交付能力与迁移核查（配置已补，未创建资源）
-- `wrangler.jsonc` 已声明：入口 `worker.js`（队列消费+Cron恢复+私有API头）、R2 `VIDEOS=keylife-videos`（必须私有）、Queue `WAN_QUEUE=keylife-wan`（生产/消费 max_batch_size=1）、Cron `* * * * *`、D1 `DB`。`previews:{}` 不继承生产绑定。部署前须经批准创建 R2/Queue 并核对名称，配置本身不创建资源。
+- `wrangler.jsonc` 声明入口 `worker.js`、队列 `WAN_QUEUE=keylife-wan`、每分钟 Cron 和 D1 `DB`。`previews:{}` 不继承生产绑定。默认存储由同一 Worker 环境的 `B2_ENDPOINT`、`B2_BUCKET`、`B2_KEY_ID`、`B2_APPLICATION_KEY` 配置。无法从标准端点推断区域时需提供 `B2_REGION`。可选私有 R2 绑定 `VIDEOS` 优先。配置本身不创建资源。
 - 接单与在途分离：`XPIVOT_ADMISSION/WAN_ADMISSION=closed` 只停新单/未提交任务（退款），已提交上游的 polling/copying 任务继续查询、下载、结算；`XPIVOT_ENABLED=false` 才停在途处理（转人工核查）。
 - 真实访问隔离：默认 `PAID_ACCESS=internal`，仅 `PAID_INTERNAL_USER_IDS/PAID_INTERNAL_EMAILS` 白名单已验证用户可下真实单，空名单全拒；公开须显式 `PAID_ACCESS=public`。
 - 迁移只读核查：`npm run check:migrations`（本地序列+期望 `d1_migrations` 清单）；`node scripts/check-migrations.mjs --remote` 只读列远端 `d1_migrations` 对比，禁止据此自动 apply。期望连续 0001–0013，无跳号、无额外记录；0007 运行时补列须单独核对。

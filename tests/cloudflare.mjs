@@ -182,24 +182,27 @@ try {
     "INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at) VALUES('hold','hold','','','','yes')",
   );
   await run(
-    "INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('hold','start','grant',100,'fixture')",
+    "INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('hold','start','grant',250,'fixture')",
   );
-  await run("UPDATE model_prices SET credits=30 WHERE resolution='480P'");
+  // Preserve migrated prices. Fund three holds so the balance cannot mask a concurrency bug.
+  assert.equal((await first("SELECT credits FROM wan_quotes WHERE model='happywan' AND resolution='480P' AND duration=5")).credits, 75);
+  assert.equal((await first("SELECT credits FROM wan_quotes WHERE model='happywan' AND resolution='720P' AND duration=5")).credits, 150);
   await run(
     "CREATE TRIGGER reject_hold BEFORE INSERT ON credit_ledger WHEN NEW.kind='hold' BEGIN SELECT RAISE(ABORT,'fixture abort'); END",
   );
   await assert.rejects(run(insert, "rollback", "hold", "rollback"), /fixture abort/);
-  assert.equal((await first("SELECT credits FROM users WHERE id='hold'")).credits, 100);
+  assert.equal((await first("SELECT credits FROM users WHERE id='hold'")).credits, 250);
   assert.equal((await first("SELECT count(*) n FROM wan_jobs WHERE id='rollback'")).n, 0);
   await run("DROP TRIGGER reject_hold");
   const holds = await Promise.allSettled(
     Array.from({ length: 10 }, (_, i) => run(insert, "hold" + i, "hold", "h" + i)),
   );
   assert.equal(holds.filter((r) => r.status === "fulfilled").length, 1);
-  assert.equal((await first("SELECT frozen FROM users WHERE id='hold'")).frozen, 30);
+  for (const r of holds) if (r.status === "rejected") assert.match(r.reason.message, /concurrency/);
+  assert.deepEqual(await first("SELECT credits,frozen FROM users WHERE id='hold'"), { credits: 175, frozen: 75 });
   await run("UPDATE wan_jobs SET state='failed',reason='not_submitted' WHERE state='queued'");
-  await run("UPDATE model_prices SET credits=75 WHERE resolution='480P'");
-  console.log("D1 ledger failure rolls back, 10 concurrent holds of 30 on 100 -> one active hold");
+  assert.deepEqual(await first("SELECT credits,frozen FROM users WHERE id='hold'"), { credits: 250, frozen: 0 });
+  console.log("D1 rollback, 10 concurrent holds of 75 on 250 -> one hold, nine concurrency errors, full refund");
   for (let i = 0; i < 5; i++) {
     await run(insert, "seed" + i, "b", "seed" + i);
     await run("UPDATE wan_jobs SET state='failed',reason='not_submitted' WHERE state='queued'");
