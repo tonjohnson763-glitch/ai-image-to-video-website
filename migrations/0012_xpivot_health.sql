@@ -73,3 +73,9 @@ CREATE TRIGGER reserve AFTER INSERT ON wan_jobs BEGIN
  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'balance') END;
  INSERT INTO credit_ledger(user_id,ref,kind,amount) VALUES(NEW.user_id,NEW.id,'hold',NEW.credits);
 END;
+
+-- Provider task ids are only unique per provider: the same upstream id
+-- may legitimately exist for happywan and xpivot. (0009 no longer puts a
+-- global UNIQUE on provider_id; this composite index replaces it.)
+CREATE UNIQUE INDEX provider_task_unique ON wan_jobs(provider,provider_id)
+ WHERE provider_id IS NOT NULL;

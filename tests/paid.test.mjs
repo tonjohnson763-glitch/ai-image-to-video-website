@@ -1576,25 +1576,79 @@ test("xpivot real adapter: create/query/failure/download host validation (stubbe
     assert.equal(url, "https://www.xpivot.top/v1/video/generations");
     assert.equal(opts.headers.Authorization, "Bearer fixture-key");
     const body = JSON.parse(opts.body);
-    assert.deepEqual(body, { model: upstream, prompt: "test", image: "data:image/png;base64,AA==", duration: 5 });
+    assert.deepEqual(body, { model: upstream, prompt: "test", url: "data:image/png;base64,AA==", image: "data:image/png;base64,AA==", duration: 5 });
   }
+  await xpivot.realXpivotAdapter.submit({ ...input, priceModel: "xpivot-seedance", audioUrl: "https://www.xpivot.top/a.mp3" });
+  assert.equal(JSON.parse(seen.at(-1)[1].body).audio_url, "https://www.xpivot.top/a.mp3");
   assert.deepEqual(await xpivot.realXpivotAdapter.query("task-1"), { status: "processing" });
-  queryBody = { status: "completed", result_url: "https://cdn.example.com/v.mp4" };
+  queryBody = { status: "completed", result_url: "https://www.xpivot.top/v.mp4" };
   assert.deepEqual(await xpivot.realXpivotAdapter.query("task-1"),
-    { status: "completed", videoUrl: "https://cdn.example.com/v.mp4" });
-  queryBody = { status: "succeeded", data: [{ url: "https://cdn.example.com/w.mp4" }] };
-  assert.equal((await xpivot.realXpivotAdapter.query("task-1")).videoUrl, "https://cdn.example.com/w.mp4");
+    { status: "completed", videoUrl: "https://www.xpivot.top/v.mp4" });
+  queryBody = { status: "succeeded", data: [{ url: "https://xpivot.top/w.mp4" }] };
+  assert.equal((await xpivot.realXpivotAdapter.query("task-1")).videoUrl, "https://xpivot.top/w.mp4");
   queryBody = { status: "failed" };
   assert.deepEqual(await xpivot.realXpivotAdapter.query("task-1"), { status: "failed" });
   queryBody = { status: "completed", result_url: "http://127.0.0.1/v.mp4" };
   await assert.rejects(xpivot.realXpivotAdapter.query("task-1"), /host/);
   await assert.rejects(xpivot.realXpivotAdapter.download("https://localhost/v.mp4"), /host/);
-  process.env.XPIVOT_DOWNLOAD_HOSTS = "allowed.example.com";
+  // Default allowlist is only xpivot.top hosts: broad CDNs rejected.
   await assert.rejects(xpivot.realXpivotAdapter.download("https://cdn.example.com/v.mp4"), /host/);
+  await assert.rejects(xpivot.realXpivotAdapter.download("https://bucket.oss-cn-hangzhou.aliyuncs.com/v.mp4"), /host/);
+  process.env.XPIVOT_DOWNLOAD_HOSTS = "allowed.example.com";
+  await assert.rejects(xpivot.realXpivotAdapter.download("https://www.xpivot.top/v.mp4"), /host/);
+  const allowed = await xpivot.realXpivotAdapter.download("https://allowed.example.com/v.mp4");
+  assert.equal(allowed.length, 12);
   delete process.env.XPIVOT_DOWNLOAD_HOSTS;
-  const bytes = await xpivot.realXpivotAdapter.download("https://cdn.example.com/v.mp4");
+  const bytes = await xpivot.realXpivotAdapter.download("https://www.xpivot.top/v.mp4");
   assert.equal(bytes.length, 12);
   // Both public models route at 75 credits.
   assert.equal(routeModel("xpivot-seedance-mini-480").priceModel, "xpivot-seedance-mini");
   assert.equal(routeModel("xpivot-seedance-mini-480").credits, 75);
+});
+
+test("frontend generateMode: xpivot sends xpivot, wan real, else demo", async () => {
+  const { generateMode } = await import("../src/lib/models.ts");
+  assert.equal(generateMode("xpivot", true), "xpivot");
+  assert.equal(generateMode("xpivot", false), "demo");
+  assert.equal(generateMode("wan", true), "real");
+  assert.equal(generateMode("wan", false), "demo");
+  assert.equal(generateMode("seedance", true), "demo");
+  assert.equal(generateMode("kling", false), "demo");
+});
+
+test("provider task id unique per provider, not globally", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  const hw = await order(env, "a", key + "uniq1", input, 75);
+  db.exec(`UPDATE wan_jobs SET state='sending' WHERE id='${hw.id}';
+    UPDATE wan_jobs SET state='polling',provider_id='same-id' WHERE id='${hw.id}';
+    UPDATE wan_jobs SET state='failed',reason='provider_failed' WHERE id='${hw.id}'`);
+  const xp = await order(env, "a", key + "uniq2", input, 75, { provider: "xpivot", priceModel: "xpivot-seedance" });
+  // Same upstream id under a different provider is allowed.
+  db.exec(`UPDATE wan_jobs SET state='sending' WHERE id='${xp.id}';
+    UPDATE wan_jobs SET state='polling',provider_id='same-id' WHERE id='${xp.id}'`);
+  assert.equal(db.prepare("SELECT provider_id FROM wan_jobs WHERE id=?").get(xp.id).provider_id, "same-id");
+  // Same provider + same id conflicts.
+  db.exec(`UPDATE wan_jobs SET state='failed',reason='provider_failed' WHERE id='${xp.id}'`);
+  const xp2 = await order(env, "a", key + "uniq3", input, 75, { provider: "xpivot", priceModel: "xpivot-seedance-mini" });
+  db.exec(`UPDATE wan_jobs SET state='sending' WHERE id='${xp2.id}'`);
+  assert.throws(
+    () => db.exec(`UPDATE wan_jobs SET state='polling',provider_id='same-id' WHERE id='${xp2.id}'`),
+    /UNIQUE|unique/,
+  );
+});
+
+test("0013 seeds: xpivot prices/provider/enabled corrected, disabled excluded from quotes", async (t) => {
+  const { db } = setup(t);
+  const rows = db.prepare(
+    "SELECT model,credits,input_rate_fen,output_rate_fen,provider,enabled FROM model_prices WHERE model LIKE 'xpivot%' ORDER BY model",
+  ).all().map((r) => ({ ...r }));
+  assert.deepEqual(rows, [
+    { model: "xpivot-seedance", credits: 75, input_rate_fen: 12, output_rate_fen: 12, provider: "xpivot", enabled: 1 },
+    { model: "xpivot-seedance-mini", credits: 75, input_rate_fen: 6, output_rate_fen: 6, provider: "xpivot", enabled: 1 },
+  ]);
+  db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance-mini'");
+  assert.equal(db.prepare("SELECT count(*) n FROM wan_quotes WHERE model='xpivot-seedance-mini'").get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) n FROM wan_quotes WHERE model='xpivot-seedance'").get().n, 1);
 });

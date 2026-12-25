@@ -203,13 +203,19 @@ async function processXpivotJob(env: Bindings, job: Job) {
     } catch {
       return review(env, id, "submit_uncertain", "sending");
     }
-    await db
-      .prepare(
-        `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
-      WHERE id=? AND state='sending'`,
-      )
-      .bind(providerId, id)
-      .run();
+    try {
+      await db
+        .prepare(
+          `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
+        WHERE id=? AND state='sending'`,
+        )
+        .bind(providerId, id)
+        .run();
+    } catch {
+      // Same (provider, provider_id) already recorded: ambiguous upstream
+      // task, freeze for manual review instead of guessing.
+      return review(env, id, "provider_id_conflict", "sending");
+    }
   } else if (job.state === "polling" || job.state === "copying") {
     const due = await db
       .prepare(
@@ -288,13 +294,17 @@ export async function processJob(env: Bindings, id: string) {
     } catch {
       return review(env, id, "submit_uncertain", "sending");
     }
-    await db
-      .prepare(
-        `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
-      WHERE id=? AND state='sending'`,
-      )
-      .bind(provider, id)
-      .run();
+    try {
+      await db
+        .prepare(
+          `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
+        WHERE id=? AND state='sending'`,
+        )
+        .bind(provider, id)
+        .run();
+    } catch {
+      return review(env, id, "provider_id_conflict", "sending");
+    }
   } else if (job.state === "polling") {
     const due = await db
       .prepare(

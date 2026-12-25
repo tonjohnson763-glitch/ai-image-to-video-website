@@ -15,7 +15,7 @@ import {
   PROMPT_PRESETS,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, videoCredits } from "@/lib/models";
+import { VIDEO_MODELS, generateMode, videoCredits } from "@/lib/models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -301,7 +301,8 @@ export default function Home() {
       setError("请填写画面描述（提示词）");
       return;
     }
-    if (mode !== "wan" && remaining <= 0) {
+    const paidMode = (selectedProvider === "wan" || selectedProvider === "xpivot") && providers[selectedProvider];
+    if (!paidMode && remaining <= 0) {
       setError(`今日免费次数已用完（每天 ${DAILY_LIMIT} 次），明天再来`);
       return;
     }
@@ -319,11 +320,11 @@ export default function Home() {
     form.append("image", imageFile);
     form.append("prompt", finalPrompt);
     form.append("negativePrompt", negativePrompt.trim());
-    form.append("duration", selectedProvider==="wan"?"5":String(duration));
+    form.append("duration", paidMode?"5":String(duration));
     form.append("aspect", aspect);
     form.append("model", modelId);
-    form.append("mode",mode==="wan"?"real":"demo");
-    form.append("expectedCredits", String(mode==="wan"?quote(modelId,5):0));
+    form.append("mode", generateMode(selectedProvider, !!providers[selectedProvider]));
+    form.append("expectedCredits", String(paidMode?quote(modelId,5):0));
 
     try {
       requestKey.current ||= crypto.randomUUID();
@@ -508,7 +509,7 @@ export default function Home() {
               </button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {mode==="wan"?"先冻结积分，成功扣除，异常待核查":"演示模式不扣费"}</p>
+          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {((selectedProvider==="wan"||selectedProvider==="xpivot") && providers[selectedProvider])?"先冻结积分，成功扣除，异常待核查":"演示模式不扣费"}</p>
 
           <textarea
             id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -557,11 +558,11 @@ export default function Home() {
           </label>
 
           <div className="sticky bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 mt-4 flex flex-wrap items-center gap-3 rounded-full bg-[#171719]/90 p-1 backdrop-blur sm:static sm:bg-transparent sm:p-0 md:mt-5 md:gap-4">
-            <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || (mode !== "wan" && remaining <= 0)}
+            <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || (!((selectedProvider==="wan"||selectedProvider==="xpivot") && providers[selectedProvider]) && remaining <= 0)}
               className={`h-12 w-full rounded-full bg-[#FFAA0A] ${status==="completed"?"kl-success":status==="failed"?"kl-error":""} px-10 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,170,10,0.25)] transition hover:bg-[#ffb52e] sm:w-auto disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-[#a7a7ad]`}>
-              {generating ? "生成中…" : (mode !== "wan" && remaining <= 0) ? "今日免费次数已用完" : mode==="mock"?"演示生成 · 不扣积分":`✦ 真实生成 · ${quote(modelId, duration)}⚡`}
+              {generating ? "生成中…" : (!((selectedProvider==="wan"||selectedProvider==="xpivot") && providers[selectedProvider]) && remaining <= 0) ? "今日免费次数已用完" : mode==="mock"?"演示生成 · 不扣积分":`✦ 真实生成 · ${quote(modelId, duration)}⚡`}
             </button>
-            <p className="hidden text-xs text-[#85858B] sm:block">{mode==="wan"?"1 元 = 10 积分":"本次消耗 1 次免费次数 · 返回示例视频"}</p>
+            <p className="hidden text-xs text-[#85858B] sm:block">{((selectedProvider==="wan"||selectedProvider==="xpivot") && providers[selectedProvider])?"1 元 = 10 积分":"本次消耗 1 次免费次数 · 返回示例视频"}</p>
           </div>
           {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
         </div>

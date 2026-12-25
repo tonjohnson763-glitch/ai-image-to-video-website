@@ -6,8 +6,10 @@
 // - XPIVOT_BASE_URL optional, defaults to https://www.xpivot.top/v1.
 // - XPIVOT_MOCK=1 offline mock, honoured only under NODE_ENV=test.
 // - XPIVOT_DOWNLOAD_HOSTS optional comma-separated allowlist for result
-//   video hosts; when unset any public https host is accepted (private /
-//   loopback / IP-literal hosts always rejected, redirects never followed).
+//   video hosts; default is only www.xpivot.top / xpivot.top (no broad
+//   wildcards such as *.aliyuncs.com). Setting it replaces the default.
+//   Private / loopback / IP-literal hosts always rejected, redirects
+//   never followed.
 export const XPIVOT_MODEL_ID = "xpivot-seedance-480";
 export const XPIVOT_MINI_MODEL_ID = "xpivot-seedance-mini-480";
 export const XPIVOT_MODELS = {
@@ -83,6 +85,8 @@ export interface VideoProviderAdapter {
     resolution: string;
     duration: number;
     priceModel?: string;
+    imageUrl?: string;
+    audioUrl?: string;
   }): Promise<string>;
   query(providerId: string): Promise<
     | { status: "processing" }
@@ -123,13 +127,14 @@ function authHeaders() {
 export function xpivotDownloadUrl(raw: string): URL {
   const url = new URL(raw);
   const host = url.hostname.toLowerCase();
-  const allow = (process.env.XPIVOT_DOWNLOAD_HOSTS || "")
+  const configured = (process.env.XPIVOT_DOWNLOAD_HOSTS || "")
     .split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  const allow = configured.length > 0 ? configured : ["www.xpivot.top", "xpivot.top"];
   if (
     url.protocol !== "https:" || url.username || url.password ||
     host === "localhost" || host.endsWith(".local") || host.endsWith(".invalid") ||
     /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":") ||
-    (allow.length > 0 && !allow.includes(host))
+    !allow.includes(host)
   )
     throw Error("host");
   return url;
@@ -146,7 +151,11 @@ export const realXpivotAdapter: VideoProviderAdapter = {
       body: JSON.stringify({
         model: xpivotUpstreamModel(input.priceModel),
         prompt: input.prompt,
+        // First frame: top-level `url` (public URL when available, else
+        // the data URI built from the uploaded image) plus legacy `image`.
+        url: input.imageUrl || `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`,
         image: `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`,
+        ...(input.audioUrl ? { audio_url: input.audioUrl } : {}),
         duration: 5,
       }),
       signal: AbortSignal.timeout(60000),

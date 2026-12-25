@@ -92,7 +92,7 @@ async function handlePOST(req: NextRequest) {
         { status: 400 },
       );
     const intent = form.get("mode");
-    if (intent !== null && !["demo", "real"].includes(String(intent)))
+    if (intent !== null && !["demo", "real", "xpivot"].includes(String(intent)))
       return NextResponse.json({ error: "无效模式" }, { status: 400 });
     // XuanShu never falls back to demo/mock: while unconnected (or when a
     // demo is requested) it is explicitly unavailable, creates no task
@@ -105,6 +105,8 @@ async function handlePOST(req: NextRequest) {
           { status: 503 },
         );
     }
+    if (intent === "xpivot" && modelDef.provider !== "xpivot")
+      return NextResponse.json({ error: "无效模式" }, { status: 400 });
     if (intent === "real" && modelDef.provider !== "wan" && modelDef.provider !== "xpivot")
       return NextResponse.json({ code: "GENERATION_UNAVAILABLE" }, { status: 503 });
     const mode =

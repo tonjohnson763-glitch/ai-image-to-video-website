@@ -58,7 +58,7 @@ CREATE TABLE wan_jobs(
  cost_mode TEXT NOT NULL DEFAULT 'first_frame',overhead_bps INTEGER,price_version INTEGER NOT NULL,
  created INTEGER NOT NULL DEFAULT(unixepoch()),day TEXT NOT NULL DEFAULT(date('now','+8 hours')),
  state TEXT NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','sending','polling','copying','unknown','completed','failed')),
- provider_id TEXT UNIQUE,next_poll INTEGER NOT NULL DEFAULT 0,asset_hash TEXT,asset_expiry INTEGER,
+ provider_id TEXT,next_poll INTEGER NOT NULL DEFAULT 0,asset_hash TEXT,asset_expiry INTEGER,
  result_url TEXT,reason TEXT,manual_ref TEXT, cost_ref TEXT,cost_reason TEXT,recheck_ref TEXT,review_until INTEGER, UNIQUE(user_id,request_key)
 );
 INSERT INTO wan_jobs(id,user_id,request_key,fingerprint,resolution,duration,credits,reserved_cost_fen,

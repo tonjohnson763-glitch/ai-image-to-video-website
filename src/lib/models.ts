@@ -14,6 +14,16 @@ export const VIDEO_MODELS: VideoModel[] = [
   { id:"xpivot-seedance-mini-480", name:"Seedance Mini 480P · 玄枢", desc:"480P · 固定 5 秒 · 玄枢（未接通前不展示、不可生成）", credits5s:75, provider:"xpivot", maxDuration:"固定 5 秒", audio:false },
   { id:"xpivot-seedance-480", name:"Seedance 480P · 玄枢", desc:"480P · 固定 5 秒 · 玄枢（未接通前不展示、不可生成）", credits5s:75, provider:"xpivot", maxDuration:"固定 5 秒", audio:false },
 ];
+// Form mode sent to /api/generate, derived from the selected model's
+// provider and whether that provider is connected: xpivot models must
+// send "xpivot" (never "demo", which the server rejects for xpivot),
+// wan sends "real", everything else is a demo.
+export function generateMode(provider: VideoModel["provider"], connected: boolean): "xpivot" | "real" | "demo" {
+  if (!connected) return "demo";
+  if (provider === "xpivot") return "xpivot";
+  if (provider === "wan") return "real";
+  return "demo";
+}
 export function videoCredits(modelId:string, duration:number){
   const m=VIDEO_MODELS.find(x=>x.id===modelId)??VIDEO_MODELS[0];
   return Math.round(m.credits5s*((m.provider==="wan"||m.provider==="xpivot")?5:duration)/5*10)/10;
