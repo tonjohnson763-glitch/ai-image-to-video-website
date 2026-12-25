@@ -27,6 +27,11 @@ export async function paidSchema(db: Bindings["DB"] | undefined) {
     AND EXISTS(SELECT 1 FROM pragma_table_info('users') WHERE name='disabled')
     AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='video_expires_at')
     AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='provider')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('model_prices') WHERE name='provider')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('model_prices') WHERE name='enabled')
+    AND (SELECT count(*) FROM model_prices WHERE provider='xpivot' AND enabled=1
+      AND resolution='480P' AND duration=5
+      AND model IN ('xpivot-seedance','xpivot-seedance-mini'))=2
     AS ready`,
     )
     .bind()
