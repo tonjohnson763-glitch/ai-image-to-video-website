@@ -15,7 +15,7 @@ export interface ObjectStore {
   delete(key: string): Promise<void>;
 }
 
-type B2Config = { endpoint: string; region: string; bucket: string; keyId: string; appKey: string; softLimitBytes?: number };
+type B2Config = { endpoint: string; region: string; bucket: string; keyId: string; appKey: string; softLimitBytes?: number; timeoutMs?: number };
 
 export function b2Config(env: Record<string, unknown> = process.env): B2Config | null {
   const read = (name: string) => typeof env[name] === "string" ? env[name].trim() : "";
@@ -26,11 +26,18 @@ export function b2Config(env: Record<string, unknown> = process.env): B2Config |
   if (!endpoint || !bucket || !keyId || !appKey) return null;
   let url: URL;
   try { url = new URL(endpoint); } catch { return null; }
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
-  // Region from explicit var or s3.<region>.backblazeb2.com host.
-  const region = read("B2_REGION") || url.hostname.match(/^s3\.([\w-]+)\.backblazeb2\.com$/)?.[1];
-  if (!region) return null;
-  return { endpoint, region, bucket, keyId, appKey, softLimitBytes: b2SoftLimitBytes(env) };
+  // Endpoint allowlist: only the formal Backblaze S3 host for one region.
+  // No credentials, nonstandard port, path, query or fragment; an explicit
+  // B2_REGION must agree with the host region (no cross-region signing).
+  const hostRegion = url.hostname.match(/^s3\.([a-z0-9-]+)\.backblazeb2\.com$/)?.[1];
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
+      url.port || (url.pathname !== "/" && url.pathname !== "") || !hostRegion) return null;
+  const region = read("B2_REGION") || hostRegion;
+  if (region !== hostRegion) return null;
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) return null;
+  const timeout = Number(env.B2_TIMEOUT_MS);
+  const timeoutMs = Number.isFinite(timeout) && timeout >= 1000 && timeout <= 60000 ? timeout : 15000;
+  return { endpoint, region, bucket, keyId, appKey, softLimitBytes: b2SoftLimitBytes(env), timeoutMs };
 }
 export const b2Configured = () => b2Config() !== null;
 
@@ -41,10 +48,11 @@ export function storageFromEnv(env: Record<string, unknown> & { VIDEOS?: ObjectS
 }
 
 // Free-tier guard: refuse new paid orders before freezing credits when the
-// bucket approaches the 10GB free cap. Default soft limit 9GB.
+// bucket approaches the 10GB free cap. Default soft limit 8GB (E-5: keep
+// 2GB headroom for in-flight delivery, cleanup lag and listing drift).
 export function b2SoftLimitBytes(env: Record<string, unknown> = process.env) {
   const n = Number(env.B2_SOFT_LIMIT_BYTES);
-  return Number.isFinite(n) && n > 0 ? n : 9_000_000_000;
+  return Number.isFinite(n) && n > 0 ? n : 8_000_000_000;
 }
 
 const enc = new TextEncoder();
@@ -117,7 +125,10 @@ export function b2Storage(cfg = b2Config(), fetchFn: typeof fetch = fetch): Obje
   if (!cfg) return null;
   const call = async (method: string, key: string, body?: Uint8Array, query?: Query) => {
     const { url, headers } = await signedB2Request(cfg, method, key, body, query);
-    return fetchFn(url, { method, headers, body: body as BodyInit | undefined, redirect: "manual" });
+    // Hard timeout + never follow redirects: a 3xx to an untrusted host
+    // surfaces as a storage error instead of leaking the signed request.
+    return fetchFn(url, { method, headers, body: body as BodyInit | undefined, redirect: "manual",
+      signal: AbortSignal.timeout(cfg.timeoutMs ?? 15000) });
   };
   return {
     softLimitBytes: cfg.softLimitBytes,

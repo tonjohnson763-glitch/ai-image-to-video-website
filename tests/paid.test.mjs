@@ -747,7 +747,7 @@ test("retention persists the raw B2 cursor, retries a failed page and resets onl
   const { b2Storage, b2Config } = await import("../src/lib/storage.ts");
   const checkpoint = () => db.prepare("SELECT cursor FROM wan_cleanup_cursor WHERE id=1").get().cursor;
   const cfg = b2Config({
-    B2_ENDPOINT: "https://storage.example.invalid", B2_REGION: "test", B2_BUCKET: "test",
+    B2_ENDPOINT: "https://s3.us-east-005.backblazeb2.com", B2_REGION: "us-east-005", B2_BUCKET: "test-bucket",
     B2_KEY_ID: crypto.randomUUID(), B2_APPLICATION_KEY: crypto.randomUUID(),
   });
   let calls = 0;
@@ -1693,8 +1693,13 @@ test("provider task id unique per provider, not globally", async (t) => {
 
 test("0013 seeds: xpivot prices/provider/enabled corrected, disabled excluded from quotes", async (t) => {
   const { db, env } = setup(t);
-  const { paidSchema } = await import("../src/lib/paid-env.ts");
+  const { paidSchema, paidSchemaReady, deliveryReady, modelAdmissionReady } =
+    await import("../src/lib/paid-env.ts");
   assert.equal(await paidSchema(env.DB), true);
+  assert.equal(await paidSchemaReady(env.DB), true);
+  assert.equal(await deliveryReady(env.DB), true);
+  assert.equal(await modelAdmissionReady(env.DB, "xpivot", "xpivot-seedance-mini", "480P"), true);
+  assert.equal(await modelAdmissionReady(env.DB, "xpivot", "xpivot-seedance", "480P"), true);
   const rows = db.prepare(
     "SELECT model,credits,input_rate_fen,output_rate_fen,provider,enabled FROM model_prices WHERE model LIKE 'xpivot%' ORDER BY model",
   ).all().map((r) => ({ ...r }));
@@ -1703,9 +1708,17 @@ test("0013 seeds: xpivot prices/provider/enabled corrected, disabled excluded fr
     { model: "xpivot-seedance-mini", credits: 75, input_rate_fen: 6, output_rate_fen: 6, provider: "xpivot", enabled: 1 },
   ]);
   db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance-mini'");
-  assert.equal(await paidSchema(env.DB), false);
+  // E-5 split: disabling one model blocks only its own new orders;
+  // schema, historical delivery and the other model stay ready.
+  assert.equal(await paidSchema(env.DB), true);
+  assert.equal(await deliveryReady(env.DB), true);
+  assert.equal(await modelAdmissionReady(env.DB, "xpivot", "xpivot-seedance-mini", "480P"), false);
+  assert.equal(await modelAdmissionReady(env.DB, "xpivot", "xpivot-seedance", "480P"), true);
   assert.equal(db.prepare("SELECT count(*) n FROM wan_quotes WHERE model='xpivot-seedance-mini'").get().n, 0);
   assert.equal(db.prepare("SELECT count(*) n FROM wan_quotes WHERE model='xpivot-seedance'").get().n, 1);
+  db.exec("UPDATE model_prices SET enabled=0 WHERE provider='xpivot'");
+  assert.equal(await deliveryReady(env.DB), true);
+  assert.equal(await modelAdmissionReady(env.DB, "xpivot", "xpivot-seedance", "480P"), false);
 });
 
 // --- GPT final review P0 ---
@@ -1821,7 +1834,7 @@ test("B2 storage: SigV4 signed put/get/list/delete + quota guard", async () => {
   await store.delete("xp-a.json");
   assert.ok(calls.every((c) => c[2].startsWith("AWS4-HMAC-SHA256 Credential=kid/")));
   assert.ok(calls[0][1].endsWith("/keylife-videos/xp-a.json"));
-  // 9.5GB listed >= 9GB soft limit: new orders refused, credits untouched.
+  // 9.5GB listed >= 8GB soft limit: new orders refused, credits untouched.
   assert.equal(await storageQuotaOk(store), false);
   assert.equal(await storageQuotaOk(null), true);
   assert.equal(await storageQuotaOk({ list: async () => { throw Error("down"); } }), false);

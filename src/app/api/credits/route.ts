@@ -2,7 +2,7 @@ import { privateApi } from "@/lib/private-api";
 import { disabled } from "@/lib/ownership";
 import type { NextRequest } from "next/server";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
-import { paidSchema, resources } from "@/lib/paid-env";
+import { paidSchemaReady, resources } from "@/lib/paid-env";
 import { digest, redeem } from "@/lib/paid";
 
 async function handlePOST(req: NextRequest) {
@@ -10,7 +10,7 @@ async function handlePOST(req: NextRequest) {
   const gate = requireVerified(user);
   if (gate || !user) return Response.json({ error: gate?.error }, { status: gate?.status ?? 401 });
   const env = resources();
-  if (!env.DB || !(await paidSchema(env.DB).catch(() => false)))
+  if (!env.DB || !(await paidSchemaReady(env.DB).catch(() => false)))
     return Response.json({ error: "兑换尚未开放" }, { status: 503 });
   if (await disabled(user)) return Response.json({ error: "账号已禁用" }, { status: 403 });
   const allowed = await env.DB.prepare(

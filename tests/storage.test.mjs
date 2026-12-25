@@ -8,8 +8,8 @@ import { b2Config, b2Storage, signedB2Request, storageFromEnv, storageQuotaOk } 
 // No network or ambient credentials. Compare the actual wire request against
 // the AWS SDK signer at the exact same instant, without logging authorization.
 const env = {
-  B2_ENDPOINT: "https://storage.example.invalid/",
-  B2_REGION: "test-region",
+  B2_ENDPOINT: "https://s3.us-east-005.backblazeb2.com/",
+  B2_REGION: "us-east-005",
   B2_BUCKET: "test-bucket",
   B2_KEY_ID: crypto.randomUUID(),
   B2_APPLICATION_KEY: crypto.randomUUID(),
@@ -143,10 +143,39 @@ test("Worker storage uses one environment, honors R2 override and rejects incomp
   assert.equal(storageFromEnv({ ...env, B2_KEY_ID: undefined }), null);
   assert.equal(storageFromEnv({ ...env, B2_ENDPOINT: env.B2_ENDPOINT + "?query=1" }), null);
   t.mock.method(globalThis, "fetch", async (url) => {
-    assert.equal(new URL(url).host, "storage.example.invalid");
+    assert.equal(new URL(url).host, "s3.us-east-005.backblazeb2.com");
     return page(null, 10);
   });
   const store = storageFromEnv(env);
   assert.equal((await store.list({ limit: 1 })).objects.length, 1);
   assert.equal(await storageQuotaOk(store), false);
+});
+
+test("B2 endpoint allowlist, region agreement, timeout and 8GB default (E-5)", async () => {
+  const { b2SoftLimitBytes } = await import("../src/lib/storage.ts");
+  assert.equal(b2SoftLimitBytes({}), 8_000_000_000);
+  assert.equal(cfg.softLimitBytes, 10);
+  for (const bad of [
+    { B2_ENDPOINT: "https://storage.example.invalid" },
+    { B2_ENDPOINT: "http://s3.us-east-005.backblazeb2.com" },
+    { B2_ENDPOINT: "https://s3.us-east-005.backblazeb2.com:8443" },
+    { B2_ENDPOINT: "https://s3.us-east-005.backblazeb2.com/path" },
+    { B2_ENDPOINT: "https://user:pass@s3.us-east-005.backblazeb2.com" },
+    { B2_ENDPOINT: "https://s3.us-east-005.backblazeb2.com.evil.example" },
+    { B2_REGION: "us-west-004" },
+    { B2_BUCKET: "Bad_Bucket" },
+  ]) assert.equal(b2Config({ ...env, ...bad }), null, JSON.stringify(bad));
+  // Every B2 call carries a hard timeout signal and refuses redirects.
+  let seen;
+  const store = b2Storage(cfg, async (url, options) => { seen = options; return new Response("x"); });
+  await store.get("xp-a.mp4");
+  assert.equal(seen.redirect, "manual");
+  assert.ok(seen.signal instanceof AbortSignal);
+  // 8GB boundary: at the limit new orders stop, just under they pass.
+  const atLimit = { softLimitBytes: 8_000_000_000, list: async () => ({
+    objects: [{ key: "a", uploaded: new Date(), size: 8_000_000_000 }], truncated: false }) };
+  assert.equal(await storageQuotaOk(atLimit), false);
+  const under = { softLimitBytes: 8_000_000_000, list: async () => ({
+    objects: [{ key: "a", uploaded: new Date(), size: 7_999_999_999 }], truncated: false }) };
+  assert.equal(await storageQuotaOk(under), true);
 });

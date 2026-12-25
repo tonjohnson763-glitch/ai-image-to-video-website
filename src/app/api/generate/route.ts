@@ -3,7 +3,7 @@ import { privateApi } from "@/lib/private-api";
 import { NextRequest, NextResponse } from "next/server";
 import { countTasksToday, createTask } from "@/lib/tasks";
 import { validSpec } from "@/lib/bailian";
-import { bindings, paidSchema, storage, unavailable } from "@/lib/paid-env";
+import { bindings, modelAdmissionReady, storage, unavailable } from "@/lib/paid-env";
 import { storageQuotaOk } from "@/lib/storage";
 import { validFrame } from "@/lib/frame";
 import { demoIdentity, disabled } from "@/lib/ownership";
@@ -139,10 +139,10 @@ async function handlePOST(req: NextRequest) {
           ? (xpivotUnavailable() ??
             (!bindings()
               ? "STORAGE_NOT_CONFIGURED"
-              : !(await paidSchema(bindings()!.DB).catch(() => false))
+              : !(await modelAdmissionReady(bindings()!.DB, route.provider, route.priceModel, route.resolution).catch(() => false))
                 ? "GENERATION_UNAVAILABLE"
                 : null))
-          : await unavailable();
+          : await unavailable(route);
       if (code) return NextResponse.json({ code, error: "真实生成暂不可用，未扣积分" }, { status: 503 });
       // B2 free-tier guard: refuse new orders before freezing credits.
       if (!(await storageQuotaOk(storage())))

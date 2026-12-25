@@ -1,5 +1,5 @@
 import { privateApi } from "@/lib/private-api";
-import { paidSchema, resources } from "@/lib/paid-env";
+import { deliveryReady, resources } from "@/lib/paid-env";
 // GET /api/history：登录用户的云端生成历史（最近 50 条，跨设备）。
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
@@ -14,7 +14,7 @@ async function handleGET(req: NextRequest) {
   }
   const tasks = await listUserTasks(user.id);
   const db = resources()?.DB;
-  const ready = await paidSchema(db).catch(() => null);
+  const ready = await deliveryReady(db).catch(() => null);
   if (ready === null) return NextResponse.json({ error: "历史记录暂不可用" }, { status: 503 });
   const paid =
     db && ready

@@ -12,7 +12,7 @@ import { querySeedanceTask } from "@/lib/seedance";
 import { queryApimodelsTask } from "@/lib/apimodels";
 import { getCurrentUser } from "@/lib/auth";
 import { owns } from "@/lib/ownership";
-import { paidSchema, resources, storage } from "@/lib/paid-env";
+import { deliveryReady, resources, storage } from "@/lib/paid-env";
 import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
@@ -49,7 +49,7 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
   if (id.startsWith("hw-") || id.startsWith("xp-")) {
     const user = await getCurrentUser(_req);
     const env = resources();
-    if (user && !(await paidSchema(env.DB).catch(() => false)))
+    if (user && !(await deliveryReady(env.DB).catch(() => false)))
       return new Response(null, { status: 503 });
     const job =
       user &&

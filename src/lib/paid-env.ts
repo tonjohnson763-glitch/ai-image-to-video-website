@@ -23,7 +23,10 @@ export function bindings(): Bindings | null {
   return store ? { ...env, DB: env.DB, WAN_QUEUE: env.WAN_QUEUE, VIDEOS: store } : null;
 }
 // Read-only probes: missing migrations are not permission to bootstrap a paid schema.
-export async function paidSchema(db: Bindings["DB"] | undefined) {
+// Three separate gates (E-5): schema structure, per-model admission for NEW
+// orders, and historical delivery. Disabling one model's price row must
+// never lock owners out of already-paid videos or block the other model.
+export async function paidSchemaReady(db: Bindings["DB"] | undefined) {
   if (!db) return false;
   const row = await db
     .prepare(
@@ -43,18 +46,44 @@ export async function paidSchema(db: Bindings["DB"] | undefined) {
     )
     .bind()
     .first<{ ready: number }>();
-  // SQLite resolves table and column names before evaluating AND. A 0007
-  // database must still serve demo history without preparing the 0013 query.
-  if (row?.ready !== 1) return false;
-  const prices = await db
+  return row?.ready === 1;
+}
+// Back-compat alias: structural readiness only, no price-row coupling.
+export const paidSchema = paidSchemaReady;
+// Historical delivery: only the job table/columns the status, history and
+// frame routes read. Independent of model prices and admission switches.
+export async function deliveryReady(db: Bindings["DB"] | undefined) {
+  if (!db) return false;
+  const row = await db
     .prepare(
-      `SELECT count(*)=2 AS ready FROM model_prices WHERE provider='xpivot' AND enabled=1
-      AND resolution='480P' AND duration=5
-      AND model IN ('xpivot-seedance','xpivot-seedance-mini')`,
+      `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='wan_jobs')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='video_expires_at')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='provider')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='model_id')
+    AS ready`,
     )
     .bind()
     .first<{ ready: number }>();
-  return prices?.ready === 1;
+  return row?.ready === 1;
+}
+// New-order admission for one model: schema ready AND that model's own
+// price row enabled. Other models' rows are irrelevant.
+export async function modelAdmissionReady(
+  db: Bindings["DB"] | undefined,
+  provider: string,
+  priceModel: string,
+  resolution: string,
+  duration = 5,
+) {
+  if (!(await paidSchemaReady(db).catch(() => false))) return false;
+  const row = await db!
+    .prepare(
+      `SELECT EXISTS(SELECT 1 FROM model_prices WHERE provider=? AND model=?
+      AND resolution=? AND duration=? AND enabled=1) AS ready`,
+    )
+    .bind(provider, priceModel, resolution, duration)
+    .first<{ ready: number }>();
+  return row?.ready === 1;
 }
 // Old databases may predate admin_audit. High-impact admin writes must not
 // run unaudited; callers surface this as "database upgrade pending" (503).
@@ -70,13 +99,15 @@ export async function adminAuditReady(
     .first<{ ready: number }>();
   return row?.ready === 1;
 }
-export async function unavailable() {
+export async function unavailable(route?: { provider: string; priceModel: string; resolution: string }) {
   const env = resources();
   if (!isBailianConfigured()) return "PROVIDER_NOT_CONFIGURED";
   if (!storage()) return "STORAGE_NOT_CONFIGURED";
   if (!env.WAN_QUEUE) return "QUEUE_NOT_CONFIGURED";
-  if (!generationEnabled() || !(await paidSchema(env.DB).catch(() => false)))
-    return "GENERATION_UNAVAILABLE";
+  const admitted = route
+    ? await modelAdmissionReady(env.DB, route.provider, route.priceModel, route.resolution).catch(() => false)
+    : await paidSchemaReady(env.DB).catch(() => false);
+  if (!generationEnabled() || !admitted) return "GENERATION_UNAVAILABLE";
   return null;
 }
 export async function wanReady() {

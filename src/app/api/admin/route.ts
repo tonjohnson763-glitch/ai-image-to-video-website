@@ -8,7 +8,7 @@ import {
   adminOverview,
   checkAdmin,
 } from "@/lib/admin";
-import { adminAuditReady, paidSchema, resources } from "@/lib/paid-env";
+import { adminAuditReady, paidSchemaReady, resources } from "@/lib/paid-env";
 import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -185,7 +185,7 @@ async function handlePOST(req: Request) {
         return upgradePending();
       if (
         /^(wan-|xpivot-|credits-|code-)/.test(body.action) &&
-        !(await paidSchema(resources().DB))
+        !(await paidSchemaReady(resources().DB))
       )
         return upgradePending();
     }

@@ -1,6 +1,6 @@
 import { privateApi } from "@/lib/private-api";
 // Provider-only short-lived capability for the first frame. Never return this URL to clients.
-import { paidSchema, resources, storage } from "@/lib/paid-env";
+import { deliveryReady, resources, storage } from "@/lib/paid-env";
 import { digest } from "@/lib/paid";
 import { transportEnabled } from "@/lib/bailian";
 async function handleGET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -9,7 +9,7 @@ async function handleGET(req: Request, { params }: { params: Promise<{ id: strin
   const token = new URL(req.url).searchParams.get("token");
   const missing = () => new Response(null, { status: 404 });
   if (!transportEnabled() || !DB || !VIDEOS || !token || token.length !== 72) return missing();
-  if (!(await paidSchema(DB).catch(() => false))) return missing();
+  if (!(await deliveryReady(DB).catch(() => false))) return missing();
   const valid = await DB.prepare(
     `SELECT id FROM wan_jobs WHERE id=? AND asset_hash=? AND asset_expiry>unixepoch()
     AND state IN ('sending','polling')`,
