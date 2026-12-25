@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 
 registerHooks({
   resolve(name, ctx, next) {
-    return next(["./bailian", "./paid", "./paid-env", "./xpivot", "./provider-router"].includes(name) ? name + ".ts" : name, ctx);
+    return next(["./bailian", "./paid", "./paid-env", "./xpivot", "./provider-router", "./storage"].includes(name) ? name + ".ts" : name, ctx);
   },
 });
 const { generationEnabled, isBailianConfigured, submitBailianWan } = await import("../src/lib/bailian.ts");
@@ -1726,4 +1726,50 @@ test("paid access: internal default, empty allowlist denies, public explicit", a
   assert.equal(paidAccessAllowed({ ...user, emailVerified: false }), false);
   assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
   assert.deepEqual(balances(), [500, 0]);
+});
+
+test("orphan sweep also cleans xp- inputs and expired xp- videos", async (t) => {
+  const { env, files } = setup(t);
+  const oldJson = "xp-" + crypto.randomUUID() + ".json";
+  const freshJson = "xp-" + crypto.randomUUID() + ".json";
+  const orphanMp4 = "xp-" + crypto.randomUUID() + ".mp4";
+  for (const k of [oldJson, freshJson, orphanMp4]) files.set(k, "unused");
+  env.VIDEOS.list = async () => ({
+    objects: [...files.keys()].map((key) => ({
+      key, uploaded: key === freshJson ? new Date() : new Date(0),
+    })),
+    truncated: false,
+  });
+  await cleanExpired(env);
+  assert.ok(!files.has(oldJson) && files.has(freshJson));
+  assert.ok(files.has(orphanMp4)); // no DB row: never infer orphanhood for videos
+});
+
+test("B2 storage: SigV4 signed put/get/list/delete + quota guard", async () => {
+  const { b2Config, b2Storage, storageQuotaOk } = await import("../src/lib/storage.ts");
+  assert.equal(b2Config({}), null);
+  const cfg = b2Config({
+    B2_ENDPOINT: "https://s3.us-west-004.backblazeb2.com",
+    B2_BUCKET: "keylife-videos", B2_KEY_ID: "kid", B2_APPLICATION_KEY: "secret",
+  });
+  assert.equal(cfg.region, "us-west-004");
+  const calls = [];
+  const store = b2Storage(cfg, async (url, opts) => {
+    calls.push([opts.method, String(url), opts.headers.authorization]);
+    if (opts.method === "GET" && String(url).includes("list-type=2"))
+      return new Response(`<ListBucketResult><IsTruncated>false</IsTruncated>
+        <Contents><Key>xp-a.mp4</Key><LastModified>2026-12-25T00:00:00.000Z</LastModified><Size>9500000000</Size></Contents>
+        </ListBucketResult>`);
+    if (opts.method === "GET") return new Response("hello");
+    return new Response(null, { status: opts.method === "DELETE" ? 204 : 200 });
+  });
+  await store.put("xp-a.json", "{}");
+  assert.equal(await (await store.get("xp-a.json")).text(), "hello");
+  await store.delete("xp-a.json");
+  assert.ok(calls.every((c) => c[2].startsWith("AWS4-HMAC-SHA256 Credential=kid/")));
+  assert.ok(calls[0][1].endsWith("/keylife-videos/xp-a.json"));
+  // 9.5GB listed >= 9GB soft limit: new orders refused, credits untouched.
+  assert.equal(await storageQuotaOk(store), false);
+  assert.equal(await storageQuotaOk(null), true);
+  assert.equal(await storageQuotaOk({ list: async () => { throw Error("down"); } }), false);
 });

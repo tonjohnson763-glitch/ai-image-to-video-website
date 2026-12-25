@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { generationEnabled, isBailianConfigured } from "./bailian";
 import type { Bindings } from "./paid";
+import { b2Storage, type ObjectStore } from "./storage";
 export function resources(): Partial<Bindings> {
   try {
     return getCloudflareContext().env as Partial<Bindings>;
@@ -8,9 +9,15 @@ export function resources(): Partial<Bindings> {
     return {};
   }
 }
+// B2 (free, no card) is the default store; a bound R2 VIDEOS bucket overrides.
+export function storage(): ObjectStore | null {
+  return resources().VIDEOS ?? b2Storage();
+}
 export function bindings(): Bindings | null {
   const env = resources();
-  return env.DB && env.VIDEOS && env.WAN_QUEUE ? (env as Bindings) : null;
+  const store = storage();
+  return env.DB && store && env.WAN_QUEUE
+    ? ({ ...env, VIDEOS: store } as Bindings) : null;
 }
 // Read-only probes: missing migrations are not permission to bootstrap a paid schema.
 export async function paidSchema(db: Bindings["DB"] | undefined) {
@@ -55,7 +62,7 @@ export async function adminAuditReady(
 export async function unavailable() {
   const env = resources();
   if (!isBailianConfigured()) return "PROVIDER_NOT_CONFIGURED";
-  if (!env.VIDEOS) return "STORAGE_NOT_CONFIGURED";
+  if (!storage()) return "STORAGE_NOT_CONFIGURED";
   if (!env.WAN_QUEUE) return "QUEUE_NOT_CONFIGURED";
   if (!generationEnabled() || !(await paidSchema(env.DB).catch(() => false)))
     return "GENERATION_UNAVAILABLE";

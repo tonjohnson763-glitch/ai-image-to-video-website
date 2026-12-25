@@ -31,7 +31,7 @@ export async function cleanExpired(env: Bindings) {
   for (const { key, uploaded } of page.objects) {
     // A late put can finish after the marker was written, even after a worker crash.
     // Recheck listed objects irrespective of markers. Failed/completed are immutable.
-    if (/^hw-[a-f0-9-]{36}\.mp4$/.test(key)) {
+    if (/^(?:hw|xp)-[a-f0-9-]{36}\.mp4$/.test(key)) {
       const removable = await env.DB.prepare(
         "SELECT id FROM wan_jobs WHERE id=? AND (state='failed' OR (state='completed' AND video_expires_at<=unixepoch()))",
       )
@@ -40,7 +40,7 @@ export async function cleanExpired(env: Bindings) {
       if (removable) await env.VIDEOS.delete(key);
       continue;
     }
-    if (!/^hw-[a-f0-9-]{36}\.json$/.test(key) || !(uploaded.getTime() + 86400000 <= Date.now()))
+    if (!/^(?:hw|xp)-[a-f0-9-]{36}\.json$/.test(key) || !(uploaded.getTime() + 86400000 <= Date.now()))
       continue;
     if (!(await env.DB.prepare("SELECT id FROM wan_jobs WHERE id=?").bind(key.slice(0, -5)).first()))
       await env.VIDEOS.delete(key);

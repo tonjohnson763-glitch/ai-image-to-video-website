@@ -12,7 +12,7 @@ import { querySeedanceTask } from "@/lib/seedance";
 import { queryApimodelsTask } from "@/lib/apimodels";
 import { getCurrentUser } from "@/lib/auth";
 import { owns } from "@/lib/ownership";
-import { paidSchema, resources } from "@/lib/paid-env";
+import { paidSchema, resources, storage } from "@/lib/paid-env";
 import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
@@ -70,7 +70,7 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
     const expired = complete && (!job.video_expires_at || job.video_expires_at * 1000 <= Date.now());
     if (_req.nextUrl.searchParams.has("download")) {
       if (expired) return new Response(null, { status: 410 });
-      const file = complete && (await env.VIDEOS?.get(id + ".mp4"));
+      const file = complete && (await storage()?.get(id + ".mp4"));
       if (!file) return new Response(null, { status: 404 });
       return new Response(file.body, {
         headers: {

@@ -1,11 +1,11 @@
 import { privateApi } from "@/lib/private-api";
 // Provider-only short-lived capability for the first frame. Never return this URL to clients.
-import { paidSchema, resources } from "@/lib/paid-env";
+import { paidSchema, resources, storage } from "@/lib/paid-env";
 import { digest } from "@/lib/paid";
 import { transportEnabled } from "@/lib/bailian";
 async function handleGET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { DB, VIDEOS } = resources();
+  const { DB } = resources(); const VIDEOS = storage();
   const token = new URL(req.url).searchParams.get("token");
   const missing = () => new Response(null, { status: 404 });
   if (!transportEnabled() || !DB || !VIDEOS || !token || token.length !== 72) return missing();

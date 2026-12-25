@@ -3,7 +3,8 @@ import { privateApi } from "@/lib/private-api";
 import { NextRequest, NextResponse } from "next/server";
 import { countTasksToday, createTask } from "@/lib/tasks";
 import { validSpec } from "@/lib/bailian";
-import { bindings, paidSchema, unavailable } from "@/lib/paid-env";
+import { bindings, paidSchema, storage, unavailable } from "@/lib/paid-env";
+import { storageQuotaOk } from "@/lib/storage";
 import { validFrame } from "@/lib/frame";
 import { demoIdentity, disabled } from "@/lib/ownership";
 import { order } from "@/lib/paid";
@@ -143,6 +144,9 @@ async function handlePOST(req: NextRequest) {
                 : null))
           : await unavailable();
       if (code) return NextResponse.json({ code, error: "真实生成暂不可用，未扣积分" }, { status: 503 });
+      // B2 free-tier guard: refuse new orders before freezing credits.
+      if (!(await storageQuotaOk(storage())))
+        return NextResponse.json({ code: "STORAGE_QUOTA", error: "存储额度已满，暂不可生成，未扣积分" }, { status: 503 });
       const key = req.headers.get("Idempotency-Key") ?? "";
       try {
         const job = await order(

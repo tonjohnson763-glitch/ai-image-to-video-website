@@ -4,6 +4,9 @@ import { cleanExpired } from "./src/lib/retention";
 import app from "./.open-next/worker.js";
 export * from "./.open-next/worker.js";
 import { processJob, timeout } from "./src/lib/paid";
+import { b2Storage } from "./src/lib/storage";
+// B2 default store; bound R2 VIDEOS overrides when present.
+const withStorage = (env) => env.VIDEOS ? env : { ...env, VIDEOS: b2Storage(undefined, undefined) ?? b2Storage(env) };
 
 const worker = {
   ...app,
@@ -27,7 +30,7 @@ const worker = {
   async queue(batch, env) {
     for (const message of batch.messages) {
       try {
-        await processJob(env, message.body);
+        await processJob(withStorage(env), message.body);
         message.ack();
       } catch {
         // Exceed the transfer lease so a failed R2 write can be retried even without cron.
@@ -45,7 +48,7 @@ const worker = {
     )
       .bind(timeout, Math.floor(event.scheduledTime / 1000))
       .all();
-    await Promise.all([cleanExpired(env), ...results.map(({ id }) => processJob(env, id))]);
+    await Promise.all([cleanExpired(withStorage(env)), ...results.map(({ id }) => processJob(withStorage(env), id))]);
   },
 };
 export default worker;
