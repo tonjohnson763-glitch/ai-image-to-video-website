@@ -8,7 +8,7 @@ import {
   adminOverview,
   checkAdmin,
 } from "@/lib/admin";
-import { paidSchema, resources } from "@/lib/paid-env";
+import { adminAuditReady, paidSchema, resources } from "@/lib/paid-env";
 import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +35,12 @@ function currentKey(req: Request) {
     .find((x) => x.startsWith(cookieName + "="))
     ?.slice(cookieName.length + 1);
   return token && /^[a-f0-9]{64}$/.test(token) ? digest(token) : null;
+}
+function upgradePending() {
+  return NextResponse.json(
+    { ok: false, code: "DATABASE_UPGRADE_PENDING", error: "数据库升级待完成，高影响管理员操作暂不可用" },
+    { status: 503 },
+  );
 }
 function unavailable() {
   return NextResponse.json({ error: "后台服务暂不可用" }, { status: 503 });
@@ -171,13 +177,22 @@ async function handlePOST(req: Request) {
       );
     }
     if (!(await session(req))) return loginRequired();
-    if (
-      /^(wan-|credits-|code-)/.test(body.action) &&
-      !(await paidSchema(resources().DB))
-    )
-      return unavailable();
+    const highImpact =
+      /^(wan-|xpivot-|credits-|code-|hot-|mail-retry$)/.test(body.action);
+    if (highImpact) {
+      const db = await getDb();
+      if (!(await adminAuditReady(db as never).catch(() => false)))
+        return upgradePending();
+      if (
+        /^(wan-|xpivot-|credits-|code-)/.test(body.action) &&
+        !(await paidSchema(resources().DB))
+      )
+        return upgradePending();
+    }
     const result = await adminAction(body);
-    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+    return NextResponse.json(result, {
+      status: result.ok ? 200 : (result.status ?? 400),
+    });
   } catch {
     return unavailable();
   }

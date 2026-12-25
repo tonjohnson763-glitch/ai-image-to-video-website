@@ -40,6 +40,9 @@ execute(
 );
 apply(9);
 apply(10);
+apply(11);
+apply(12);
+apply(13);
 assert.match(cli("migrations", "apply", "DB"), /No migrations to apply/);
 const result =
   execute(`SELECT c.*,j.state,j.reserved_cost_fen,j.actual_cost_fen,u.auth_version,u.email_verified_at,
@@ -65,4 +68,4 @@ assert.deepEqual(result, [
     codes: 1,
   },
 ]);
-console.log("Wrangler local incremental 0007 -> 0008 -> 0009 -> 0010 -> restart", result);
+console.log("Wrangler local incremental 0007 -> 0008 -> 0009 -> 0010 -> 0011 -> 0012 -> 0013 -> restart", result);

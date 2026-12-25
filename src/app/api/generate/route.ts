@@ -3,11 +3,13 @@ import { privateApi } from "@/lib/private-api";
 import { NextRequest, NextResponse } from "next/server";
 import { countTasksToday, createTask } from "@/lib/tasks";
 import { validSpec } from "@/lib/bailian";
-import { bindings, unavailable } from "@/lib/paid-env";
+import { bindings, paidSchema, unavailable } from "@/lib/paid-env";
 import { validFrame } from "@/lib/frame";
 import { demoIdentity, disabled } from "@/lib/ownership";
 import { order } from "@/lib/paid";
 import { VIDEO_MODELS } from "@/lib/models";
+import { routeModel } from "@/lib/provider-router";
+import { xpivotUnavailable } from "@/lib/xpivot";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
@@ -40,7 +42,7 @@ async function handlePOST(req: NextRequest) {
     if (["model", "resolution", "duration", "mode"].some((key) => form.getAll(key).length > 1))
       return NextResponse.json({ error: "重复参数" }, { status: 400 });
     if (
-      modelDef.provider === "wan" &&
+      (modelDef.provider === "wan" || modelDef.provider === "xpivot") &&
       (resolution !== fixed || !validSpec(resolution, Number(durationRaw)) || durationRaw !== "5")
     )
       return NextResponse.json({ error: "仅支持 480P / 720P 固定 5 秒" }, { status: 400 });
@@ -92,18 +94,43 @@ async function handlePOST(req: NextRequest) {
     const intent = form.get("mode");
     if (intent !== null && !["demo", "real"].includes(String(intent)))
       return NextResponse.json({ error: "无效模式" }, { status: 400 });
-    if (intent === "real" && modelDef.provider !== "wan")
+    // XuanShu never falls back to demo/mock: while unconnected (or when a
+    // demo is requested) it is explicitly unavailable, creates no task
+    // and deducts no credits.
+    if (modelDef.provider === "xpivot") {
+      const code = xpivotUnavailable() ?? (intent === "demo" ? "XPIVOT_UNAVAILABLE" : null);
+      if (code)
+        return NextResponse.json(
+          { code, error: "玄枢接入中，暂不可生成，未扣积分" },
+          { status: 503 },
+        );
+    }
+    if (intent === "real" && modelDef.provider !== "wan" && modelDef.provider !== "xpivot")
       return NextResponse.json({ code: "GENERATION_UNAVAILABLE" }, { status: 503 });
-    const mode = modelDef.provider === "wan" && intent !== "demo" ? "bailian" : "mock";
+    const mode =
+      modelDef.provider === "wan" && intent !== "demo"
+        ? "bailian"
+        : modelDef.provider === "xpivot" && intent !== "demo"
+          ? "xpivot"
+          : "mock";
     if (await disabled(user)) return NextResponse.json({ error: "账号已禁用" }, { status: 403 });
-    if (mode === "bailian") {
+    if (mode === "bailian" || mode === "xpivot") {
       const gate = requireVerified(user);
       if (gate || !user)
         return NextResponse.json(
           { error: gate?.error, code: gate?.code },
           { status: gate?.status ?? 401 },
         );
-      const code = await unavailable();
+      const route = routeModel(modelId)!;
+      const code =
+        mode === "xpivot"
+          ? (xpivotUnavailable() ??
+            (!bindings()
+              ? "STORAGE_NOT_CONFIGURED"
+              : !(await paidSchema(bindings()!.DB).catch(() => false))
+                ? "GENERATION_UNAVAILABLE"
+                : null))
+          : await unavailable();
       if (code) return NextResponse.json({ code, error: "真实生成暂不可用，未扣积分" }, { status: 503 });
       const key = req.headers.get("Idempotency-Key") ?? "";
       try {
@@ -120,6 +147,7 @@ async function handlePOST(req: NextRequest) {
             duration: 5,
           },
           Number(form.get("expectedCredits")),
+          { provider: route.provider, priceModel: route.priceModel },
         );
         return NextResponse.json({ id: job.id, status: job.state, mode, credits: job.credits });
       } catch (e) {

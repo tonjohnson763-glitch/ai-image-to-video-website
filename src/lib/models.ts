@@ -2,7 +2,7 @@
 
 export interface VideoModel {
   id: string; name: string; desc: string; badge?: string;
-  credits5s: number; provider: "seedance" | "kling" | "wan";
+  credits5s: number; provider: "seedance" | "kling" | "wan" | "xpivot";
   maxDuration: string; audio: boolean;
 }
 export const VIDEO_MODELS: VideoModel[] = [
@@ -11,10 +11,12 @@ export const VIDEO_MODELS: VideoModel[] = [
   { id:"kling-3.0", name:"Kling 3.0 Standard", desc:"720p · 有音频 · 运镜与人物动作成熟", credits5s:9, provider:"kling", maxDuration:"最长 15 秒", audio:true },
   { id:"happywan480", name:"HappyWan 480P", desc:"480P · 5 秒 · 阿里云百炼官方 · 固定 5 秒", badge:"低成本", credits5s:75, provider:"wan", maxDuration:"固定 5 秒", audio:false },
   { id:"happywan-720", name:"HappyWan 720P", desc:"720P · 固定 5 秒", credits5s:150, provider:"wan", maxDuration:"固定 5 秒", audio:false },
+  { id:"xpivot-seedance-mini-480", name:"Seedance Mini 480P · 玄枢", desc:"480P · 固定 5 秒 · 玄枢（未接通前不展示、不可生成）", credits5s:75, provider:"xpivot", maxDuration:"固定 5 秒", audio:false },
+  { id:"xpivot-seedance-480", name:"Seedance 480P · 玄枢", desc:"480P · 固定 5 秒 · 玄枢（未接通前不展示、不可生成）", credits5s:75, provider:"xpivot", maxDuration:"固定 5 秒", audio:false },
 ];
 export function videoCredits(modelId:string, duration:number){
   const m=VIDEO_MODELS.find(x=>x.id===modelId)??VIDEO_MODELS[0];
-  return Math.round(m.credits5s*(m.provider==="wan"?5:duration)/5*10)/10;
+  return Math.round(m.credits5s*((m.provider==="wan"||m.provider==="xpivot")?5:duration)/5*10)/10;
 }
 export interface ImageModel { id:string; name:string; desc:string; credits:number; badge?:string; }
 // MJ V8.2 经第三方 BeatAPI 接口接入（非 Midjourney 官方 API）。

@@ -30,9 +30,9 @@ const wrangler = () =>
       encoding: "utf8",
     },
   );
-assert.match(wrangler(), /0010_delivery.sql.*✅/);
+assert.match(wrangler(), /0013_xpivot_models.sql.*✅/);
 assert.match(wrangler(), /No migrations to apply/);
-console.log("Wrangler local D1 0001–0010, second apply empty");
+console.log("Wrangler local D1 0001–0013, second apply empty");
 const bundle = await build({
   entryPoints: ["worker.js"],
   bundle: true,
@@ -45,6 +45,7 @@ const bundle = await build({
     "process.env.DASHSCOPE_WORKSPACE_ID": '"ws-test"',
     "process.env.DASHSCOPE_REGION": '"cn-hongkong"',
     "process.env.DASHSCOPE_API_KEY": '"mock"',
+    "process.env.WAN_ADMISSION": '"open"',
   },
   plugins: [
     {
@@ -175,7 +176,7 @@ try {
       u,
     );
   const insert = `INSERT INTO wan_jobs(id,user_id,request_key,fingerprint,resolution,duration,credits,input_rate_fen,output_rate_fen,estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version)
- SELECT ?,?,?,'fp',resolution,duration,credits,input_rate_fen,output_rate_fen,estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,estimated_cost_fen,overhead_bps,price_version FROM wan_quotes WHERE resolution='480P'`;
+ SELECT ?,?,?,'fp',resolution,duration,credits,input_rate_fen,output_rate_fen,estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,estimated_cost_fen,overhead_bps,price_version FROM wan_quotes WHERE model='happywan' AND resolution='480P'`;
   assert.ok(await first("SELECT name FROM pragma_table_info('users') WHERE name='disabled'"));
   await run(
     "INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at) VALUES('hold','hold','','','','yes')",

@@ -21,7 +21,7 @@ async function handleGET(req: NextRequest) {
       ? (
           await db
             .prepare(
-              "SELECT id,created,resolution,state,video_expires_at FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
+              "SELECT id,created,resolution,state,video_expires_at,provider,model_id FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
             )
             .bind(user.id)
             .all<{
@@ -30,6 +30,7 @@ async function handleGET(req: NextRequest) {
               resolution: string;
               state: string;
               video_expires_at: number | null;
+              provider: string; model_id: string;
             }>()
         ).results
       : [];
@@ -44,13 +45,13 @@ async function handleGET(req: NextRequest) {
             ? `/api/status/${t.id}?download=1`
             : null,
         duration: 5,
-        mode: "HappyWan",
-        model: t.resolution === "720P" ? "happywan-720" : "happywan480",
+        mode: t.provider === "xpivot" ? "XuanShu" : "HappyWan",
+        model: t.provider === "xpivot" ? (t.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : "xpivot-seedance-480") : t.resolution === "720P" ? "happywan-720" : "happywan480",
         prompt: t.resolution,
         status: t.state,
       })),
       ...tasks
-        .filter((t) => t.mode !== "bailian")
+        .filter((t) => t.mode !== "bailian" && t.mode !== "xpivot")
         .map((t) => ({
           id: t.id,
           prompt: t.prompt,

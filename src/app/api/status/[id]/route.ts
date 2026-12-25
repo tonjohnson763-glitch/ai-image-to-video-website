@@ -46,7 +46,7 @@ async function persist(id: string, patch: Partial<Task>, fallback: Task): Promis
 async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (id.startsWith("bailian.")) return new Response(null, { status: 404 });
-  if (id.startsWith("hw-")) {
+  if (id.startsWith("hw-") || id.startsWith("xp-")) {
     const user = await getCurrentUser(_req);
     const env = resources();
     if (user && !(await paidSchema(env.DB).catch(() => false)))
@@ -55,7 +55,7 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
       user &&
       env.DB &&
       (await env.DB.prepare(
-        "SELECT state,created,resolution,video_expires_at FROM wan_jobs WHERE id=? AND user_id=?",
+        "SELECT state,created,resolution,video_expires_at,provider,model_id FROM wan_jobs WHERE id=? AND user_id=?",
       )
         .bind(id, user.id)
         .first<{
@@ -63,6 +63,7 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
           resolution: string;
           created: number;
           video_expires_at: number | null;
+          provider: string; model_id: string;
         }>());
     if (!job) return new Response(null, { status: 404 });
     const complete = job.state === "completed";
@@ -81,8 +82,8 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
     }
     return NextResponse.json({
       id,
-      mode: "bailian",
-      model: job.resolution === "720P" ? "happywan-720" : "happywan480",
+      mode: job.provider === "xpivot" ? "xpivot" : "bailian",
+      model: job.provider === "xpivot" ? (job.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : "xpivot-seedance-480") : job.resolution === "720P" ? "happywan-720" : "happywan480",
       duration: 5,
       status:
         job.state === "unknown"

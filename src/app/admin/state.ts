@@ -14,6 +14,7 @@ interface Data {
       sent: number;
     };
     turnstileConfigured?: boolean;
+    databaseUpgradePending?: boolean;
   };
   wanHealth?: Row;
   wanJobs?: Row[];
@@ -75,7 +76,9 @@ export async function readAdmin(
       !record(o.providers) ||
       !record(o.counts) ||
       !Object.values(o.providers).every((x) => typeof x === "boolean") ||
-      !Object.values(o.counts).every((x) => x === null || typeof x === "number")
+      !Object.values(o.counts).every((x) => x === null || typeof x === "number") ||
+      (o.databaseUpgradePending !== undefined &&
+        typeof o.databaseUpgradePending !== "boolean")
     )
       return failure(500, null);
     for (const name of [

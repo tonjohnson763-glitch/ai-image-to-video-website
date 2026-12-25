@@ -6,10 +6,10 @@ import { registerHooks } from "node:module";
 
 registerHooks({
   resolve(name, ctx, next) {
-    return next(["./bailian", "./paid", "./paid-env"].includes(name) ? name + ".ts" : name, ctx);
+    return next(["./bailian", "./paid", "./paid-env", "./xpivot", "./provider-router"].includes(name) ? name + ".ts" : name, ctx);
   },
 });
-const { isBailianConfigured, submitBailianWan } = await import("../src/lib/bailian.ts");
+const { generationEnabled, isBailianConfigured, submitBailianWan } = await import("../src/lib/bailian.ts");
 const { processJob, order, redeem, digest } = await import("../src/lib/paid.ts");
 const key = "1234567890123456";
 const input = {
@@ -26,6 +26,8 @@ function setup(t) {
   process.env.DASHSCOPE_API_KEY = "mock";
   process.env.DASHSCOPE_WORKSPACE_ID = "ws-test";
   delete process.env.DASHSCOPE_REGION;
+  process.env.WAN_ADMISSION = "open";
+  for (const k of ["XPIVOT_ENABLED","XPIVOT_ADMISSION","XPIVOT_API_KEY","XPIVOT_MOCK","XPIVOT_BASE_URL","XPIVOT_DOWNLOAD_HOSTS"]) delete process.env[k];
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   for (const file of [
@@ -35,6 +37,9 @@ function setup(t) {
     "0008_credits",
     "0009_paid_safety",
     "0010_delivery",
+    "0011_xpivot",
+    "0012_xpivot_health",
+    "0013_xpivot_models",
   ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
@@ -755,7 +760,7 @@ test("23:59 Hong Kong submit, 00:01 completion, cost delta remains on original d
   await processJob(env, id);
   tick(120);
   process.env.WAN_ADMISSION = "closed";
-  t.after(() => delete process.env.WAN_ADMISSION);
+  t.after(() => { process.env.WAN_ADMISSION = "open"; });
   await processJob(env, id);
   await processJob(env, id);
   assert.deepEqual(balances(), [425, 0]);
@@ -820,7 +825,7 @@ test("resume is audited, pause version cannot replay, admission stays closed", a
   db.exec("UPDATE wan_health SET failures=3,paused=1");
   const cmd = { ...action("", "wan-resume"), version: 1 };
   process.env.WAN_ADMISSION = "closed";
-  t.after(() => delete process.env.WAN_ADMISSION);
+  t.after(() => { process.env.WAN_ADMISSION = "open"; });
   assert.equal((await adminAction({ ...cmd, reason: "" })).ok, false);
   assert.ok((await adminAction(cmd)).ok);
   assert.equal(db.prepare("SELECT paused FROM wan_health").get().paused, 0);
@@ -972,10 +977,10 @@ test("orphan sweep skips fresh, unrelated and referenced inputs", async (t) => {
 // Admin route + client state contract. Only this process's ephemeral database is used.
 const adminRoute = await import("../src/app/api/admin/route.ts");
 const {readAdmin} = await import("../src/app/admin/state.ts");
-const adminRequest = (cookie="",action="",password="") => new Request("https://local.invalid/api/admin",{
+const adminRequest = (cookie="",action="",password="",extra={}) => new Request("https://local.invalid/api/admin",{
  method:action?"POST":"GET",
  headers:{cookie,origin:"https://local.invalid","x-keylife-admin":"write","content-type":"application/json","x-admin-secret":password},
- body:action?JSON.stringify({action}):undefined
+ body:action?JSON.stringify({action,...extra}):undefined
 });
 function consoleFixture(t){
  const {env,db}=setup(t);
@@ -1228,4 +1233,368 @@ test("admin login failures atomically throttle per trusted IP; expiry and succes
   assert.equal((await attempt()).status, 401);
   assert.equal((await attempt(true)).status, 200);
   assert.equal(db.prepare("SELECT max(fail_count) n FROM auth_rate_limits").get().n, 0);
+});
+
+test("WAN_ADMISSION must be explicitly open", async (t) => {
+  setup(t);
+  for (const value of [undefined, "", "closed", "true", "OPEN"]) {
+    if (value === undefined) delete process.env.WAN_ADMISSION;
+    else process.env.WAN_ADMISSION = value;
+    assert.equal(generationEnabled(), false, String(value));
+  }
+  process.env.WAN_ADMISSION = "open";
+  for (const k of ["XPIVOT_ENABLED","XPIVOT_ADMISSION","XPIVOT_API_KEY","XPIVOT_MOCK","XPIVOT_BASE_URL","XPIVOT_DOWNLOAD_HOSTS"]) delete process.env[k];
+  assert.equal(generationEnabled(), true);
+});
+test("missing admin_audit blocks high-impact admin writes with 503, ordinary demo unaffected", async (t) => {
+  const db = consoleFixture(t);
+  const cookie = await loginConsole();
+  db.exec("INSERT INTO hot_prompts(rank,title,category,prompt) VALUES(1,'keep','x','y')");
+  const id = db.prepare("SELECT id FROM hot_prompts").get().id;
+  db.exec("DROP TABLE admin_audit");
+  const state = await view(cookie);
+  assert.equal(state.kind, "authenticated");
+  assert.equal(state.data.overview.databaseUpgradePending, true);
+  const res = await adminRoute.POST(adminRequest(cookie, "hot-delete", "", {
+    id, reason: "old db", requestId: crypto.randomUUID(),
+  }));
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.equal(body.code, "DATABASE_UPGRADE_PENDING");
+  assert.match(body.error, /数据库升级待完成/);
+  assert.equal(db.prepare("SELECT count(*) n FROM hot_prompts WHERE id=?").get(id).n, 1);
+  assert.equal((await (await generate({ mode: "demo" }, { guest: "1" })).json()).mode, "mock");
+});
+
+const xpivot = await import("../src/lib/xpivot.ts");
+const { routeModel } = await import("../src/lib/provider-router.ts");
+test("xpivot defaults off; key presence never enables real calls", async (t) => {
+  setup(t);
+  assert.equal(xpivot.xpivotRealEnabled(), false);
+  assert.equal(xpivot.xpivotUnavailable(), "XPIVOT_DISABLED");
+  process.env.XPIVOT_API_KEY = "fixture-only";
+  assert.equal(xpivot.xpivotRealEnabled(), false);
+  process.env.XPIVOT_ENABLED = "true";
+  process.env.XPIVOT_ADMISSION = "open";
+  // Explicit enable + admission open + key = real transport armed
+  // (no call made here); admission closed keeps it off.
+  assert.equal(xpivot.xpivotRealEnabled(), true);
+  process.env.XPIVOT_ADMISSION = "closed";
+  assert.equal(xpivot.xpivotRealEnabled(), false);
+  await assert.rejects(xpivot.realXpivotAdapter.submit({ ...input }), /disabled/);
+  delete process.env.XPIVOT_ENABLED; delete process.env.XPIVOT_ADMISSION; delete process.env.XPIVOT_API_KEY;
+  assert.deepEqual(routeModel("xpivot-seedance-480"), {
+    modelId: "xpivot-seedance-480", provider: "xpivot",
+    priceModel: "xpivot-seedance", resolution: "480P", duration: 5, credits: 75,
+  });
+  assert.equal(routeModel("seedance-2.5"), null);
+});
+test("xpivot route disabled returns 503 without deduction", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  const res = await generate({ model: "xpivot-seedance-480", mode: "real" });
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).code, "XPIVOT_DISABLED");
+  assert.equal((await generate({ model: "xpivot-seedance-480", resolution: "720P" })).status, 400);
+  assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
+  assert.deepEqual(balances(), [500, 0]);
+});
+test("xpivot mock order reuses credits, queue and delivery", async (t) => {
+  const { env, db, balances, files, queue, due } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  const res = await generate({ model: "xpivot-seedance-480", mode: "real" });
+  assert.equal(res.status, 200);
+  const { id, mode, credits } = await res.json();
+  assert.equal(mode, "xpivot");
+  assert.equal(credits, 75);
+  assert.ok(id.startsWith("xp-"));
+  assert.deepEqual(balances(), [425, 75]);
+  const job = db.prepare("SELECT * FROM wan_jobs WHERE id=?").get(id);
+  assert.equal(job.provider, "xpivot");
+  assert.equal(job.reserved_cost_fen, 72);
+  assert.equal(job.estimated_model_cost_fen, 60);
+  await processJob(env, id);
+  assert.equal(db.prepare("SELECT state FROM wan_jobs WHERE id=?").get(id).state, "polling");
+  due();
+  await processJob(env, id);
+  assert.equal(db.prepare("SELECT state FROM wan_jobs WHERE id=?").get(id).state, "completed");
+  assert.ok(files.has(id + ".mp4"));
+  assert.deepEqual(balances(), [425, 0]);
+  assert.ok(queue.length >= 1);
+  const status = await GET(
+    { headers: new Headers({ user: "a" }), nextUrl: new URL("https://localhost/") },
+    { params: Promise.resolve({ id }) },
+  );
+  assert.equal((await status.json()).model, "xpivot-seedance-480");
+});
+test("xpivot concurrency 1 and daily budget ¥5 enforced in reserve trigger", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  db.exec("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('b','seed-b','grant',500,'fixture')");
+  const route = { provider: "xpivot", priceModel: "xpivot-seedance" };
+  const first = await order(env, "a", key, input, 75, route);
+  await assert.rejects(order(env, "b", key + "2", input, 75, route), /concurrency/);
+  await processJob(env, first.id);
+  db.exec("UPDATE wan_jobs SET state='failed',reason='provider_failed' WHERE id='" + first.id + "'");
+  // Reservations ¥0.72 each count toward ¥5/day: 6 fit (¥4.32), 7th exceeds.
+  for (let i = 0; i < 5; i++) {
+    const j = await order(env, "b", key + "bud" + i, input, 75, route);
+    db.exec(`UPDATE wan_jobs SET state='sending' WHERE id='${j.id}';
+      UPDATE wan_jobs SET state='polling',provider_id='p-${j.id}' WHERE id='${j.id}';
+      UPDATE wan_jobs SET state='failed',reason='provider_failed' WHERE id='${j.id}'`);
+    db.exec("UPDATE xpivot_health SET failures=0,paused=0 WHERE id=1");
+  }
+  await assert.rejects(order(env, "b", key + "bud9", input, 75, route), /budget/);
+});
+
+// --- GPT review P0/P1 hardening ---
+test("xpivot unconnected never falls back to demo, any intent", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  for (const fields of [
+    { model: "xpivot-seedance-480" },
+    { model: "xpivot-seedance-480", mode: "demo" },
+    { model: "xpivot-seedance-480", mode: "real" },
+  ]) {
+    const res = await generate(fields);
+    assert.equal(res.status, 503);
+    assert.match((await res.json()).error, /接入中/);
+  }
+  assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) n FROM generation_tasks").get().n, 0);
+  assert.deepEqual(balances(), [500, 0]);
+});
+test("mock isolation: production env, stray XPIVOT_MOCK and key cannot generate or deduct", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  const combos = [
+    { NODE_ENV: "production", XPIVOT_MOCK: "1" },
+    { NODE_ENV: "test", XPIVOT_ENABLED: "true", XPIVOT_ADMISSION: "closed", XPIVOT_API_KEY: "fixture" },
+    { NODE_ENV: "development", XPIVOT_MOCK: "1" },
+  ];
+  for (const combo of combos) {
+    for (const k of ["XPIVOT_ENABLED", "XPIVOT_ADMISSION", "XPIVOT_API_KEY", "XPIVOT_MOCK"]) delete process.env[k];
+    Object.assign(process.env, combo);
+    assert.equal(xpivot.xpivotMockEnabled(), false, JSON.stringify(combo));
+    assert.equal(xpivot.xpivotRealEnabled(), false);
+    await assert.rejects(xpivot.xpivotAdapter().submit({ ...input }), /disabled/);
+    const res = await generate({ model: "xpivot-seedance-480", mode: "real" });
+    assert.equal(res.status, 503);
+    const demo = await generate({ model: "xpivot-seedance-480", mode: "demo" });
+    assert.equal(demo.status, 503);
+  }
+  process.env.NODE_ENV = "test";
+  assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
+  assert.deepEqual(balances(), [500, 0]);
+});
+test("xpivot concurrent orders: exactly one wins, budgets never exceeded", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  for (const u of ["b", "c"])
+    db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'grant',500,'fixture')").run(u, "seed-" + u);
+  const route = { provider: "xpivot", priceModel: "xpivot-seedance" };
+  const users = ["a", "b", "c", "a", "b", "c", "a", "b", "c", "a"];
+  const results = await Promise.allSettled(
+    users.map((u, i) => order(env, u, key + "x" + i, input, 75, route)),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  for (const r of results.filter((r) => r.status === "rejected"))
+    assert.match(String(r.reason), /concurrency|budget/);
+  const agg = db.prepare(
+    "SELECT count(*) n, sum(reserved_cost_fen) fen FROM wan_jobs WHERE provider='xpivot'",
+  ).get();
+  assert.equal(agg.n, 1);
+  assert.ok(agg.fen <= 500);
+});
+test("site daily budget ¥30 and xpivot single cap ¥4 enforced", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  db.exec("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('a','seed-big','grant',5000,'fixture')");
+  const fail = (id) => db.exec(
+    `UPDATE wan_jobs SET state='sending' WHERE id='${id}';
+     UPDATE wan_jobs SET state='polling',provider_id='p-${id}' WHERE id='${id}';
+     UPDATE wan_jobs SET state='failed',reason='provider_failed' WHERE id='${id}'`);
+  // 4 × HappyWan 720P reservations of ¥7.20 = ¥28.80 of the ¥30 site cap.
+  for (let i = 0; i < 4; i++) {
+    const job = await order(env, "a", key + "s" + i, { ...input, resolution: "720P" }, 150);
+    fail(job.id);
+    db.exec("UPDATE wan_health SET failures=0,paused=0 WHERE id=1"); // isolate budget from health pause
+  }
+  await assert.rejects(order(env, "a", key + "s9", { ...input, resolution: "720P" }, 150), /budget/);
+  // Tampered quote pushing one xpivot task over the ¥4 single cap is refused.
+  db.exec("UPDATE model_prices SET overhead_bps=60000 WHERE model='xpivot-seedance'");
+  const route = { provider: "xpivot", priceModel: "xpivot-seedance" };
+  await assert.rejects(order(env, "a", key + "cap", input, 75, route), /budget|quote/);
+});
+test("0010 -> 0011 -> 0012 rehearsal preserves legacy rows and defaults", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  for (const file of ["0001_init", "0002_auth", "0007_auth_security", "0008_credits"])
+    db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
+  db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
+    VALUES ('old','old@example.invalid','','','','yes',100);
+    INSERT INTO wan_jobs(id,user_id,request_key,fingerprint,resolution,duration,credits,cost_fen)
+    VALUES('oldjob','old','fixture','fp','480P',5,75,750)`);
+  for (const file of ["0009_paid_safety", "0010_delivery"]) db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
+  const before = db.prepare("SELECT credits,frozen FROM users WHERE id='old'").get();
+  for (const file of ["0011_xpivot", "0012_xpivot_health"]) db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
+  const job = db.prepare("SELECT provider,model_id,state,reserved_cost_fen FROM wan_jobs WHERE id='oldjob'").get();
+  assert.deepEqual({ ...job }, { provider: "happywan", model_id: "happywan", state: "unknown", reserved_cost_fen: 750 });
+  assert.deepEqual({ ...db.prepare("SELECT credits,frozen FROM users WHERE id='old'").get() }, { ...before });
+  assert.equal(db.prepare("SELECT credits FROM model_prices WHERE model='xpivot-seedance'").get().credits, 75);
+  assert.equal(db.prepare("SELECT paused FROM xpivot_health WHERE id=1").get().paused, 0);
+});
+test("every high-impact admin action returns 503 when admin_audit is missing", async (t) => {
+  const db = consoleFixture(t);
+  const cookie = await loginConsole();
+  db.exec("DROP TABLE admin_audit");
+  const actions = [
+    "wan-resume", "xpivot-resume", "wan-refund", "wan-cost", "wan-recheck",
+    "credits-adjust", "code-create", "hot-create", "hot-update", "hot-delete", "mail-retry",
+  ];
+  for (const action of actions) {
+    const res = await adminRoute.POST(adminRequest(cookie, action, "", {
+      id: 1, jobId: "x", userId: "a", delta: 75, credits: 75, version: 0,
+      title: "t", prompt: "p", actualCostFen: 1,
+      reason: "old db", requestId: crypto.randomUUID(),
+    }));
+    assert.equal(res.status, 503, action);
+    assert.equal((await res.json()).code, "DATABASE_UPGRADE_PENDING", action);
+  }
+});
+test("xpivot health pauses only xpivot after two failures; audited resume restores", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  db.exec("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('b','seed-b','grant',500,'fixture')");
+  const route = { provider: "xpivot", priceModel: "xpivot-seedance" };
+  const failJob = async (user, k) => {
+    const job = await order(env, user, k, input, 75, route);
+    db.exec(`UPDATE wan_jobs SET state='sending' WHERE id='${job.id}';
+      UPDATE wan_jobs SET state='polling',provider_id='p-${job.id}' WHERE id='${job.id}';
+      UPDATE wan_jobs SET state='failed',reason='provider_failed' WHERE id='${job.id}'`);
+    return job;
+  };
+  await failJob("a", key + "h1");
+  assert.equal(db.prepare("SELECT paused FROM xpivot_health WHERE id=1").get().paused, 0);
+  // Daily ¥5 budget would block a second same-day order, so roll the day
+  // on the failed row to isolate the health behaviour.
+  db.exec("DROP TRIGGER lock_snapshot; UPDATE wan_jobs SET day='2000-01-01' WHERE provider='xpivot'");
+  await failJob("b", key + "h2");
+  const health = db.prepare("SELECT failures,paused,pause_version FROM xpivot_health WHERE id=1").get();
+  assert.equal(health.paused, 1);
+  assert.equal(db.prepare("SELECT paused FROM wan_health WHERE id=1").get().paused, 0);
+  db.exec("DROP TRIGGER IF EXISTS lock_snapshot; UPDATE wan_jobs SET day='2000-01-01' WHERE provider='xpivot'");
+  await assert.rejects(order(env, "a", key + "h3", input, 75, route), /paused/);
+  // HappyWan is unaffected: no automatic supplier switching either way.
+  const hw = await order(env, "a", key + "hw", input, 75);
+  assert.equal(hw.provider, "happywan");
+  db.exec(`UPDATE wan_jobs SET state='failed',reason='not_submitted' WHERE id='${hw.id}'`);
+  const resume = { action: "xpivot-resume", version: health.pause_version, reason: "checked", requestId: crypto.randomUUID() };
+  assert.ok((await adminAction(resume)).ok);
+  assert.ok((await adminAction(resume)).ok); // idempotent replay
+  assert.equal(db.prepare("SELECT paused FROM xpivot_health WHERE id=1").get().paused, 0);
+  assert.equal(db.prepare("SELECT count(*) n FROM admin_audit WHERE action='resume' AND user_id='model:xpivot'").get().n, 1);
+  const again = await order(env, "a", key + "h4", input, 75, route);
+  assert.equal(again.provider, "xpivot");
+  assert.ok(balances()[1] >= 75);
+});
+test("xpivot price snapshot locked; failure refunds, unknown holds, success settles", async (t) => {
+  const { env, db, balances, due } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  const route = { provider: "xpivot", priceModel: "xpivot-seedance" };
+  const job = await order(env, "a", key + "snap", input, 75, route);
+  db.exec("UPDATE model_prices SET credits=999,output_rate_fen=999 WHERE model='xpivot-seedance'");
+  const snap = db.prepare("SELECT credits,reserved_cost_fen,output_rate_fen FROM wan_jobs WHERE id=?").get(job.id);
+  assert.deepEqual({ ...snap }, { credits: 75, reserved_cost_fen: 72, output_rate_fen: 12 });
+  assert.throws(() => db.exec(`UPDATE wan_jobs SET credits=1 WHERE id='${job.id}'`), /locked/);
+  // Provider failure: full refund of the frozen 75.
+  db.exec(`UPDATE wan_jobs SET state='sending' WHERE id='${job.id}';
+    UPDATE wan_jobs SET state='polling',provider_id='p1' WHERE id='${job.id}';
+    UPDATE wan_jobs SET state='failed',reason='provider_failed' WHERE id='${job.id}'`);
+  assert.deepEqual(balances(), [500, 0]);
+  assert.equal(db.prepare("SELECT count(*) n FROM credit_ledger WHERE kind='refund' AND ref=?").get(job.id).n, 1);
+  // Unknown outcome: credits stay frozen, no refund, no settle.
+  db.exec("UPDATE model_prices SET credits=75,output_rate_fen=12 WHERE model='xpivot-seedance'");
+  db.exec("DROP TRIGGER IF EXISTS lock_snapshot; UPDATE wan_jobs SET day='2000-01-01' WHERE provider='xpivot'");
+  const job2 = await order(env, "a", key + "unk", input, 75, route);
+  db.exec(`UPDATE wan_jobs SET state='sending' WHERE id='${job2.id}';
+    UPDATE wan_jobs SET state='unknown',reason='submit_uncertain' WHERE id='${job2.id}'`);
+  assert.deepEqual(balances(), [425, 75]);
+  assert.equal(db.prepare("SELECT count(*) n FROM credit_ledger WHERE ref=? AND kind IN ('refund','settle')").get(job2.id).n, 0);
+  // Success settles exactly once.
+  db.exec(`UPDATE wan_jobs SET state='failed',manual_ref='${crypto.randomUUID()}',reason='admin refund' WHERE id='${job2.id}'`);
+  db.exec("UPDATE xpivot_health SET failures=0,paused=0 WHERE id=1"); // isolate refund semantics from health pause
+  db.exec("DROP TRIGGER IF EXISTS lock_snapshot; UPDATE wan_jobs SET day='2000-01-01' WHERE provider='xpivot'");
+  const job3 = await order(env, "a", key + "ok", input, 75, route);
+  await processJob(env, job3.id);
+  due();
+  await processJob(env, job3.id);
+  assert.equal(db.prepare("SELECT state FROM wan_jobs WHERE id=?").get(job3.id).state, "completed");
+  assert.deepEqual(balances(), [425, 0]);
+  assert.equal(db.prepare("SELECT count(*) n FROM credit_ledger WHERE ref=? AND kind='settle'").get(job3.id).n, 1);
+});
+test("history lists legacy happywan and xpivot jobs side by side", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_MOCK = "1";
+  const hw = await order(env, "a", key + "hist1", input, 75);
+  db.exec(`UPDATE wan_jobs SET state='failed',reason='not_submitted' WHERE id='${hw.id}'`);
+  const xp = await order(env, "a", key + "hist2", input, 75, { provider: "xpivot", priceModel: "xpivot-seedance" });
+  const history = await import("../src/app/api/history/route.ts");
+  const res = await history.GET({ headers: new Headers({ user: "a" }) });
+  const items = (await res.json()).items;
+  const byId = Object.fromEntries(items.map((i) => [i.id, i]));
+  assert.equal(byId[hw.id].model, "happywan480");
+  assert.equal(byId[xp.id].model, "xpivot-seedance-480");
+  assert.equal(byId[xp.id].mode, "XuanShu");
+});
+
+test("xpivot real adapter: create/query/failure/download host validation (stubbed fetch)", async (t) => {
+  setup(t);
+  process.env.XPIVOT_ENABLED = "true";
+  process.env.XPIVOT_ADMISSION = "open";
+  process.env.XPIVOT_API_KEY = "fixture-key";
+  const seen = [];
+  let queryBody = { status: "processing" };
+  t.mock.method(globalThis, "fetch", async (url, opts = {}) => {
+    seen.push([String(url), opts]);
+    if (opts.method === "POST") return Response.json({ task_id: "task-1", status: "queued" });
+    if (String(url).includes("/video/generations/")) return Response.json(queryBody);
+    return new Response(new Uint8Array([0,0,0,0,102,116,121,112,105,115,111,109]),
+      { headers: { "content-type": "video/mp4", "content-length": "12" } });
+  });
+  for (const [priceModel, upstream] of [["xpivot-seedance-mini","seedance2.0-mini-sx-480p"],["xpivot-seedance","seedance2.0-sx-480p"]]) {
+    const id = await xpivot.realXpivotAdapter.submit({ ...input, priceModel });
+    assert.equal(id, "task-1");
+    const [url, opts] = seen.at(-1);
+    assert.equal(url, "https://www.xpivot.top/v1/video/generations");
+    assert.equal(opts.headers.Authorization, "Bearer fixture-key");
+    const body = JSON.parse(opts.body);
+    assert.deepEqual(body, { model: upstream, prompt: "test", image: "data:image/png;base64,AA==", duration: 5 });
+  }
+  assert.deepEqual(await xpivot.realXpivotAdapter.query("task-1"), { status: "processing" });
+  queryBody = { status: "completed", result_url: "https://cdn.example.com/v.mp4" };
+  assert.deepEqual(await xpivot.realXpivotAdapter.query("task-1"),
+    { status: "completed", videoUrl: "https://cdn.example.com/v.mp4" });
+  queryBody = { status: "succeeded", data: [{ url: "https://cdn.example.com/w.mp4" }] };
+  assert.equal((await xpivot.realXpivotAdapter.query("task-1")).videoUrl, "https://cdn.example.com/w.mp4");
+  queryBody = { status: "failed" };
+  assert.deepEqual(await xpivot.realXpivotAdapter.query("task-1"), { status: "failed" });
+  queryBody = { status: "completed", result_url: "http://127.0.0.1/v.mp4" };
+  await assert.rejects(xpivot.realXpivotAdapter.query("task-1"), /host/);
+  await assert.rejects(xpivot.realXpivotAdapter.download("https://localhost/v.mp4"), /host/);
+  process.env.XPIVOT_DOWNLOAD_HOSTS = "allowed.example.com";
+  await assert.rejects(xpivot.realXpivotAdapter.download("https://cdn.example.com/v.mp4"), /host/);
+  delete process.env.XPIVOT_DOWNLOAD_HOSTS;
+  const bytes = await xpivot.realXpivotAdapter.download("https://cdn.example.com/v.mp4");
+  assert.equal(bytes.length, 12);
+  // Both public models route at 75 credits.
+  assert.equal(routeModel("xpivot-seedance-mini-480").priceModel, "xpivot-seedance-mini");
+  assert.equal(routeModel("xpivot-seedance-mini-480").credits, 75);
 });

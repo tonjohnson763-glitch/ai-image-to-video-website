@@ -93,7 +93,11 @@ export default function AdminPage() {
       const res = await post({requestId:crypto.randomUUID(),...body,reason});
       const json = await res.json().catch(() => null);
       if (id !== revision.current) return null;
-      if (res.status === 400 && typeof json?.error === "string") {
+      if (
+        (res.status === 400 ||
+          (res.status === 503 && json?.code === "DATABASE_UPGRADE_PENDING")) &&
+        typeof json?.error === "string"
+      ) {
         setMsg(json.error);
         return null;
       }
@@ -166,6 +170,11 @@ export default function AdminPage() {
         <button className="min-h-11 rounded-full bg-neutral-800 px-4 text-sm" onClick={() => void authenticate("logout")}>退出登录</button>
       </div>
       {msg && <p className="mt-2 text-sm text-amber-300">{msg}</p>}
+      {o.databaseUpgradePending && (
+        <p role="alert" className="mt-2 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-200">
+          数据库升级待完成：审计表尚未就绪，高影响管理员操作已暂停（503），普通用户功能不受影响。
+        </p>
+      )}
 
       {tab === "概览" && (
         <div className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">

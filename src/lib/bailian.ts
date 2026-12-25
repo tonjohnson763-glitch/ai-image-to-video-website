@@ -43,7 +43,7 @@ export function appOrigin() {
   }
 }
 export function generationEnabled() {
-  return transportEnabled() && !!appOrigin() && process.env.WAN_ADMISSION !== "closed";
+  return transportEnabled() && !!appOrigin() && process.env.WAN_ADMISSION === "open";
 }
 export function validSpec(resolution: unknown, duration: unknown) {
   return (resolution === "480P" || resolution === "720P") && duration === 5;

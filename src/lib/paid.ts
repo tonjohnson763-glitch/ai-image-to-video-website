@@ -8,6 +8,7 @@ import {
   submitBailianWan,
   validSpec,
 } from "./bailian";
+import { xpivotAdapter, xpivotMockEnabled, xpivotRealEnabled } from "./xpivot";
 
 export interface Bindings {
   DB: {
@@ -38,6 +39,8 @@ type Job = {
   review_until: number | null;
 
   provider_id: string;
+  provider?: string;
+  model_id?: string;
   fingerprint: string;
   resolution: string;
   credits: number;
@@ -69,13 +72,19 @@ export async function redeem(db: Bindings["DB"], user: string, code: string) {
     .bind(hash, user)
     .first<{ amount: number }>();
 }
-export async function order(env: Bindings, user: string, key: string, input: Input, expected?: number) {
-  if (!appOrigin()) throw Error("origin");
+export async function order(
+  env: Bindings, user: string, key: string, input: Input, expected?: number,
+  route: { provider: "happywan" | "xpivot"; priceModel: string } =
+    { provider: "happywan", priceModel: "happywan" },
+) {
+  if (route.provider === "happywan" && !appOrigin()) throw Error("origin");
+  if (route.provider === "xpivot" && input.resolution !== "480P")
+    throw Error("invalid");
   if (!validSpec(input.resolution, input.duration) || !/^[-\w]{16,100}$/.test(key))
     throw Error("invalid");
   const data = JSON.stringify(input);
   const fingerprint = await digest(data);
-  const id = "hw-" + crypto.randomUUID();
+  const id = (route.provider === "xpivot" ? "xp-" : "hw-") + crypto.randomUUID();
   const find = () =>
     env.DB.prepare("SELECT * FROM wan_jobs WHERE user_id=? AND request_key=?")
       .bind(user, key)
@@ -86,13 +95,13 @@ export async function order(env: Bindings, user: string, key: string, input: Inp
       job = await env.DB.prepare(
         `INSERT INTO wan_jobs
         (id,user_id,request_key,fingerprint,resolution,duration,credits,input_rate_fen,output_rate_fen,
-        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version)
+        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version,provider,model_id)
         SELECT ?,?,?,?,resolution,duration,credits,input_rate_fen,output_rate_fen,
-        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,estimated_cost_fen,overhead_bps,price_version FROM wan_quotes
-        WHERE model='happywan' AND resolution=? AND duration=5 AND (? IS NULL OR credits=?)
+        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,estimated_cost_fen,overhead_bps,price_version,?,model FROM wan_quotes
+        WHERE model=? AND resolution=? AND duration=5 AND (? IS NULL OR credits=?)
         ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
       )
-        .bind(id, user, key, fingerprint, input.resolution, expected ?? null, expected ?? null)
+        .bind(id, user, key, fingerprint, route.provider, route.priceModel, input.resolution, expected ?? null, expected ?? null)
         .first<Job>();
     } catch (error) {
       for (const code of ["budget", "paused", "concurrency"])
@@ -128,10 +137,10 @@ async function review(env: Bindings, id: string, reason: string, from: string) {
     .bind(reason, id, from)
     .run();
 }
-async function transfer(env: Bindings, id: string, url: string) {
+async function transfer(env: Bindings, id: string, url: string, preloaded?: Uint8Array) {
   let bytes;
   try {
-    bytes = await downloadVideo(url);
+    bytes = preloaded ?? (await downloadVideo(url));
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
     if (["expired", "redirect", "invalid mp4", "oversize", "transfer", "host"].includes(reason)) {
@@ -163,12 +172,93 @@ async function transfer(env: Bindings, id: string, url: string) {
     throw Error("delivery requires reconciliation");
   }
 }
+// XuanShu jobs share the order/queue/delivery pipeline. Only the offline
+// mock (test) or the explicitly enabled real adapter may run; a queued
+// xpivot job with both off was never submitted, so it is rejected and
+// refunded, never sent real.
+async function processXpivotJob(env: Bindings, job: Job) {
+  const db = env.DB, id = job.id;
+  if (!xpivotMockEnabled() && !xpivotRealEnabled()) {
+    if (job.state === "queued") return rejectQueued(env, id);
+    return review(env, id, "xpivot_disabled", job.state);
+  }
+  const adapter = xpivotAdapter();
+  if (job.state === "queued") {
+    const file = await env.VIDEOS.get(id + ".json");
+    if (!file) return;
+    const input = JSON.parse(await file.text()) as Input;
+    const claimed = await db
+      .prepare(
+        `UPDATE wan_jobs SET state='sending' WHERE id=? AND state='queued'
+      AND day=date('now','+8 hours')
+      AND EXISTS(SELECT 1 FROM users WHERE id=wan_jobs.user_id AND disabled=0 AND email_verified_at IS NOT NULL)
+      AND (SELECT paused FROM xpivot_health WHERE id=1)=0 RETURNING id`,
+      )
+      .bind(id)
+      .first();
+    if (!claimed) return rejectQueued(env, id);
+    let providerId: string;
+    try {
+      providerId = await adapter.submit({ ...input, duration: 5, priceModel: job.model_id });
+    } catch {
+      return review(env, id, "submit_uncertain", "sending");
+    }
+    await db
+      .prepare(
+        `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
+      WHERE id=? AND state='sending'`,
+      )
+      .bind(providerId, id)
+      .run();
+  } else if (job.state === "polling" || job.state === "copying") {
+    const due = await db
+      .prepare(
+        `UPDATE wan_jobs SET next_poll=unixepoch()+15 WHERE id=? AND state=?
+      AND next_poll<=unixepoch() RETURNING id`,
+      )
+      .bind(id, job.state)
+      .first();
+    if (!due) return;
+    let result;
+    try {
+      result = await adapter.query(job.provider_id);
+    } catch {
+      return review(env, id, "query_uncertain", job.state);
+    }
+    if (result.status === "unknown") return review(env, id, "provider_unknown", job.state);
+    if (result.status === "failed") {
+      await db
+        .prepare(
+          "UPDATE wan_jobs SET state='failed',reason='provider_failed',asset_hash=NULL WHERE id=? AND state=?",
+        )
+        .bind(id, job.state)
+        .run();
+      return;
+    }
+    if (result.status === "completed") {
+      if (job.state === "polling") {
+        const claimed = await db
+          .prepare(
+            `UPDATE wan_jobs SET state='copying',next_poll=unixepoch()+75
+          WHERE id=? AND state='polling' RETURNING id`,
+          )
+          .bind(id)
+          .first();
+        if (!claimed) return;
+      }
+      return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl));
+    }
+    return;
+  } else return;
+  await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
+}
 export async function processJob(env: Bindings, id: string) {
   const db = env.DB;
   const job = await db.prepare("SELECT * FROM wan_jobs WHERE id=?").bind(id).first<Job>();
   if (!job || ["completed", "failed", "unknown"].includes(job.state)) return;
   if (Date.now() / 1000 >= (job.review_until ?? job.created + timeout))
     return review(env, id, "timeout", job.state);
+  if (job.provider === "xpivot") return processXpivotJob(env, job);
   if (!transportEnabled()) return;
   if (job.state === "queued") {
     const origin = appOrigin();

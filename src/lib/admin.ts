@@ -1,10 +1,11 @@
 // 管理员后台：口令校验（env ADMIN_SECRET）+ 后台数据读写。
 // 未设 ADMIN_SECRET 时后台锁定，不暴露任何数据。口令只在 Cloudflare Secret 里填，勿发聊天/勿提交 Git。
 import { getDb, getDatabaseKind, listModerationLogs } from "@/lib/db";
-import { wanReady } from "@/lib/paid-env";
+import { adminAuditReady, wanReady } from "@/lib/paid-env";
 import { isMjConfigured } from "@/lib/mj";
 import { isDeepSeekConfigured } from "@/lib/deepseek";
 import { listMailJobs, mailQueueStats, retryPendingMail } from "@/lib/mail";
+import { xpivotRealEnabled } from "@/lib/xpivot";
 
 export function adminConfigured(): boolean {
   return Boolean(process.env.ADMIN_SECRET?.trim());
@@ -83,11 +84,15 @@ export async function adminOverview() {
       apimodels: false,
       kling: false,
       bailian: ready,
+      xpivot: xpivotRealEnabled(),
       mj: isMjConfigured(),
       deepseek: isDeepSeekConfigured(),
     },
     database: kind,
     counts,
+    databaseUpgradePending: db
+      ? !(await adminAuditReady(db as never).catch(() => false))
+      : false,
     mail: await mailQueueStats(),
     turnstileConfigured: Boolean(process.env.TURNSTILE_SECRET_KEY?.trim()),
   };
@@ -117,7 +122,8 @@ export async function adminLists() {
       "SELECT id,email,credits,created_at,email_verified_at FROM users ORDER BY created_at DESC LIMIT 100",
     ),
     wanHealth: (await q("SELECT failures,paused,pause_version FROM wan_health WHERE id=1"))[0],
-    wanJobs: await q(`SELECT id,provider_id,state,resolution,day,
+    xpivotHealth: (await q("SELECT failures,paused,pause_version FROM xpivot_health WHERE id=1"))[0],
+    wanJobs: await q(`SELECT id,provider,provider_id,state,resolution,day,
       CASE WHEN state IN ('completed','failed') THEN 0 ELSE credits END frozen,
       reserved_cost_fen,actual_cost_fen,cost_status,review_host,reason,
       CASE WHEN state='copying' THEN unixepoch()-copy_started_at END copy_seconds
@@ -147,7 +153,7 @@ export async function adminLists() {
 
 export async function adminAction(
   body: Record<string, unknown>,
-): Promise<{ ok: boolean; error?: string; code?: string }> {
+): Promise<{ ok: boolean; error?: string; code?: string; status?: number }> {
   const db = await getDb();
   if (!db) return { ok: false, error: "数据库未连接" };
   const action = String(body.action ?? "");
@@ -156,6 +162,17 @@ export async function adminAction(
     const ref = String(body.requestId ?? "");
     if (!/^[a-f0-9-]{36}$/.test(ref) || !reason || reason.length > 500)
       return { ok: false, error: "请填写核查原因和有效请求编号" };
+    const highImpact = [
+      "wan-resume", "xpivot-resume", "hot-create", "hot-update", "hot-delete", "mail-retry",
+      "credits-adjust", "wan-refund", "wan-cost", "wan-recheck", "code-create",
+    ].includes(action);
+    if (highImpact && !(await adminAuditReady(db as never).catch(() => false)))
+      return {
+        ok: false,
+        status: 503,
+        code: "DATABASE_UPGRADE_PENDING",
+        error: "数据库升级待完成，高影响管理员操作暂不可用",
+      };
     if (action === "wan-resume") {
       const version = body.version;
       if (typeof version !== "number" || !Number.isSafeInteger(version))
@@ -167,6 +184,21 @@ export async function adminAction(
       if (previous) return { ok: previous.version === version && previous.reason === reason };
       await db
         .prepare("INSERT INTO wan_resumes(request_id,version,reason) VALUES(?,?,?)")
+        .bind(ref, version, reason)
+        .run();
+      return { ok: true };
+    }
+    if (action === "xpivot-resume") {
+      const version = body.version;
+      if (typeof version !== "number" || !Number.isSafeInteger(version))
+        return { ok: false, error: "缺少暂停版本" };
+      const previous = await db
+        .prepare("SELECT version,reason FROM xpivot_resumes WHERE request_id=?")
+        .bind(ref)
+        .first();
+      if (previous) return { ok: previous.version === version && previous.reason === reason };
+      await db
+        .prepare("INSERT INTO xpivot_resumes(request_id,version,reason) VALUES(?,?,?)")
         .bind(ref, version, reason)
         .run();
       return { ok: true };

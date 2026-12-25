@@ -108,6 +108,7 @@ const options = () => ({
           APP_ORIGIN: "https://preview.example.invalid",
           DASHSCOPE_API_KEY: "mock",
           DASHSCOPE_WORKSPACE_ID: "ws-test",
+          WAN_ADMISSION: "open",
         },
     d1Databases: { DB: cfg.d1_databases[0].database_id },
     ...(defaultEntry

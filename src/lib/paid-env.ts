@@ -20,13 +20,28 @@ export async function paidSchema(db: Bindings["DB"] | undefined) {
       `SELECT
     (SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN
       ('wan_jobs','model_prices','wan_health','redemption_codes','redemption_limits',
-       'redemption_ip_limits','credit_ledger','admin_audit','wan_cleanup_cursor','wan_resumes'))=10
+       'redemption_ip_limits','credit_ledger','admin_audit','wan_cleanup_cursor','wan_resumes','xpivot_health','xpivot_resumes'))=12
     AND (SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN
       ('redeem','redemption_active','reserve','finish','transition','delivery_clock','issue_audit'))=7
     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='wan_quotes')
     AND EXISTS(SELECT 1 FROM pragma_table_info('users') WHERE name='disabled')
     AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='video_expires_at')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='provider')
     AS ready`,
+    )
+    .bind()
+    .first<{ ready: number }>();
+  return row?.ready === 1;
+}
+// Old databases may predate admin_audit. High-impact admin writes must not
+// run unaudited; callers surface this as "database upgrade pending" (503).
+export async function adminAuditReady(
+  db: Bindings["DB"] | undefined | null,
+): Promise<boolean> {
+  if (!db) return false;
+  const row = await db
+    .prepare(
+      "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_audit') AS ready",
     )
     .bind()
     .first<{ ready: number }>();

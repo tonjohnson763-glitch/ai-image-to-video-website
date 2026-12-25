@@ -114,7 +114,7 @@ export default function Home() {
   const [duration, setDuration] = useState<5 | 10>(5);
   const [aspect, setAspect] = useState<"9:16" | "16:9">("9:16");
   const [modelId, setModelId] = useState("seedance-2.5");
-  const [providers, setProviders] = useState<{seedance:boolean;kling:boolean;wan:boolean}>({seedance:false,kling:false,wan:false});
+  const [providers, setProviders] = useState<{seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}>({seedance:false,kling:false,wan:false,xpivot:false});
   const selectedProvider = VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const mode = providers[selectedProvider] ? selectedProvider : "mock";
   const [prices,setPrices] = useState<Record<string,number>>({});
@@ -171,7 +171,7 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/mode")
       .then((r) => r.json())
-      .then((d: { videoModels?: typeof VIDEO_MODELS; providers?: {seedance:boolean;kling:boolean;wan:boolean} }) => {
+      .then((d: { videoModels?: typeof VIDEO_MODELS; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean} }) => {
         if (d.videoModels) setPrices(Object.fromEntries(d.videoModels.filter(m=>m.provider==="wan").map(m=>[m.id,m.credits5s])));
         if (d.providers) setProviders(d.providers);
       })
@@ -501,8 +501,8 @@ export default function Home() {
       <section className="mx-auto w-full max-w-[1120px] px-4 md:px-6 lg:px-8">
         <div className="scroll-mb-24 rounded-3xl border border-[#303034] bg-[#171719] p-3 shadow-2xl sm:p-5">
           <div className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-            {VIDEO_MODELS.map((m) => (
-              <button key={m.id} type="button" onClick={() => {setModelId(m.id); if(m.provider==="wan") setDuration(5);}}
+            {VIDEO_MODELS.filter((m) => m.provider !== "xpivot" || providers.xpivot).map((m) => (
+              <button key={m.id} type="button" onClick={() => {setModelId(m.id); if(m.provider==="wan"||m.provider==="xpivot") setDuration(5);}}
                 className={`min-h-11 shrink-0 rounded-full border px-3.5 py-2 text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] font-semibold text-amber-100" : "border-[#303034] bg-white/5 text-[#85858B] hover:border-white/30 hover:text-neutral-200"}`}>
                 {m.name}{m.badge ? ` · ${m.badge}` : ""}{providers[m.provider] ? " · 已接通" : ""} · {quote(m.id, duration)}⚡
               </button>
@@ -536,7 +536,7 @@ export default function Home() {
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {([5, 10] as const).map((d) => (
-              <button key={d} disabled={selectedProvider==="wan" && d!==5} type="button" onClick={() => setDuration(d)}
+              <button key={d} disabled={(selectedProvider==="wan"||selectedProvider==="xpivot") && d!==5} type="button" onClick={() => setDuration(d)}
                 className={`min-h-11 rounded-full px-4 py-2 text-sm ${duration === d ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
             ))}
             {(["9:16", "16:9"] as const).map((a) => (
