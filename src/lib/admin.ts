@@ -3,7 +3,6 @@
 import { getDb, getDatabaseKind, listModerationLogs } from "@/lib/db";
 import { adminAuditReady, wanReady } from "@/lib/paid-env";
 import { isMjConfigured } from "@/lib/mj";
-import { isDeepSeekConfigured } from "@/lib/deepseek";
 import { listMailJobs, mailQueueStats, retryPendingMail } from "@/lib/mail";
 import { xpivotRealEnabled } from "@/lib/xpivot";
 
@@ -86,7 +85,7 @@ export async function adminOverview() {
       bailian: ready,
       xpivot: xpivotRealEnabled(),
       mj: isMjConfigured(),
-      deepseek: isDeepSeekConfigured(),
+      deepseek: false, // E-5.3: client removed; production Secret untouched
     },
     database: kind,
     counts,

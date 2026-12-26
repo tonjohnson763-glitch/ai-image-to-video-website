@@ -212,7 +212,6 @@ const stubs = {
   "@/lib/db": `export const getDb=async()=>globalThis.fixture.DB,getDatabaseKind=()=>"d1",listUserTasks=async()=>[],listModerationLogs=()=>[], saveTaskToDb=async()=>{},saveModerationLog=async()=>{},
     getTaskFromDb=async()=>null,updateTaskInDb=async()=>{},hasDatabase=async()=>true`,
   "@/lib/mj": "export const isMjConfigured=()=>false",
-  "@/lib/deepseek": "export const isDeepSeekConfigured=()=>false",
 };
 registerHooks({
   resolve(name, ctx, next) {
@@ -1838,4 +1837,39 @@ test("B2 storage: SigV4 signed put/get/list/delete + quota guard", async () => {
   assert.equal(await storageQuotaOk(store), false);
   assert.equal(await storageQuotaOk(null), true);
   assert.equal(await storageQuotaOk({ list: async () => { throw Error("down"); } }), false);
+});
+
+test("E-5.3 /api/mode per-model availability and effective price", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  process.env.XPIVOT_ENABLED = "true";
+  process.env.XPIVOT_ADMISSION = "open";
+  process.env.XPIVOT_API_KEY = "test-only";
+  const catalog = async () =>
+    (await (await mode.GET(new Request("https://localhost/api/mode"))).json());
+  const byId = (c, id) => c.videoModels.find((m) => m.id === id);
+  let c = await catalog();
+  assert.equal(byId(c, "xpivot-seedance-mini-480").enabled, true);
+  assert.equal(byId(c, "xpivot-seedance-480").enabled, true);
+  assert.equal(byId(c, "xpivot-seedance-480").credits5s, 75);
+  assert.equal(c.providers.deepseek, false);
+  // Mini off -> standard stays; price change is reflected (quote = freeze).
+  db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance-mini'");
+  db.exec("UPDATE model_prices SET credits=80 WHERE model='xpivot-seedance'");
+  c = await catalog();
+  assert.equal(byId(c, "xpivot-seedance-mini-480").enabled, false);
+  assert.equal(byId(c, "xpivot-seedance-480").enabled, true);
+  assert.equal(byId(c, "xpivot-seedance-480").credits5s, 80);
+  assert.equal(c.providers.xpivot, true);
+  // Reverse, then both off -> provider hidden, delivery gate unaffected.
+  db.exec("UPDATE model_prices SET enabled=1,credits=75 WHERE model='xpivot-seedance-mini'");
+  db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance'");
+  c = await catalog();
+  assert.equal(byId(c, "xpivot-seedance-mini-480").enabled, true);
+  assert.equal(byId(c, "xpivot-seedance-480").enabled, false);
+  db.exec("UPDATE model_prices SET enabled=0 WHERE provider='xpivot'");
+  c = await catalog();
+  assert.equal(c.providers.xpivot, false);
+  const { deliveryReady } = await import("../src/lib/paid-env.ts");
+  assert.equal(await deliveryReady(env.DB), true);
 });

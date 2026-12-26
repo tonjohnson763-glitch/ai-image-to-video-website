@@ -288,8 +288,20 @@ try {
   assert.equal(oldAssistant.headers.get("location"), "/");
   assert.equal((await request("/assistant/", 308)).headers.get("location"), "/");
   await request("/api/assistant/chat", 410, { messages: [] });
+  await request("/api/assistant/chat", 410);
   assert.ok(!home.includes("/assistant"), "nav must not link assistant");
   await request("/admin");
+  // E-5.3 P1-03: skipTrailingSlashRedirect must not break legitimate
+  // pages or account/API routes; HEAD /assistant also 308s home.
+  const headAssistant = await fetch(origin + "/assistant", { method: "HEAD", redirect: "manual" });
+  assert.equal(headAssistant.status, 308);
+  assert.equal(headAssistant.headers.get("location"), "/");
+  for (const path of ["/admin/", "/image", "/image/", "/canvas", "/canvas/"])
+    await request(path);
+  for (const path of ["/api/mode/", "/api/auth/me/", "/api/status/nonexistent/"]) {
+    const r = await fetch(origin + path, { redirect: "manual" });
+    assert.ok(r.status < 500, path + " -> " + r.status);
+  }
   await checkMode("", false);
   const guest = await request("/api/generate", 401, form());
   assert.equal((await guest.json()).code, "login_required");

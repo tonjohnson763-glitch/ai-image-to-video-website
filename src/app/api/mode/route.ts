@@ -1,10 +1,11 @@
 import { privateApi } from "@/lib/private-api";
 import { NextResponse } from "next/server";
-import { bindings, wanReady } from "@/lib/paid-env";
+import { bindings, paidSchemaReady, resources, storage } from "@/lib/paid-env";
 import { VIDEO_MODELS, IMAGE_MODELS } from "@/lib/models";
+import { routeModel } from "@/lib/provider-router";
+import { generationEnabled, isBailianConfigured } from "@/lib/bailian";
 import { hasDatabase } from "@/lib/db";
 import { isMjConfigured } from "@/lib/mj";
-import { isDeepSeekConfigured } from "@/lib/deepseek";
 import { xpivotRealEnabled } from "@/lib/xpivot";
 import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
@@ -12,41 +13,71 @@ import { paidAccessAllowed } from "@/lib/paid-access";
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
 
+type PriceRow = {
+  provider: string; model: string; resolution: string;
+  credits: number; enabled: number;
+};
+
 async function handleGET(req: Request) {
-  const db = (await wanReady()) && bindings()?.DB;
-  const prices = db
-    ? (
-        await db
-          .prepare(
-            "SELECT resolution,credits FROM model_prices WHERE model='happywan' AND duration=5 AND (SELECT paused FROM wan_health WHERE id=1)=0",
-          )
-          .bind()
-          .all<{ resolution: string; credits: number }>()
-      ).results
-    : [];
-  const quotes = Object.fromEntries(prices.map((row) => [row.resolution, row.credits]));
+  const env = resources();
+  const db = env.DB;
+  const schemaReady = db ? await paidSchemaReady(db).catch(() => false) : false;
+  let prices: PriceRow[] = [];
+  let wanPaused = true;
+  let xpivotPaused = true;
+  if (db && schemaReady) {
+    try {
+      prices = (await db
+        .prepare("SELECT provider,model,resolution,credits,enabled FROM model_prices WHERE duration=5")
+        .bind()
+        .all<PriceRow>()).results;
+      wanPaused = (await db.prepare("SELECT paused FROM wan_health WHERE id=1").bind()
+        .first<{ paused: number }>())?.paused !== 0;
+      xpivotPaused = (await db.prepare("SELECT paused FROM xpivot_health WHERE id=1").bind()
+        .first<{ paused: number }>())?.paused !== 0;
+    } catch {
+      prices = [];
+    }
+  }
   const user = await getCurrentUser(req).catch(() => null);
   const access = paidAccessAllowed(user);
-  const ready = Boolean(quotes["480P"] && quotes["720P"]) && access;
+  // Per-model availability (E-5.3 P1-01): each real model is judged on its
+  // own price-row enabled flag + provider health, so disabling Mini never
+  // hides the standard model (or vice versa). Historical delivery does not
+  // depend on this response at all.
+  const videoModels = VIDEO_MODELS.map((model) => {
+    const route = routeModel(model.id);
+    if (!route) return { ...model, enabled: false };
+    const row = prices.find(
+      (p) => p.provider === route.provider && p.model === route.priceModel &&
+        p.resolution === route.resolution,
+    );
+    const base = access && schemaReady && Boolean(bindings()) && row?.enabled === 1;
+    const enabled = route.provider === "xpivot"
+      ? base && xpivotRealEnabled() && !xpivotPaused
+      : base && generationEnabled() && isBailianConfigured() && Boolean(storage()) &&
+        Boolean(env.WAN_QUEUE) && !wanPaused;
+    return { ...model, credits5s: row?.credits ?? model.credits5s, enabled };
+  });
+  const wanReadyAny = videoModels.some((m) => m.provider === "wan" && m.enabled);
+  const xpivotReadyAny = videoModels.some((m) => m.provider === "xpivot" && m.enabled);
   return NextResponse.json({
-    mode: ready ? "bailian" : "mock",
-    label: ready ? "HappyWan · 5 秒" : "演示模式",
+    mode: wanReadyAny ? "bailian" : "mock",
+    label: wanReadyAny ? "HappyWan · 5 秒" : "演示模式",
     providers: {
       seedance: false,
       apimodels: false,
       kling: false,
-      wan: ready,
-      bailian: ready,
-      xpivot: xpivotRealEnabled() && access,
+      wan: wanReadyAny,
+      bailian: wanReadyAny,
+      xpivot: xpivotReadyAny,
       mj: isMjConfigured(),
-      deepseek: isDeepSeekConfigured(),
+      // E-5.3: DeepSeek client removed from keylife; keep the field false
+      // for old clients. The Cloudflare production Secret is untouched.
+      deepseek: false,
     },
     database: await hasDatabase(),
-    videoModels: VIDEO_MODELS.map((model) =>
-      model.provider === "wan" && ready
-        ? { ...model, credits5s: quotes[model.id === "happywan480" ? "480P" : "720P"] }
-        : model,
-    ),
+    videoModels,
     imageModels: IMAGE_MODELS,
   });
 }

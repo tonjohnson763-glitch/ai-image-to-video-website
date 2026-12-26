@@ -7,4 +7,4 @@ E-5.2 起助手页面已删除；三个预留位保留，定位如下。本轮�
 - SLOT_2：图片生成 / 视频首帧（文生图、图生图、风格转换、首帧、产品图）
 - SLOT_3：提示词优化 / 视频描述 / 分镜文本（取消通用聊天定位；不是助手页复活）
 
-现有玄枢、HappyWan、DeepSeek 与三槽独立。DeepSeek 生产 Secret 保留不删。
+现有玄枢、HappyWan 与三槽独立。E-5.3 已删除 keylife 内无用 DeepSeek 客户端（中医药问答残留）；Cloudflare 生产 Secret 保留不删，HerbMind 不受影响。
