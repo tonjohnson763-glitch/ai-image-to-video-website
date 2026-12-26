@@ -106,7 +106,7 @@ export default function Home() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(() =>
-    typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("prompt") ?? localStorage.getItem("assistant-prompt") ?? ""));
+    typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("prompt") ?? ""));
   const [negativePrompt, setNegativePrompt] = useState(DEFAULT_NEGATIVE_PROMPT);
   const [camera, setCamera] = useState(CAMERA_MOTIONS[1].name);
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null);

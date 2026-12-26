@@ -284,7 +284,11 @@ try {
   const js = home.match(/src="(\/_next\/static\/[^"]+\.js)"/)?.[1];
   assert.ok(js);
   await request(js);
-  await request("/assistant");
+  const oldAssistant = await request("/assistant?prompt=secret", 308);
+  assert.equal(oldAssistant.headers.get("location"), "/");
+  assert.equal((await request("/assistant/", 308)).headers.get("location"), "/");
+  await request("/api/assistant/chat", 410, { messages: [] });
+  assert.ok(!home.includes("/assistant"), "nav must not link assistant");
   await request("/admin");
   await checkMode("", false);
   const guest = await request("/api/generate", 401, form());
