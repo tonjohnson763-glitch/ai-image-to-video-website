@@ -10,7 +10,15 @@
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "test": "node --test tests/*.test.mjs",
+    "test:cloudflare": "node tests/cloudflare.mjs",
+    "test:upgrade": "node tests/upgrade.mjs",
+    "build:worker": "opennextjs-cloudflare build -c wrangler.local.json",
+    "test:default": "node tests/package.mjs --default",
+    "test:package": "node tests/package.mjs && node tests/package-xpivot-b2.mjs",
+    "check:migrations": "node scripts/check-migrations.mjs",
+    "test:b2-live": "node scripts/b2-live-test.mjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.20.20",
@@ -19,6 +27,9 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@aws-crypto/sha256-js": "5.2.0",
+    "@smithy/protocol-http": "5.6.2",
+    "@smithy/signature-v4": "5.7.6",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",

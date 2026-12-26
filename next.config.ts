@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
 const nextConfig: NextConfig = {
+  // E-5.2: /assistant/ must 308 straight home via its route handler,
+  // not via Next trailing-slash redirect to /assistant first.
+  skipTrailingSlashRedirect: true,
   // Docker/香港服务器部署时 Dockerfile 设置 NEXT_OUTPUT=standalone；
   // Cloudflare OpenNext 构建不设置此变量，保持原有输出方式。
   output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,

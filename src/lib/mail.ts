@@ -3,7 +3,7 @@
 // 后台「邮件队列」可见；填好密钥+验证发信域名后在后台点重试发送。
 // 密钥只填 Cloudflare Secret，勿发聊天/勿提交 Git。
 
-import { getDb } from "@/lib/db";
+import { getDb, getDatabaseKind } from "@/lib/db";
 
 export type MailPurpose = "verify" | "reset";
 
@@ -21,7 +21,7 @@ function mailFrom(): string {
 
 export async function ensureMailTable(): Promise<void> {
   const db = await getDb();
-  if (!db) return;
+  if (!db || (await getDatabaseKind()) === "d1") return; // D1 schema changes are migration-only.
   try {
     await db.prepare(
       `CREATE TABLE IF NOT EXISTS mail_jobs (

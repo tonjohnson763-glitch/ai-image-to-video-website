@@ -1,36 +1,89 @@
-// GET /api/mode：告诉前端当前是演示模式还是真实 Kling 模式。
-// 返回：{ mode: "mock" | "kling", model, tier, klingMode, resolution, sound, label }
-// label 例：Kling 3.0 Standard · 720p · 有音频（真实模式配置目标；
-// mock 模式下也返回同一配置目标，但 mode=mock 表示尚未接密钥、不会真生成）。
-
+import { privateApi } from "@/lib/private-api";
 import { NextResponse } from "next/server";
-import { getKlingConfig, getMode, isKlingConfigured } from "@/lib/kling";
-import { isSeedanceConfigured } from "@/lib/seedance";
-import { isApimodelsConfigured } from "@/lib/apimodels";
-import { isBailianConfigured } from "@/lib/bailian";
+import { bindings, paidSchemaReady, resources, storage } from "@/lib/paid-env";
 import { VIDEO_MODELS, IMAGE_MODELS } from "@/lib/models";
+import { routeModel } from "@/lib/provider-router";
+import { generationEnabled, isBailianConfigured } from "@/lib/bailian";
 import { hasDatabase } from "@/lib/db";
 import { isMjConfigured } from "@/lib/mj";
-import { isDeepSeekConfigured } from "@/lib/deepseek";
+import { xpivotRealEnabled } from "@/lib/xpivot";
+import { getCurrentUser } from "@/lib/auth";
+import { paidAccessAllowed } from "@/lib/paid-access";
+import { topLevelMode } from "@/lib/mode-status";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const c = getKlingConfig();
-  const modelLabel = c.model === "kling-v3" ? "Kling 3.0" : `Kling ${c.model}`;
-  const tierLabel = c.tier === "std" ? "Standard" : c.tier;
-  const soundLabel = c.sound === "on" ? "有音频" : "无音频";
+type PriceRow = {
+  provider: string; model: string; resolution: string;
+  credits: number; enabled: number;
+};
+
+async function handleGET(req: Request) {
+  const env = resources();
+  const db = env.DB;
+  const schemaReady = db ? await paidSchemaReady(db).catch(() => false) : false;
+  let prices: PriceRow[] = [];
+  let wanPaused = true;
+  let xpivotPaused = true;
+  if (db && schemaReady) {
+    try {
+      prices = (await db
+        .prepare("SELECT provider,model,resolution,credits,enabled FROM model_prices WHERE duration=5")
+        .bind()
+        .all<PriceRow>()).results;
+      wanPaused = (await db.prepare("SELECT paused FROM wan_health WHERE id=1").bind()
+        .first<{ paused: number }>())?.paused !== 0;
+      xpivotPaused = (await db.prepare("SELECT paused FROM xpivot_health WHERE id=1").bind()
+        .first<{ paused: number }>())?.paused !== 0;
+    } catch {
+      prices = [];
+    }
+  }
+  const user = await getCurrentUser(req).catch(() => null);
+  const access = paidAccessAllowed(user);
+  // Per-model availability (E-5.3 P1-01): each real model is judged on its
+  // own price-row enabled flag + provider health, so disabling Mini never
+  // hides the standard model (or vice versa). Historical delivery does not
+  // depend on this response at all.
+  const videoModels = VIDEO_MODELS.map((model) => {
+    const route = routeModel(model.id);
+    if (!route) return { ...model, enabled: false };
+    const row = prices.find(
+      (p) => p.provider === route.provider && p.model === route.priceModel &&
+        p.resolution === route.resolution,
+    );
+    const base = access && schemaReady && Boolean(bindings()) && row?.enabled === 1;
+    const enabled = route.provider === "xpivot"
+      ? base && xpivotRealEnabled() && !xpivotPaused
+      : base && generationEnabled() && isBailianConfigured() && Boolean(storage()) &&
+        Boolean(env.WAN_QUEUE) && !wanPaused;
+    return { ...model, credits5s: row?.credits ?? model.credits5s, enabled };
+  });
+  const wanReadyAny = videoModels.some((m) => m.provider === "wan" && m.enabled);
+  const xpivotReadyAny = videoModels.some((m) => m.provider === "xpivot" && m.enabled);
+  // E-5.4A: top-level mode must recognize XuanShu-only deployments too;
+  // previously xpivot-only still reported mock/演示模式.
+  const top = topLevelMode(wanReadyAny, xpivotReadyAny);
   return NextResponse.json({
-    mode: getMode(),
-    model: c.model,
-    tier: c.tier,
-    klingMode: c.tier,
-    resolution: c.resolution,
-    sound: c.sound,
-    label: `${modelLabel} ${tierLabel} · ${c.resolution} · ${soundLabel}`,
-    providers: { seedance: isSeedanceConfigured() || isApimodelsConfigured(), apimodels: isApimodelsConfigured(), kling: isKlingConfigured(), wan: isBailianConfigured(), bailian: isBailianConfigured(), mj: isMjConfigured(), deepseek: isDeepSeekConfigured() },
+    mode: top.mode,
+    label: top.label,
+    providers: {
+      seedance: false,
+      apimodels: false,
+      kling: false,
+      wan: wanReadyAny,
+      bailian: wanReadyAny,
+      xpivot: xpivotReadyAny,
+      mj: isMjConfigured(),
+      // E-5.3: DeepSeek client removed from keylife; keep the field false
+      // for old clients. The Cloudflare production Secret is untouched.
+      deepseek: false,
+    },
     database: await hasDatabase(),
-    videoModels: VIDEO_MODELS, imageModels: IMAGE_MODELS,
+    videoModels,
+    imageModels: IMAGE_MODELS,
   });
 }
+
+export const GET = privateApi(handleGET);

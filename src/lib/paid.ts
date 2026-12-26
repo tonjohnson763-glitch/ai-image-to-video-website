@@ -1,0 +1,399 @@
+import {
+  appOrigin,
+  generationEnabled,
+  transportEnabled,
+  trustedVideo,
+  downloadVideo,
+  queryBailianTask,
+  submitBailianWan,
+  validSpec,
+} from "./bailian";
+import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled } from "./xpivot";
+
+export interface Bindings {
+  DB: {
+    prepare(sql: string): {
+      bind(...args: unknown[]): {
+        all<T>(): Promise<{ results: T[] }>;
+        first<T>(): Promise<T | null>;
+        run(): Promise<unknown>;
+      };
+    };
+  };
+  VIDEOS: {
+    list?(opts: { limit: number; cursor?: string }): Promise<{
+      objects: Array<{ key: string; uploaded: Date }>;
+      truncated: boolean;
+      cursor?: string;
+    }>;
+    put(key: string, data: string | Uint8Array | ReadableStream): Promise<unknown>;
+    get(key: string): Promise<{ body: ReadableStream; text(): Promise<string> } | null>;
+    delete(key: string): Promise<void>;
+  };
+  WAN_QUEUE: { send(id: string, options?: { delaySeconds: number }): Promise<void> };
+}
+type Job = {
+  id: string;
+  state: string;
+  created: number;
+  review_until: number | null;
+
+  provider_id: string;
+  provider?: string;
+  model_id?: string;
+  fingerprint: string;
+  resolution: string;
+  credits: number;
+  day: string;
+};
+type Input = {
+  imageBase64: string;
+  imageMime: string;
+  prompt: string;
+  negativePrompt?: string;
+  resolution: string;
+  duration: number;
+};
+export async function digest(value: string) {
+  return Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))).toString(
+    "hex",
+  );
+}
+export async function redeem(db: Bindings["DB"], user: string, code: string) {
+  const hash = await digest(code);
+  await db
+    .prepare(
+      "UPDATE redemption_codes SET used_by=?,used_at=datetime('now') WHERE code_hash=? AND used_by IS NULL AND used_at IS NULL",
+    )
+    .bind(user, hash)
+    .run();
+  return db
+    .prepare("SELECT credits AS amount FROM redemption_codes WHERE code_hash=? AND used_by=?")
+    .bind(hash, user)
+    .first<{ amount: number }>();
+}
+export async function order(
+  env: Bindings, user: string, key: string, input: Input, expected?: number,
+  route: { provider: "happywan" | "xpivot"; priceModel: string } =
+    { provider: "happywan", priceModel: "happywan" },
+) {
+  if (route.provider === "happywan" && !appOrigin()) throw Error("origin");
+  if (route.provider === "xpivot" && input.resolution !== "480P")
+    throw Error("invalid");
+  if (!validSpec(input.resolution, input.duration) || !/^[-\w]{16,100}$/.test(key))
+    throw Error("invalid");
+  const data = JSON.stringify(input);
+  // Idempotency scope includes provider + price model: reusing a request
+  // key for a different model/provider is a 409 conflict, never a second
+  // freeze and never a silent reuse of the other model's job.
+  const fingerprint = await digest(
+    JSON.stringify({ provider: route.provider, priceModel: route.priceModel, input }),
+  );
+  const id = (route.provider === "xpivot" ? "xp-" : "hw-") + crypto.randomUUID();
+  const find = () =>
+    env.DB.prepare("SELECT * FROM wan_jobs WHERE user_id=? AND request_key=?")
+      .bind(user, key)
+      .first<Job>();
+  let job = await find();
+  if (!job) {
+    try {
+      job = await env.DB.prepare(
+        `INSERT INTO wan_jobs
+        (id,user_id,request_key,fingerprint,resolution,duration,credits,input_rate_fen,output_rate_fen,
+        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version,provider,model_id)
+        SELECT ?,?,?,?,resolution,duration,credits,input_rate_fen,output_rate_fen,
+        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,estimated_cost_fen,overhead_bps,price_version,?,model FROM wan_quotes
+        WHERE model=? AND resolution=? AND duration=5 AND (? IS NULL OR credits=?)
+        ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
+      )
+        .bind(id, user, key, fingerprint, route.provider, route.priceModel, input.resolution, expected ?? null, expected ?? null)
+        .first<Job>();
+    } catch (error) {
+      for (const code of ["budget", "paused", "concurrency"])
+        if (String(error).includes(code)) throw Error(code);
+      if (String(error).includes("balance")) throw Error("balance");
+      throw error;
+    }
+    if (job) {
+      try {
+        await env.VIDEOS.put(id + ".json", data);
+        await env.WAN_QUEUE.send(id);
+      } catch {
+        await rejectQueued(env, id);
+        throw Error("dispatch");
+      }
+    } else job = await find();
+  }
+  if (
+    !job ||
+    job.fingerprint !== fingerprint ||
+    (job.provider && job.provider !== route.provider) ||
+    (job.model_id && job.model_id !== route.priceModel)
+  )
+    throw Error("conflict");
+  return job;
+}
+async function rejectQueued(env: Bindings, id: string) {
+  await env.DB.prepare(
+    "UPDATE wan_jobs SET state='failed',reason='not_submitted' WHERE id=? AND state='queued' RETURNING id",
+  )
+    .bind(id)
+    .first();
+}
+export const timeout = 1800;
+async function review(env: Bindings, id: string, reason: string, from: string) {
+  await env.DB.prepare(
+    "UPDATE wan_jobs SET state='unknown',reason=?,asset_hash=NULL WHERE id=? AND state=?",
+  )
+    .bind(reason, id, from)
+    .run();
+}
+async function transfer(env: Bindings, id: string, url: string, preloaded?: Uint8Array) {
+  let bytes;
+  try {
+    bytes = preloaded ?? (await downloadVideo(url));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "";
+    if (["expired", "redirect", "invalid mp4", "oversize", "transfer", "host"].includes(reason)) {
+      return review(env, id, "download_" + reason, "copying");
+    }
+    throw Error("temporary download failure");
+  }
+  if (!(await env.DB.prepare("SELECT id FROM wan_jobs WHERE id=? AND state='copying'").bind(id).first()))
+    return;
+  await env.VIDEOS.put(id + ".mp4", bytes);
+  // An administrator may have refunded the order while R2 was writing.
+  // RETURNING distinguishes a lost race from a committed settlement.
+  try {
+    const settled = await env.DB.prepare(
+      "UPDATE wan_jobs SET state='completed',result_url=NULL WHERE id=? AND state='copying' RETURNING id",
+    )
+      .bind(id)
+      .first();
+    if (settled) return;
+  } catch {
+    // A commit may succeed even if the response is lost. Re-read before any delete.
+  }
+  const current = await env.DB.prepare("SELECT state FROM wan_jobs WHERE id=?")
+    .bind(id)
+    .first<{ state: string }>();
+  if (current?.state === "failed") {
+    await env.VIDEOS.delete(id + ".mp4");
+  } else if (current?.state !== "completed") {
+    throw Error("delivery requires reconciliation");
+  }
+}
+// XuanShu jobs share the order/queue/delivery pipeline. Only the offline
+// mock (test) or the explicitly enabled real adapter may run; a queued
+// xpivot job with both off was never submitted, so it is rejected and
+// refunded, never sent real.
+async function processXpivotJob(env: Bindings, job: Job) {
+  const db = env.DB, id = job.id;
+  if (!xpivotMockEnabled() && !xpivotTransportEnabled()) {
+    if (job.state === "queued") return rejectQueued(env, id);
+    return review(env, id, "xpivot_disabled", job.state);
+  }
+  // Admission closed: never submit a queued job, but polling/copying jobs
+  // already submitted upstream continue to query/download/settle below.
+  if (job.state === "queued" && !xpivotMockEnabled() && !xpivotAdmissionOpen())
+    return rejectQueued(env, id);
+  const adapter = xpivotAdapter();
+  if (job.state === "queued") {
+    const file = await env.VIDEOS.get(id + ".json");
+    if (!file) return;
+    const input = JSON.parse(await file.text()) as Input;
+    const claimed = await db
+      .prepare(
+        `UPDATE wan_jobs SET state='sending' WHERE id=? AND state='queued'
+      AND day=date('now','+8 hours')
+      AND EXISTS(SELECT 1 FROM users WHERE id=wan_jobs.user_id AND disabled=0 AND email_verified_at IS NOT NULL)
+      AND (SELECT paused FROM xpivot_health WHERE id=1)=0 RETURNING id`,
+      )
+      .bind(id)
+      .first();
+    if (!claimed) return rejectQueued(env, id);
+    let providerId: string;
+    try {
+      providerId = await adapter.submit({ ...input, duration: 5, priceModel: job.model_id });
+    } catch {
+      return review(env, id, "submit_uncertain", "sending");
+    }
+    try {
+      await db
+        .prepare(
+          `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
+        WHERE id=? AND state='sending'`,
+        )
+        .bind(providerId, id)
+        .run();
+    } catch {
+      // Same (provider, provider_id) already recorded: ambiguous upstream
+      // task, freeze for manual review instead of guessing.
+      return review(env, id, "provider_id_conflict", "sending");
+    }
+  } else if (job.state === "polling" || job.state === "copying") {
+    const due = await db
+      .prepare(
+        `UPDATE wan_jobs SET next_poll=unixepoch()+15 WHERE id=? AND state=?
+      AND next_poll<=unixepoch() RETURNING id`,
+      )
+      .bind(id, job.state)
+      .first();
+    if (!due) return;
+    let result;
+    try {
+      result = await adapter.query(job.provider_id);
+    } catch {
+      return review(env, id, "query_uncertain", job.state);
+    }
+    if (result.status === "unknown") return review(env, id, "provider_unknown", job.state);
+    if (result.status === "failed") {
+      await db
+        .prepare(
+          "UPDATE wan_jobs SET state='failed',reason='provider_failed',asset_hash=NULL WHERE id=? AND state=?",
+        )
+        .bind(id, job.state)
+        .run();
+      return;
+    }
+    if (result.status === "completed") {
+      if (job.state === "polling") {
+        const claimed = await db
+          .prepare(
+            `UPDATE wan_jobs SET state='copying',next_poll=unixepoch()+75
+          WHERE id=? AND state='polling' RETURNING id`,
+          )
+          .bind(id)
+          .first();
+        if (!claimed) return;
+      }
+      return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl));
+    }
+    return;
+  } else return;
+  await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
+}
+export async function processJob(env: Bindings, id: string) {
+  const db = env.DB;
+  const job = await db.prepare("SELECT * FROM wan_jobs WHERE id=?").bind(id).first<Job>();
+  if (!job || ["completed", "failed", "unknown"].includes(job.state)) return;
+  if (Date.now() / 1000 >= (job.review_until ?? job.created + timeout))
+    return review(env, id, "timeout", job.state);
+  if (job.provider === "xpivot") return processXpivotJob(env, job);
+  if (!transportEnabled()) return;
+  if (job.state === "queued") {
+    const origin = appOrigin();
+    if (!origin || !generationEnabled()) return rejectQueued(env, id);
+    const file = await env.VIDEOS.get(id + ".json");
+    if (!file) return;
+    const input = JSON.parse(await file.text()) as Input;
+    const token = crypto.randomUUID() + crypto.randomUUID();
+    const claimed = await db
+      .prepare(
+        `UPDATE wan_jobs SET state='sending',asset_hash=?,asset_expiry=unixepoch()+900
+      WHERE id=? AND state='queued' AND day=date('now','+8 hours')
+      AND EXISTS(SELECT 1 FROM users WHERE id=wan_jobs.user_id AND disabled=0 AND email_verified_at IS NOT NULL)
+      AND (SELECT paused FROM wan_health WHERE id=1)=0 RETURNING id`,
+      )
+      .bind(await digest(token), id)
+      .first();
+    if (!claimed) return rejectQueued(env, id);
+    let provider: string;
+    try {
+      provider = await submitBailianWan({
+        frameUrl: `${origin}/api/frame/${id}?token=${token}`,
+        prompt: input.prompt,
+        resolution: job.resolution,
+        duration: 5,
+      });
+    } catch {
+      return review(env, id, "submit_uncertain", "sending");
+    }
+    try {
+      await db
+        .prepare(
+          `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
+        WHERE id=? AND state='sending'`,
+        )
+        .bind(provider, id)
+        .run();
+    } catch {
+      return review(env, id, "provider_id_conflict", "sending");
+    }
+  } else if (job.state === "polling") {
+    const due = await db
+      .prepare(
+        `UPDATE wan_jobs SET next_poll=unixepoch()+15 WHERE id=? AND state='polling'
+      AND next_poll<=unixepoch() RETURNING id`,
+      )
+      .bind(id)
+      .first();
+    if (!due) return;
+    let result;
+    try {
+      result = await queryBailianTask(job.provider_id);
+    } catch {
+      return review(env, id, "query_uncertain", "polling");
+    }
+    if (result.status === "unknown") return review(env, id, "provider_unknown", "polling");
+    if (result.status === "failed") {
+      await db
+        .prepare(
+          "UPDATE wan_jobs SET state='failed',reason='provider_failed',asset_hash=NULL WHERE id=? AND state='polling'",
+        )
+        .bind(id)
+        .run();
+      return;
+    }
+    if (result.status === "completed") {
+      if (!(await verifyHost(env, id, result.videoUrl, "polling"))) return;
+      const claimed = await db
+        .prepare(
+          `UPDATE wan_jobs SET state='copying',review_host=NULL,asset_hash=NULL,next_poll=unixepoch()+75
+        WHERE id=? AND state='polling' RETURNING id`,
+        )
+        .bind(id)
+        .first();
+      if (!claimed) return;
+
+      return transfer(env, id, result.videoUrl);
+    }
+  } else if (job.state === "copying") {
+    const due = await db
+      .prepare(
+        "UPDATE wan_jobs SET next_poll=unixepoch()+75 WHERE id=? AND state='copying' AND next_poll<=unixepoch() RETURNING id",
+      )
+      .bind(id)
+      .first();
+    if (due) {
+      // Reacquire an ephemeral URL from the same ID. Never persist a signed URL.
+      const result = await queryBailianTask(job.provider_id);
+      if (result.status !== "completed") return review(env, id, "copy_recheck", "copying");
+      if (await verifyHost(env, id, result.videoUrl, "copying"))
+        return transfer(env, id, result.videoUrl);
+    }
+    return;
+  } else return;
+  await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
+}
+
+async function verifyHost(env: Bindings, id: string, raw: string, from: string) {
+  try {
+    trustedVideo(raw);
+    return true;
+  } catch {
+    let host: string | null = null;
+    try {
+      const name = new URL(raw).hostname;
+      if (/^[a-z0-9.-]{1,253}$/.test(name) && /[a-z]/.test(name)) host = name;
+    } catch {
+      /* malformed URL: no host to retain */
+    }
+    await env.DB.prepare(
+      "UPDATE wan_jobs SET state='unknown',reason='untrusted_host',review_host=?,asset_hash=NULL WHERE id=? AND state=?",
+    )
+      .bind(host, id, from)
+      .run();
+    return false;
+  }
+}

@@ -471,6 +471,7 @@ export interface ModerationLog {
 }
 
 async function ensureModerationTable(db: DatabaseLike): Promise<void> {
+  if ((await getDatabaseKind()) === "d1") return;
   try {
     await db.prepare(
       `CREATE TABLE IF NOT EXISTS moderation_logs (

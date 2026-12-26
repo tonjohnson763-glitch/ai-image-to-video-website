@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 // POST /api/auth/login：统一 401 防枚举 + D1 登录限流（429 带 Retry-After）。
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -7,7 +8,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const email = normalizeEmail(body.email);
@@ -33,3 +34,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });
   }
 }
+
+export const POST = privateApi(handlePOST);

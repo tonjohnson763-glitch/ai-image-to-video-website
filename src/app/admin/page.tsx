@@ -1,24 +1,20 @@
 "use client";
-// keylife 管理员后台：口令登录（存 sessionStorage），概览/用户/任务/图片/热门提示词/积分兑换码。
-import { useCallback, useEffect, useState } from "react";
+import { failure, readAdmin, type State } from "./state";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Row = Record<string, unknown>;
-interface Data {
-  configured: boolean;
-  overview?: { mode: string; providers: Record<string, boolean>; database: string | null; counts: Record<string, number | null>; mail?: { configured: boolean; pending: number; failed: number; sent: number }; turnstileConfigured?: boolean };
-  users?: Row[]; tasks?: Row[]; imageTasks?: Row[]; hotPrompts?: Row[]; codes?: Row[]; moderationLogs?: Row[]; mailJobs?: Row[];
-  error?: string;
-}
-
 const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+
+const initialForm = { id: "", rank: "99", title: "", category: "热门", prompt: "", tag: "后台添加", modelId: "seedance-2.5", duration: "10", aspect: "9:16", enabled: true };
 
 export default function AdminPage() {
   const [secret, setSecret] = useState("");
-  const [data, setData] = useState<Data | null>(null);
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const revision = useRef(0);
   const [msg, setMsg] = useState("");
   const [tab, setTab] = useState("概览");
-  const [form, setForm] = useState({ id: "", rank: "99", title: "", category: "热门", prompt: "", tag: "后台添加", modelId: "seedance-2.5", duration: "10", aspect: "9:16", enabled: true });
-  const [codeCredits, setCodeCredits] = useState("100");
+  const [form, setForm] = useState(initialForm);
+  const [codeCredits, setCodeCredits] = useState("75");
   const [newCode, setNewCode] = useState("");
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => {
@@ -31,36 +27,101 @@ export default function AdminPage() {
   // 手机端危险操作二次确认，防误触；完整管理建议用电脑。
   const guard = (label: string) => !isMobile || window.confirm(`手机端操作「${label}」容易误触，建议用电脑管理。确定继续吗？`);
 
-  const load = useCallback(async (sec: string) => {
-    const res = await fetch("/api/admin", { headers: { "x-admin-secret": sec } });
-    const json = (await res.json()) as Data;
-    setData(json);
-    if (res.ok) { sessionStorage.setItem("admin-secret", sec); setMsg(""); }
-    else setMsg(json.error ?? "加载失败");
+  const transition = useCallback((next: State) => {
+    if (next.kind !== "authenticated") {
+      setSecret("");
+      setNewCode("");
+      setForm(initialForm);
+      setCodeCredits("75");
+      setMsg("");
+      setTab("概览");
+    }
+    setState(next);
   }, []);
 
+  const load = useCallback(async () => {
+    const id = ++revision.current;
+    const next = await readAdmin(() => fetch("/api/admin", { cache: "no-store" }));
+    if (id !== revision.current) return false;
+    transition(next);
+    return next.kind === "authenticated";
+  }, [transition]);
+
   useEffect(() => {
-    const saved = sessionStorage.getItem("admin-secret");
-    if (saved) { setSecret(saved); void load(saved); }
-    else void load("");
+    try { sessionStorage.removeItem("admin-secret"); } catch { /* Storage may be disabled. */ }
+    void load();
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) void load(); };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
   }, [load]);
 
-  const act = async (body: Row) => {
-    const res = await fetch("/api/admin", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-admin-secret": secret },
-      body: JSON.stringify(body),
-    });
-    const json = (await res.json()) as { ok: boolean; error?: string; code?: string };
-    if (!json.ok) { setMsg(json.error ?? "操作失败"); return null; }
-    setMsg("操作成功");
-    await load(secret);
-    return json;
+  useEffect(() => {
+    if (state.kind !== "authenticated") return;
+    const timer = window.setTimeout(() => {
+      revision.current++;
+      transition(failure(401, null));
+    }, Math.max(0, state.data.expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [state, transition]);
+
+  const post = (body: Row, password?: string) => fetch("/api/admin", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-keylife-admin": "write",
+      ...(password ? { "x-admin-secret": password } : {}) },
+    body: JSON.stringify(body),
+  });
+  const authenticate = async (action: "login" | "logout") => {
+    const id = ++revision.current;
+    transition({kind:"loading"});
+    try {
+      const res = await post({action}, action === "login" ? secret : undefined);
+      const json = await res.json().catch(() => null);
+      if (id !== revision.current) return;
+      if (!res.ok || json?.ok !== true) return transition(failure(res.status, json, true));
+      if (action === "logout") transition(failure(401, null));
+      else await load();
+    } catch {
+      if (id === revision.current) transition(failure(0, null));
+    }
   };
 
-  if (!data) return <main className="p-6 text-neutral-300">加载中…</main>;
+  const act = async (body: Row) => {
+    const reason = body.reason ?? window.prompt("填写管理员操作原因");
+    if (!reason) return null;
+    const id = revision.current;
+    try {
+      const res = await post({requestId:crypto.randomUUID(),...body,reason});
+      const json = await res.json().catch(() => null);
+      if (id !== revision.current) return null;
+      if (
+        (res.status === 400 ||
+          (res.status === 503 && json?.code === "DATABASE_UPGRADE_PENDING")) &&
+        typeof json?.error === "string"
+      ) {
+        setMsg(json.error);
+        return null;
+      }
+      if (!res.ok || json?.ok !== true) {
+        revision.current++;
+        transition(failure(res.status, json));
+        return null;
+      }
+      if (!await load()) return null;
+      setMsg("操作成功");
+      return json;
+    } catch {
+      if (id === revision.current) transition(failure(0, null));
+      return null;
+    }
+  };
 
-  if (!data.configured) {
+  if (state.kind === "loading") return <main className="p-6 text-neutral-300">加载中…</main>;
+  if (state.kind === "error") return <main className="p-6">
+    <p role="alert">{state.message}</p>
+    <button className="min-h-11" onClick={() => void load()}>重新加载</button>
+    <button className="ml-6 min-h-11" onClick={() => void authenticate("logout")}>退出登录</button>
+  </main>;
+  if (state.kind === "unconfigured") {
     return (
       <main className="mx-auto max-w-lg px-4 py-6 md:px-6">
         <h1 className="text-xl font-bold">keylife 后台未配置</h1>
@@ -73,18 +134,19 @@ export default function AdminPage() {
     );
   }
 
-  if (!data.overview) {
+  if (state.kind === "unauthenticated") {
     return (
       <main className="mx-auto max-w-sm px-4 py-6 md:px-6">
         <h1 className="text-xl font-bold">keylife 后台登录</h1>
         <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)}
           placeholder="管理员口令" className="mt-4 min-h-11 w-full rounded-lg bg-neutral-800 p-3 text-base" />
-        <button onClick={() => void load(secret)} className="mt-3 min-h-11 w-full rounded-lg bg-blue-600 p-3 font-bold">登录</button>
-        {msg && <p className="mt-2 text-sm text-red-400">{msg}</p>}
+        <button disabled={!secret} onClick={() => void authenticate("login")} className="mt-3 min-h-11 w-full rounded-lg bg-blue-600 p-3 font-bold">登录</button>
+        {state.message && <p role="alert" className="mt-2 text-sm text-red-400">{state.message}</p>}
       </main>
     );
   }
 
+  const data = state.data;
   const o = data.overview;
   const tabs = ["概览", "用户", "生成任务", "图片任务", "热门提示词", "审核拦截", "邮件队列", "积分兑换码"];
   const table = (rows: Row[], cols: string[]) => (
@@ -104,13 +166,19 @@ export default function AdminPage() {
           <button key={t} onClick={() => setTab(t)}
             className={`min-h-11 rounded-full px-4 py-2 text-sm ${tab === t ? "bg-blue-600" : "bg-neutral-800"}`}>{t}</button>
         ))}
-        <button onClick={() => void load(secret)} className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm">刷新</button>
+        <button onClick={() => void load()} className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm">刷新</button>
+        <button className="min-h-11 rounded-full bg-neutral-800 px-4 text-sm" onClick={() => void authenticate("logout")}>退出登录</button>
       </div>
       {msg && <p className="mt-2 text-sm text-amber-300">{msg}</p>}
+      {o.databaseUpgradePending && (
+        <p role="alert" className="mt-2 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-200">
+          数据库升级待完成：审计表尚未就绪，高影响管理员操作已暂停（503），普通用户功能不受影响。
+        </p>
+      )}
 
       {tab === "概览" && (
         <div className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
-          <div className="rounded-xl bg-neutral-900 p-4">模式<br /><b>{o.mode === "mock" ? "演示模式" : o.mode}</b></div>
+          <div className="rounded-xl bg-neutral-900 p-4">模式<br /><b>{o.label ?? (o.mode === "mock" ? "演示模式" : o.mode)}</b>{o.xpivotStatusLabel ? <><br />玄枢：{o.xpivotStatusLabel}</> : null}</div>
           <div className="rounded-xl bg-neutral-900 p-4">数据库<br /><b>{o.database ?? "未连接"}</b></div>
           {Object.entries(o.counts).map(([k, v]) => (
             <div key={k} className="rounded-xl bg-neutral-900 p-4">{k}<br /><b>{v ?? "—"}</b></div>
@@ -132,15 +200,29 @@ export default function AdminPage() {
             <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-3 text-sm">
               <span className="min-w-0 break-all sm:min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
               <span className="text-neutral-500">{s(u.created_at).slice(0, 10)} · {u.email_verified_at ? "已验证" : "未验证"}</span>
-              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", userId: u.id, delta: 100 }); }}>+100</button>
-              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", userId: u.id, delta: -100 }); }}>-100</button>
+              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), requestId: crypto.randomUUID(), userId: u.id, delta: 100 }); }}>+100</button>
+              <button className="min-h-11 rounded bg-neutral-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), requestId: crypto.randomUUID(), userId: u.id, delta: -100 }); }}>-100</button>
             </div>
           ))}
           {(data.users ?? []).length === 0 && <p className="text-neutral-400">暂无注册用户</p>}
         </div>
       )}
 
-      {tab === "生成任务" && <div className="mt-4">{table(data.tasks ?? [], ["created_at", "model", "mode", "status", "progress", "prompt", "error"])}</div>}
+      {tab === "生成任务" && <div className="mt-4">
+        <p>HappyWan · {data.wanHealth?.paused ? "已暂停" : "未暂停"} · 连续故障 {s(data.wanHealth?.failures)} 次。解除暂停不会打开生成总开关。</p>
+        {Boolean(data.wanHealth?.paused) && <button className="p-3" onClick={()=>void act({action:"wan-resume",version:data.wanHealth?.pause_version})}>解除模型暂停</button>}
+        {table(data.wanJobs ?? [], ["id","provider_id","state","copy_seconds","resolution","day","frozen","reserved_cost_fen","actual_cost_fen","cost_status","review_host","reason"])}
+        <button className="p-3" onClick={()=>{
+          const jobId=window.prompt("输入已核对供应商账单的任务号");
+          const raw=jobId && window.prompt("实际成本（整数分），未确认请取消");
+          if(raw && /^\d+$/.test(raw) && confirm("确认后不可覆盖，继续吗？"))void act({action:"wan-cost",jobId,actualCostFen:Number(raw)});
+        }}>确认实际成本</button>
+        <button className="p-3" onClick={()=>{
+          const jobId=window.prompt("仅重查已受理的异常任务或重试转存，输入任务号");
+          const reason=jobId && window.prompt("核查原因");
+          if(reason) void act({action:"wan-recheck",jobId,reason,requestId:crypto.randomUUID()});
+        }}>重查原任务 / 重试停滞转存</button>
+        {table(data.tasks ?? [], ["created_at", "model", "mode", "status", "progress", "prompt", "error"])}</div>}
       {tab === "图片任务" && <div className="mt-4">{table(data.imageTasks ?? [], ["created_at", "aspect", "speed", "mode", "status", "prompt", "error"])}</div>}
 
       {tab === "热门提示词" && (
@@ -190,11 +272,17 @@ export default function AdminPage() {
         </div>
       )}
 
+      {tab==="积分兑换码" && <button className="p-3" onClick={()=>{
+        const jobId=window.prompt("人工退款：输入已核查的任务号");
+        const reason=jobId && window.prompt("填写核查记录和无法交付原因");
+        if(reason && window.confirm("确认退还冻结积分？保留供应商成本。"))
+          void act({action:"wan-refund",jobId,reason,requestId:crypto.randomUUID()});
+      }}>异常任务退款</button>}
       {tab === "积分兑换码" && (
         <div className="mt-4">
           <div className="flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-4 text-sm">
             <span>生成兑换码，积分</span>
-            <input value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="min-h-11 w-24 rounded bg-neutral-800 p-2 text-base" />
+            <select value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="min-h-11 w-24 rounded bg-neutral-800 p-2 text-base">{[75,150,300,750].map(v=><option key={v}>{v}</option>)}</select>
             <button className="min-h-11 rounded bg-blue-600 px-4 py-2 font-bold" onClick={async () => {
               if (!guard("生成兑换码")) return;
               const r = await act({ action: "code-create", credits: Number(codeCredits) });
@@ -202,8 +290,8 @@ export default function AdminPage() {
             }}>生成</button>
             {newCode && <span className="text-amber-300">新码（只显示一次）：{newCode}</span>}
           </div>
-          <div className="mt-3">{table(data.codes ?? [], ["created_at", "credits", "used_by", "used_at"])}</div>
-          <p className="mt-2 text-xs text-neutral-500">兑换码库里只存哈希；用户兑换入口待接支付/账号积分时开通。</p>
+          <div className="mt-3">{table(data.codes ?? [], ["created_at", "tail", "credits", "used_by", "used_at"])}</div>
+          <p className="mt-2 text-xs text-neutral-500">兑换码库里只存哈希；启用积分服务后，已验证用户可在首页兑换。</p>
         </div>
       )}
     </main>
