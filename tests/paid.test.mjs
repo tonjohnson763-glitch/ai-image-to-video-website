@@ -225,6 +225,7 @@ registerHooks({
 const { POST } = await import("../src/app/api/generate/route.ts");
 const { GET } = await import("../src/app/api/status/[id]/route.ts");
 const mode = await import("../src/app/api/mode/route.ts");
+const { adminOverview } = await import("../src/lib/admin.ts");
 const credits = await import("../src/app/api/credits/route.ts");
 const { default: sharp } = await import("sharp");
 const frame = await sharp({ create: { width: 320, height: 256, channels: 3, background: "white" } })
@@ -1872,4 +1873,131 @@ test("E-5.3 /api/mode per-model availability and effective price", async (t) => 
   assert.equal(c.providers.xpivot, false);
   const { deliveryReady } = await import("../src/lib/paid-env.ts");
   assert.equal(await deliveryReady(env.DB), true);
+});
+
+// E-5.4A: top-level mode recognizes XuanShu; admin mirrors it in 4 states.
+function xpivotOn() {
+  process.env.XPIVOT_ENABLED = "true";
+  process.env.XPIVOT_ADMISSION = "open";
+  process.env.XPIVOT_API_KEY = "xpivot-secret-sentinel";
+}
+const modeJson = async () =>
+  (await (await mode.GET(new Request("https://localhost/api/mode"))).json());
+// adminOverview queries some tables without bind(); widen the fixture.
+function adminFixture(env) {
+  const raw = env.DB.prepare;
+  env.DB.prepare = (sql) => {
+    const s = raw(sql);
+    return { ...s, first: async () => s.bind().first(), all: async () => s.bind().all() };
+  };
+  globalThis.fixture = env;
+}
+test("E-5.4A mode: xpivot-only / wan-only / both / neither", async (t) => {
+  const { env } = setup(t);
+  globalThis.fixture = env;
+  xpivotOn();
+  process.env.WAN_ADMISSION = "closed";
+  let c = await modeJson(); // 1: xpivot only
+  assert.equal(c.mode, "xpivot");
+  assert.match(c.label, /玄枢/);
+  assert.equal(c.providers.xpivot, true);
+  assert.equal(c.providers.wan, false);
+  assert.ok(!JSON.stringify(c).includes("xpivot-secret-sentinel"));
+  process.env.WAN_ADMISSION = "open";
+  for (const k of ["XPIVOT_ENABLED", "XPIVOT_ADMISSION", "XPIVOT_API_KEY"])
+    delete process.env[k];
+  c = await modeJson(); // 2: HappyWan only
+  assert.equal(c.mode, "bailian");
+  assert.equal(c.label, "HappyWan · 5 秒");
+  xpivotOn();
+  c = await modeJson(); // 3: both
+  assert.equal(c.mode, "multi");
+  assert.equal(c.label, "多模型可用");
+  process.env.WAN_ADMISSION = "closed";
+  for (const k of ["XPIVOT_ENABLED", "XPIVOT_ADMISSION", "XPIVOT_API_KEY"])
+    delete process.env[k];
+  c = await modeJson(); // 4: neither
+  assert.equal(c.mode, "mock");
+  assert.equal(c.label, "演示模式");
+});
+test("E-5.4A mode: paused provider does not claim top-level mode", async (t) => {
+  const { env, db } = setup(t);
+  globalThis.fixture = env;
+  xpivotOn();
+  process.env.WAN_ADMISSION = "closed";
+  db.exec("UPDATE xpivot_health SET paused=1 WHERE id=1");
+  let c = await modeJson(); // 5: xpivot paused, wan off -> mock
+  assert.equal(c.mode, "mock");
+  assert.equal(c.providers.xpivot, false);
+  db.exec("UPDATE xpivot_health SET paused=0 WHERE id=1");
+  db.exec("UPDATE wan_health SET paused=1 WHERE id=1");
+  process.env.WAN_ADMISSION = "open";
+  c = await modeJson(); // 6: wan paused, xpivot on -> xpivot
+  assert.equal(c.mode, "xpivot");
+  assert.equal(c.providers.wan, false);
+});
+test("E-5.4A admin: xpivot closed/internal/public/paused, no whitelist, no secret", async (t) => {
+  const { env, db } = setup(t);
+  adminFixture(env);
+  process.env.WAN_ADMISSION = "closed";
+  let o = await adminOverview(); // 7: closed
+  assert.equal(o.xpivotStatus, "closed");
+  assert.equal(o.xpivotStatusLabel, "关闭");
+  assert.equal(o.mode, "mock");
+  xpivotOn();
+  delete process.env.PAID_ACCESS; // allowlist empty too: still internal
+  o = await adminOverview(); // 8: internal testing
+  assert.equal(o.xpivotStatus, "internal");
+  assert.equal(o.xpivotStatusLabel, "内部测试");
+  assert.equal(o.mode, "xpivot");
+  assert.equal(o.providers.xpivot, true);
+  assert.ok(!JSON.stringify(o).includes("xpivot-secret-sentinel"));
+  process.env.PAID_ACCESS = "public";
+  o = await adminOverview(); // 9: public
+  assert.equal(o.xpivotStatus, "public");
+  assert.equal(o.xpivotStatusLabel, "公开");
+  db.exec("UPDATE xpivot_health SET paused=1 WHERE id=1");
+  o = await adminOverview(); // 10: paused
+  assert.equal(o.xpivotStatus, "paused");
+  assert.equal(o.xpivotStatusLabel, "暂停");
+  assert.equal(o.providers.xpivot, false);
+  assert.equal(o.mode, "mock");
+});
+test("E-5.4A DB 0007: mode and admin degrade safely, no 500", async (t) => {
+  setup(t); // env defaults; fixture replaced below
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  for (const f of ["0001_init", "0002_auth", "0007_auth_security"])
+    db.exec(readFileSync("migrations/" + f + ".sql", "utf8"));
+  const env = {
+    DB: {
+      prepare(sql) {
+        const stmt = db.prepare(sql);
+        return {
+          run: async () => stmt.run(),
+          first: async () => stmt.get(),
+          all: async () => ({ results: stmt.all() }),
+          bind: (...args) => ({
+            all: async () => ({ results: stmt.all(...args) }),
+            first: async () => stmt.get(...args),
+            run: async () => stmt.run(...args),
+          }),
+        };
+      },
+    },
+    VIDEOS: { put: async () => {}, get: async () => null, delete: async () => {} },
+    WAN_QUEUE: { send: async () => {} },
+  };
+  globalThis.fixture = env;
+  xpivotOn(); // switches on but schema not migrated
+  const res = await mode.GET(new Request("https://localhost/api/mode"));
+  assert.equal(res.status, 200); // 11: mode 200 mock on 0007
+  const c = await res.json();
+  assert.equal(c.mode, "mock");
+  assert.equal(c.providers.xpivot, false);
+  const o = await adminOverview(); // 12: admin resolves, paused, upgrade pending
+  assert.equal(o.mode, "mock");
+  assert.equal(o.xpivotStatus, "paused");
+  assert.equal(o.databaseUpgradePending, true);
+  assert.ok(!JSON.stringify(o).includes("xpivot-secret-sentinel"));
 });

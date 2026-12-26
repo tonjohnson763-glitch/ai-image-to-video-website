@@ -1,10 +1,16 @@
 // 管理员后台：口令校验（env ADMIN_SECRET）+ 后台数据读写。
 // 未设 ADMIN_SECRET 时后台锁定，不暴露任何数据。口令只在 Cloudflare Secret 里填，勿发聊天/勿提交 Git。
 import { getDb, getDatabaseKind, listModerationLogs } from "@/lib/db";
-import { adminAuditReady, wanReady } from "@/lib/paid-env";
+import { adminAuditReady, bindings, paidSchemaReady, wanReady } from "@/lib/paid-env";
 import { isMjConfigured } from "@/lib/mj";
 import { listMailJobs, mailQueueStats, retryPendingMail } from "@/lib/mail";
 import { xpivotRealEnabled } from "@/lib/xpivot";
+import { paidAccessPublic } from "@/lib/paid-access";
+import {
+  topLevelMode,
+  xpivotAdminStatus,
+  XPIVOT_STATUS_LABELS,
+} from "@/lib/mode-status";
 
 export function adminConfigured(): boolean {
   return Boolean(process.env.ADMIN_SECRET?.trim());
@@ -33,7 +39,41 @@ async function sha256Hex(text: string): Promise<string> {
 export async function adminOverview() {
   const db = await getDb();
   const kind = await getDatabaseKind();
-  const ready = await wanReady();
+  // E-5.4A: never 500 on an old (0007) database; every probe degrades.
+  const ready = await wanReady().catch(() => false);
+  const schemaReady = db
+    ? await paidSchemaReady(db as never).catch(() => false)
+    : false;
+  let xpivotPaused = true;
+  let xpivotPriced = false;
+  if (db && schemaReady) {
+    try {
+      xpivotPaused =
+        (await db
+          .prepare("SELECT paused FROM xpivot_health WHERE id=1")
+          .bind()
+          .first<{ paused: number }>())?.paused !== 0;
+      const priced = await db
+        .prepare(
+          "SELECT count(*) AS n FROM model_prices WHERE provider='xpivot' AND duration=5 AND enabled=1",
+        )
+        .bind()
+        .first<{ n: number }>();
+      xpivotPriced = (priced?.n ?? 0) > 0;
+    } catch {
+      xpivotPaused = true;
+      xpivotPriced = false;
+    }
+  }
+  // Switches only; allowlist membership must not change the admin state.
+  const xpivotStatus = xpivotAdminStatus({
+    switchesOn: xpivotRealEnabled(),
+    ready: schemaReady && xpivotPriced && Boolean(bindings()),
+    paused: xpivotPaused,
+    publicAccess: paidAccessPublic(),
+  });
+  const xpivotReady = xpivotStatus === "internal" || xpivotStatus === "public";
+  const top = topLevelMode(ready, xpivotReady);
   const counts: Record<string, number | null> = {
     users: null,
     tasks: null,
@@ -77,13 +117,17 @@ export async function adminOverview() {
     }
   }
   return {
-    mode: ready ? "bailian" : "mock",
+    mode: top.mode,
+    label: top.label,
+    // Status only; never expose key values or allowlist contents.
+    xpivotStatus,
+    xpivotStatusLabel: XPIVOT_STATUS_LABELS[xpivotStatus],
     providers: {
       seedance: false,
       apimodels: false,
       kling: false,
       bailian: ready,
-      xpivot: xpivotRealEnabled(),
+      xpivot: xpivotReady,
       mj: isMjConfigured(),
       deepseek: false, // E-5.3: client removed; production Secret untouched
     },
@@ -92,7 +136,7 @@ export async function adminOverview() {
     databaseUpgradePending: db
       ? !(await adminAuditReady(db as never).catch(() => false))
       : false,
-    mail: await mailQueueStats(),
+    mail: await (async () => mailQueueStats())().catch(() => null),
     turnstileConfigured: Boolean(process.env.TURNSTILE_SECRET_KEY?.trim()),
   };
 }

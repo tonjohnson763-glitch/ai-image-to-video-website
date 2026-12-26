@@ -9,6 +9,7 @@ import { isMjConfigured } from "@/lib/mj";
 import { xpivotRealEnabled } from "@/lib/xpivot";
 import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
+import { topLevelMode } from "@/lib/mode-status";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -61,9 +62,12 @@ async function handleGET(req: Request) {
   });
   const wanReadyAny = videoModels.some((m) => m.provider === "wan" && m.enabled);
   const xpivotReadyAny = videoModels.some((m) => m.provider === "xpivot" && m.enabled);
+  // E-5.4A: top-level mode must recognize XuanShu-only deployments too;
+  // previously xpivot-only still reported mock/演示模式.
+  const top = topLevelMode(wanReadyAny, xpivotReadyAny);
   return NextResponse.json({
-    mode: wanReadyAny ? "bailian" : "mock",
-    label: wanReadyAny ? "HappyWan · 5 秒" : "演示模式",
+    mode: top.mode,
+    label: top.label,
     providers: {
       seedance: false,
       apimodels: false,

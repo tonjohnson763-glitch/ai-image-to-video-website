@@ -4,6 +4,9 @@ interface Data {
   expiresAt: number;
   overview: {
     mode: string;
+    label?: string;
+    xpivotStatus?: string;
+    xpivotStatusLabel?: string;
     providers: Record<string, boolean>;
     database: string | null;
     counts: Record<string, number | null>;
