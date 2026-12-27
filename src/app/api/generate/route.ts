@@ -43,11 +43,22 @@ async function handlePOST(req: NextRequest) {
     const resolution = String(form.get("resolution") ?? fixed);
     if (["model", "resolution", "duration", "mode"].some((key) => form.getAll(key).length > 1))
       return NextResponse.json({ error: "重复参数" }, { status: 400 });
+    // Seedance 2.5: any whole second 4-30 + expanded aspects, per-request
+    // price unchanged. Other paid models stay fixed 5s / 9:16 / 16:9.
+    const flex25 = modelId.startsWith("xpivot-seedance25-");
+    const durNum = Number(durationRaw);
     if (
       (modelDef.provider === "wan" || modelDef.provider === "xpivot") &&
-      (resolution !== fixed || !validSpec(resolution, Number(durationRaw)) || durationRaw !== "5")
+      (resolution !== fixed ||
+        (flex25
+          ? !(Number.isSafeInteger(durNum) && durNum >= 4 && durNum <= 30 && String(durNum) === durationRaw
+              && modelDef.aspects.includes(aspectRaw))
+          : (!validSpec(resolution, durNum) || durationRaw !== "5"
+              || !["9:16", "16:9"].includes(aspectRaw))))
     )
-      return NextResponse.json({ error: "仅支持 480P / 720P 固定 5 秒" }, { status: 400 });
+      return NextResponse.json(
+        { error: flex25 ? "Seedance 2.5 支持 4–30 秒整数时长与所列画面比例" : "该模型仅支持固定 5 秒、9:16 / 16:9" },
+        { status: 400 });
     if (!prompt) {
       return NextResponse.json({ error: "请填写画面描述（提示词）" }, { status: 400 });
     }
@@ -57,8 +68,8 @@ async function handlePOST(req: NextRequest) {
     if (negativePrompt.length > 200) {
       return NextResponse.json({ error: "负面提示词不能超过 200 字" }, { status: 400 });
     }
-    const duration = durationRaw === "10" ? 10 : 5;
-    const aspect = aspectRaw === "16:9" ? "16:9" : "9:16";
+    const duration = flex25 ? durNum : 5;
+    const aspect = aspectRaw;
     if (!(image instanceof File) || image.size === 0) {
       return NextResponse.json({ error: "请先上传一张图片" }, { status: 400 });
     }
@@ -159,7 +170,8 @@ async function handlePOST(req: NextRequest) {
             prompt,
             negativePrompt,
             resolution,
-            duration: 5,
+            duration,
+            aspect,
           },
           Number(form.get("expectedCredits")),
           { provider: route.provider, priceModel: route.priceModel },

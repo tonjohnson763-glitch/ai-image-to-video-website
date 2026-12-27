@@ -11,7 +11,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
-import { VIDEO_MODELS} from "@/lib/models";
+import { VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS} from "@/lib/models";
 
 const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
@@ -30,7 +30,7 @@ images?: string[];
 prompt?: string;
 negativePrompt?: string;
 camera?: string;
-duration?: 5 | 10;
+duration?: number;
 aspect?: string;
 speed?: "relax" | "fast";
 model?: string;
@@ -441,7 +441,7 @@ form.append("image", blob, image.data.imageName?? "canvas-image.jpg");
 form.append("prompt", (promptText + cameraSuffix).slice(0, 500));
 form.append("negativePrompt", (node.data.negativePrompt?? "").trim());
 form.append("duration", String(node.data.duration?? 5));
-form.append("aspect", node.data.aspect === "16:9"? "16:9": "9:16");
+form.append("aspect", node.data.aspect?? "9:16");
 form.append("model", node.data.model?? VIDEO_MODELS[0].id);
 const res = await fetch("/api/generate", { method: "POST", body: form});
 const data = await res.json() as { id?: string; error?: string};
@@ -763,21 +763,30 @@ onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
 placeholder="视频提示词（留空用连入的文本/脚本）"
 className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
 <select value={node.data.model?? VIDEO_MODELS[0].id}
-onChange={(e) => updateNode(node.id, { model: e.target.value})}
+onChange={(e) => { const m = VIDEO_MODELS.find((x) => x.id === e.target.value); updateNode(node.id, { model: e.target.value,
+duration: Math.min(m?.maxDurationSec?? 5, Math.max(m?.minDuration?? 5, node.data.duration?? 5)),
+aspect: m && !m.aspects.includes(node.data.aspect?? "9:16")? "9:16": node.data.aspect});}}
 className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none" aria-label="视频模型">
 {VIDEO_MODELS.map((m) => (
 <option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/次</option>
 ))}
 </select>
-<div className="flex flex-wrap gap-1.5">
-{([5, 10] as const).map((d) => (
+<div className="flex flex-wrap items-center gap-1.5">
+{(() => { const m = VIDEO_MODELS.find((x) => x.id === (node.data.model?? VIDEO_MODELS[0].id)); return (<>
+{(m?.maxDurationSec?? 5) > 5 ? (<>
+<span className="text-sm text-neutral-300">{node.data.duration?? 5} 秒</span>
+<input type="range" min={4} max={30} step={1} value={node.data.duration?? 5} aria-label="视频时长（秒）"
+onChange={(e) => updateNode(node.id, { duration: Number(e.target.value)})} className="h-11 w-32 accent-indigo-500" />
+{DURATION_PRESETS.map((d) => (
 <button key={d} type="button" className={chip(node.data.duration === d)}
 onClick={() => updateNode(node.id, { duration: d})}>{d} 秒</button>
 ))}
-{["9:16", "16:9"].map((a) => (
+</>) : <span className={chip(true)}>固定 5 秒</span>}
+{(m?.aspects?? ["9:16", "16:9"]).map((a) => (
 <button key={a} type="button" className={chip(node.data.aspect === a)}
-onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
+onClick={() => updateNode(node.id, { aspect: a})}>{a === "adaptive"? ASPECT_LABELS[a]: a}</button>
 ))}
+</>); })()}
 <select value={node.data.camera?? CAMERA_MOTIONS[1].name}
 onChange={(e) => updateNode(node.id, { camera: e.target.value})}
 className="rounded-full bg-neutral-800 px-2 py-1.5 text-xs outline-none" aria-label="运镜">

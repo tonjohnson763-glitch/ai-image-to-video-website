@@ -11,7 +11,7 @@ const { routeModel } = await import("../src/lib/provider-router.ts");
 
 function db() {
   const d = new DatabaseSync(":memory:");
-  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price","0016_redeem90_cny","0017_seedance25_tiers"])
+  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price","0016_redeem90_cny","0017_seedance25_tiers","0018_seedance25_duration_aspect"])
     d.exec(readFileSync("migrations/" + f + ".sql", "utf8"));
   return d;
 }
@@ -192,5 +192,36 @@ test("2.5 integration: order -> mock process -> completed + settle", async () =>
   const u = d.prepare("SELECT credits,frozen FROM users WHERE id='b'").get();
   assert.deepEqual([u.credits, u.frozen], [910, 0]);
   delete process.env.XPIVOT_MOCK;
+  d.close();
+});
+
+test("2.5 duration 4-30 + expanded aspects, per-request price unchanged", async () => {
+  process.env.NODE_ENV = "test"; process.env.XPIVOT_MOCK = "1";
+  for (const [duration, aspect] of [[4, "1:1"], [30, "21:9"], [17, "adaptive"]]) {
+    const id = await xp.mockXpivotAdapter.submit({ imageBase64: "AA==", imageMime: "image/png",
+      prompt: "t", resolution: "720P", duration, aspect, priceModel: "xpivot-seedance25-720" });
+    assert.match(id, /^mock-xpivot-/);
+  }
+  for (const bad of [{ duration: 3 }, { duration: 31 }, { duration: 5.5 }, { duration: 10, aspect: "2:1" }])
+    await assert.rejects(xp.mockXpivotAdapter.submit({ imageBase64: "AA==", imageMime: "image/png",
+      prompt: "t", resolution: "720P", aspect: "9:16", priceModel: "xpivot-seedance25-720", ...bad }), /invalid spec/);
+  // 2.0 stays fixed 5s.
+  await assert.rejects(xp.mockXpivotAdapter.submit({ imageBase64: "AA==", imageMime: "image/png",
+    prompt: "t", resolution: "480P", duration: 10, priceModel: "xpivot-seedance-mini" }), /invalid spec/);
+  delete process.env.XPIVOT_MOCK;
+
+  const d = db();
+  d.exec(`UPDATE model_prices SET enabled=1 WHERE model='xpivot-seedance25-720';
+    UPDATE xpivot25_round SET max_requests=1;
+    INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
+    VALUES ('a','a','','','','yes',5000)`);
+  process.env.XPIVOT25_BUDGET_FEN = "600"; process.env.XPIVOT25_MAX_REQUESTS = "1";
+  const j = await order(envFor(d), "a", "key-25-0000000030",
+    { imageBase64: "AA==", imageMime: "image/png", prompt: "t", resolution: "720P", duration: 30, aspect: "3:4" },
+    90, { provider: "xpivot", priceModel: "xpivot-seedance25-720" });
+  assert.equal(j.credits, 90); // 30s same price as 5s
+  assert.equal(j.duration, 30);
+  assert.equal(j.aspect, "3:4");
+  assert.equal(j.reserved_cost_fen, 600);
   d.close();
 });

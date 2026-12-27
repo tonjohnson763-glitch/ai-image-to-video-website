@@ -260,8 +260,9 @@ export async function adminAction(
       const category = String(body.category ?? "热门").trim() || "热门";
       const tag = String(body.tag ?? "后台添加").trim();
       const modelId = String(body.modelId ?? "seedance-2.5");
-      const duration = Number(body.duration) === 5 ? 5 : 10;
-      const aspect = body.aspect === "16:9" ? "16:9" : "9:16";
+      const durN = Number(body.duration);
+      const duration = Number.isSafeInteger(durN) && durN >= 4 && durN <= 30 ? durN : 10;
+      const aspect = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "adaptive"].includes(String(body.aspect)) ? String(body.aspect) : "9:16";
       const enabled = body.enabled === false ? 0 : 1;
       if (action === "hot-create") {
         await db

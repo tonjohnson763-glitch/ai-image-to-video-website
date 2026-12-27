@@ -14,8 +14,8 @@ export type TaskMode = "mock" | "kling" | "seedance" | "apimodels" | "bailian" |
 export interface Task {
   id: string;
   prompt: string;
-  duration: 5 | 10;
-  aspect: "9:16" | "16:9";
+  duration: number;
+  aspect: string;
   mode: TaskMode;
   status: TaskStatus;
   progress: number;
@@ -43,7 +43,7 @@ function fromBase64Url(text: string): string | null {
 }
 
 export function createTask(input: {
-  prompt: string; duration: 5 | 10; aspect: "9:16" | "16:9";
+  prompt: string; duration: number; aspect: string;
   mode: TaskMode; imageName: string | null; providerTaskId?: string | null;
   model?: string;
 }): Task {

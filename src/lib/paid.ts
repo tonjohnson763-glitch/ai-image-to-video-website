@@ -54,6 +54,7 @@ type Input = {
   negativePrompt?: string;
   resolution: string;
   duration: number;
+  aspect?: string;
 };
 export async function digest(value: string) {
   return Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))).toString(
@@ -83,7 +84,15 @@ export async function order(
     const m = Object.values(XPIVOT_MODELS).find((x) => x.priceModel === route.priceModel);
     if (!m || input.resolution !== m.resolution) throw Error("invalid");
   }
-  if (!validSpec(input.resolution, input.duration) || !/^[-\w]{16,100}$/.test(key))
+  // 2.5 per-request: duration 4-30s at the same per-request price (the
+  // duration=5 price row is only the canonical quote key). Others fixed 5s.
+  const flex25 = route.provider === "xpivot" && isXpivot25(route.priceModel);
+  const specOk = flex25
+    ? Number.isSafeInteger(input.duration) && input.duration >= 4 && input.duration <= 30
+      && ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "adaptive"].includes(input.aspect ?? "9:16")
+    : validSpec(input.resolution, input.duration)
+      && ["9:16", "16:9"].includes(input.aspect ?? "9:16");
+  if (!specOk || !/^[-\w]{16,100}$/.test(key))
     throw Error("invalid");
   const data = JSON.stringify(input);
   // Idempotency scope includes provider + price model: reusing a request
@@ -122,16 +131,16 @@ export async function order(
     try {
       job = await env.DB.prepare(
         `INSERT INTO wan_jobs
-        (id,user_id,request_key,fingerprint,resolution,duration,credits,input_rate_fen,output_rate_fen,
+        (id,user_id,request_key,fingerprint,resolution,duration,aspect,output_seconds,credits,input_rate_fen,output_rate_fen,
         estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version,provider,model_id,
         billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id)
-        SELECT ?,?,?,?,resolution,duration,credits,input_rate_fen,output_rate_fen,
+        SELECT ?,?,?,?,resolution,?,?,?,credits,input_rate_fen,output_rate_fen,
         estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,estimated_cost_fen,overhead_bps,price_version,?,model,
         billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id FROM wan_quotes
         WHERE model=? AND resolution=? AND duration=5 AND (? IS NULL OR credits=?)
         ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
       )
-        .bind(id, user, key, fingerprint, route.provider, route.priceModel, input.resolution, expected ?? null, expected ?? null)
+        .bind(id, user, key, fingerprint, input.duration, input.aspect ?? "9:16", input.duration, route.provider, route.priceModel, input.resolution, expected ?? null, expected ?? null)
         .first<Job>();
     } catch (error) {
       for (const code of ["budget", "paused", "concurrency"])
@@ -241,7 +250,7 @@ async function processXpivotJob(env: Bindings, job: Job) {
     if (!claimed) return rejectQueued(env, id);
     let providerId: string;
     try {
-      providerId = await adapter.submit({ ...input, duration: 5, priceModel: job.model_id,
+      providerId = await adapter.submit({ ...input, priceModel: job.model_id,
         upstreamModelId: job.upstream_model_id });
     } catch {
       return review(env, id, "submit_uncertain", "sending");

@@ -1,5 +1,5 @@
 // 首页：免费版图生视频
-// 功能：上传图片（点选 / 拖放）→ 写提示词 → 选时长 5s/10s、比例 9:16/16:9
+// 功能：上传图片（点选 / 拖放）→ 写提示词 → 选时长（2.5 为 4–30 秒）、比例（2.5 七种）
 //      → 生成 → 轮询进度 → 播放 + 下载 → 历史记录（localStorage）。
 // 免费额度：每个浏览器每天 3 次（localStorage 计数，免费版没有账号，
 //      换浏览器/清缓存会重置；正式版要等账号系统 + 服务端按用户限流）。
@@ -15,7 +15,7 @@ import {
   PROMPT_PRESETS,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, generateMode, videoCredits } from "@/lib/models";
+import { VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits } from "@/lib/models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -111,8 +111,8 @@ export default function Home() {
   const [camera, setCamera] = useState(CAMERA_MOTIONS[1].name);
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [duration, setDuration] = useState<5 | 10>(5);
-  const [aspect, setAspect] = useState<"9:16" | "16:9">("9:16");
+  const [duration, setDuration] = useState(5);
+  const [aspect, setAspect] = useState("9:16");
   const [modelId, setModelId] = useState("xpivot-seedance25-720");
   // E-5.3: per-model availability from /api/mode (Mini off must not hide
   // the standard model). Real paid models display only when enabled.
@@ -204,8 +204,8 @@ export default function Home() {
 
   function applyHotPrompt(item: HotPrompt) {
     setPrompt(item.prompt.slice(0, 500));
-    setDuration(item.duration === 5 ? 5 : 10);
-    setAspect(item.aspect === "16:9" ? "16:9" : "9:16");
+    setDuration(Math.min(30, Math.max(4, item.duration || 10)));
+    setAspect(item.aspect || "9:16");
     if (item.modelId) setModelId(item.modelId);
     setError(null);
     document
@@ -340,7 +340,7 @@ export default function Home() {
     form.append("image", imageFile);
     form.append("prompt", finalPrompt);
     form.append("negativePrompt", negativePrompt.trim());
-    form.append("duration", paidMode?"5":String(duration));
+    form.append("duration", String(duration));
     form.append("aspect", aspect);
     form.append("model", modelId);
     form.append("mode", generateMode(selectedProvider, selectedEnabled));
@@ -508,7 +508,7 @@ export default function Home() {
               {status === "completed" && videoUrl && (
                 <div>
                   <p className="mb-3 text-sm text-emerald-300">生成完成</p>
-                  <video src={videoUrl} controls loop playsInline className={`mx-auto w-full rounded-xl bg-black object-contain ${aspect === "9:16" ? "aspect-[9/16] max-w-60" : "aspect-video"}`} />
+                  <video src={videoUrl} controls loop playsInline className={`mx-auto w-full rounded-xl bg-black object-contain ${aspect === "9:16" ? "aspect-[9/16] max-w-60" : aspect === "3:4" ? "aspect-[3/4] max-w-80" : aspect === "1:1" ? "aspect-square max-w-96" : aspect === "4:3" ? "aspect-[4/3]" : aspect === "21:9" ? "aspect-[21/9]" : "aspect-video"}`} />
                   <a href={videoUrl} download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`} className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400">下载视频</a>
                   {mode === "mock" && (
                     <p className="mt-3 text-xs leading-relaxed text-amber-300">示例视频提示：这段是公开示例视频，不是 AI 生成结果。</p>
@@ -526,7 +526,7 @@ export default function Home() {
         <div className="scroll-mb-24 rounded-3xl border border-[#303034] bg-[#171719] p-3 shadow-2xl sm:p-5">
           <div className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {VIDEO_MODELS.map((m) => (
-              <button key={m.id} type="button" onClick={() => {setModelId(m.id); if(m.provider==="wan"||m.provider==="xpivot") setDuration(5);}}
+              <button key={m.id} type="button" onClick={() => {setModelId(m.id); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); if (!m.aspects.includes(aspect)) setAspect("9:16");}}
                 className={`min-h-11 shrink-0 rounded-full border px-3.5 py-2 text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] font-semibold text-amber-100" : "border-[#303034] bg-white/5 text-[#85858B] hover:border-white/30 hover:text-neutral-200"}`}>
                 {m.name}{m.badge ? ` · ${m.badge}` : ""}{modelEnabled[m.id] ? " · 已开放" : m.id.startsWith("xpivot-seedance25-") ? ` · ${xpivot25KeyConfigured ? "已接密钥·待开启" : "待接密钥"}` : " · 未开放"} · {quote(m.id, 5)}积分/次
               </button>
@@ -559,13 +559,22 @@ export default function Home() {
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            {([5, 10] as const).map((d) => (
-              <button key={d} disabled={(selectedProvider==="wan"||selectedProvider==="xpivot") && d!==5} type="button" onClick={() => setDuration(d)}
-                className={`min-h-11 rounded-full px-4 py-2 text-sm ${duration === d ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
-            ))}
-            {(["9:16", "16:9"] as const).map((a) => (
+            {(selectedModel?.maxDurationSec ?? 5) > 5 ? (<>
+              <span className="text-sm text-neutral-300">时长 <b className="text-amber-200">{duration} 秒</b></span>
+              <input type="range" min={4} max={30} step={1} value={duration} aria-label="视频时长（秒）"
+                onChange={(e) => setDuration(Number(e.target.value))}
+                className="h-11 w-44 accent-[#FFAA0A]" />
+              {DURATION_PRESETS.map((d) => (
+                <button key={d} type="button" onClick={() => setDuration(d)}
+                  className={`min-h-11 rounded-full px-3.5 py-2 text-sm ${duration === d ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
+              ))}
+              <span className="text-xs text-[#85858B]">4–30 秒任意整数 · 按次计费，时长不加价</span>
+            </>) : (
+              <span className="min-h-11 rounded-full bg-[#FFAA0A] px-4 py-2.5 text-sm font-semibold text-black">固定 5 秒</span>
+            )}
+            {(selectedModel?.aspects ?? ["9:16", "16:9"]).map((a) => (
               <button key={a} type="button" onClick={() => setAspect(a)}
-                className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{a} {a === "9:16" ? "竖屏" : "横屏"}</button>
+                className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{a === "adaptive" ? ASPECT_LABELS[a] : `${a} ${ASPECT_LABELS[a] ?? ""}`}</button>
             ))}
             <span className="mx-1 hidden text-neutral-700 sm:inline">|</span>
             {CAMERA_MOTIONS.map((c) => (
