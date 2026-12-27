@@ -14,7 +14,7 @@ export const VIDEO_MODELS: VideoModel[] = [
   { id:"xpivot-seedance-mini-480", name:"Seedance Mini 480P · 玄枢", desc:"480P · 固定 5 秒 · 玄枢（未接通前不展示、不可生成）", credits5s:75, provider:"xpivot", maxDuration:"固定 5 秒", audio:false },
   { id:"xpivot-seedance-480", name:"Seedance 480P · 玄枢", desc:"480P · 固定 5 秒 · 玄枢（未接通前不展示、不可生成）", credits5s:75, provider:"xpivot", maxDuration:"固定 5 秒", audio:false },
   { id:"xpivot-seedance25-480", name:"Seedance 2.5 480P · 玄枢", desc:"480P · 按次 · 玄枢（未开放）", credits5s:450, provider:"xpivot", maxDuration:"固定 5 秒", audio:false },
-  { id:"xpivot-seedance25-720", name:"Seedance 2.5 720P · 玄枢", desc:"720P · 按次 · 玄枢（未开放）", credits5s:900, provider:"xpivot", maxDuration:"固定 5 秒", audio:false },
+  { id:"xpivot-seedance25-720", name:"Seedance 2.5 720P · 玄枢", desc:"720P · 按次 · 玄枢（未开放）", credits5s:90, provider:"xpivot", maxDuration:"固定 5 秒", audio:false },
 ];
 // Form mode sent to /api/generate, derived from the selected model's
 // provider and whether that provider is connected: xpivot models must
