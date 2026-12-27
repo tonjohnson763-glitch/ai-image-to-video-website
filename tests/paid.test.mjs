@@ -1663,6 +1663,28 @@ test("xpivot real adapter: create/query/failure/download host validation (stubbe
   delete process.env.XPIVOT_DOWNLOAD_HOSTS;
   const bytes = await xpivot.realXpivotAdapter.download("https://www.xpivot.top/v.mp4");
   assert.equal(bytes.length, 12);
+  // S-1 P0 domain allowlist: base URL must be the exact official endpoint.
+  assert.equal(xpivot.xpivotBaseUrl(), "https://www.xpivot.top/v1");
+  for (const bad of ["https://evil.example.com/v1", "https://www.xpivot.top:8443/v1",
+    "https://www.xpivot.top/v1/extra", "https://www.xpivot.top/v1?x=1",
+    "https://user:pass@www.xpivot.top/v1", "http://www.xpivot.top/v1",
+    "https://sub.xpivot.top/v1"]) {
+    process.env.XPIVOT_BASE_URL = bad;
+    assert.equal(xpivot.xpivotBaseUrl(), null, bad);
+    assert.equal(xpivot.xpivotTransportEnabled(), false, bad);
+  }
+  process.env.XPIVOT_BASE_URL = "https://xpivot.top/v1/";
+  assert.equal(xpivot.xpivotBaseUrl(), "https://xpivot.top/v1");
+  delete process.env.XPIVOT_BASE_URL;
+  // Non-standard download port and malformed allowlist entries rejected.
+  await assert.rejects(xpivot.realXpivotAdapter.download("https://www.xpivot.top:8443/v.mp4"), /host/);
+  for (const badHosts of ["*.example.com", "https://allowed.example.com",
+    "allowed.example.com:8443", "allowed.example.com/path", "127.0.0.1"]) {
+    process.env.XPIVOT_DOWNLOAD_HOSTS = badHosts;
+    await assert.rejects(
+      xpivot.realXpivotAdapter.download("https://allowed.example.com/v.mp4"), /host/, badHosts);
+  }
+  delete process.env.XPIVOT_DOWNLOAD_HOSTS;
   // Both public models route at 75 credits.
   assert.equal(routeModel("xpivot-seedance-mini-480").priceModel, "xpivot-seedance-mini");
   assert.equal(routeModel("xpivot-seedance-mini-480").credits, 75);
