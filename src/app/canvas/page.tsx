@@ -11,7 +11,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits} from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits} from "@/lib/models";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 
 const DAILY_LIMIT = 3;
@@ -782,6 +782,11 @@ className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text
 <optgroup label="EVA API 按秒（未开放）">
 {EVA_MODELS.map((m) => (
 <option key={m.id} value={m.id}>{m.name} · 约{m.credits5s}积分/5秒</option>
+))}
+</optgroup>
+<optgroup label="EVA API 按次（未开放）">
+{EVA_REQUEST_MODELS.map((m) => (
+<option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/条起</option>
 ))}
 </optgroup>
 </select>

@@ -15,7 +15,7 @@ import {
   PROMPT_PRESETS,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, resolutionOptions, defaultResolution } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, resolutionOptions, defaultResolution } from "@/lib/models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -119,6 +119,7 @@ export default function Home() {
   const [modelEnabled, setModelEnabled] = useState<Record<string,boolean>>({});
   const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const [evaFamily, setEvaFamily] = useState("全部");
+  const [evaReqFamily, setEvaReqFamily] = useState("全部");
   const [resolution, setResolution] = useState("720P");
   const selectedEnabled = modelEnabled[modelId] ?? false;
   const mode = selectedEnabled ? selectedProvider : "mock";
@@ -554,6 +555,25 @@ export default function Home() {
               ))}
             </div>
           </div>
+          <div className="mt-3 border-t border-[#303034] pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-neutral-200">EVA API 视频项目（按次 · 42 个）</span>
+              {["全部","Seedance","Muse","MiniMax","HappyWan","其他"].map((f) => (
+                <button key={f} type="button" onClick={() => setEvaReqFamily(f)}
+                  className={`min-h-11 rounded-full px-3 py-2 text-sm ${evaReqFamily === f ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{f}</button>
+              ))}
+              <span className="text-xs text-[#85858B]">生成开关关闭 · 待接按次密钥开启</span>
+            </div>
+            <div className="mt-2 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+              {EVA_REQUEST_MODELS.filter((m) => evaReqFamily === "全部" || m.family === evaReqFamily || (evaReqFamily === "其他" && !["Seedance","Muse","MiniMax","HappyWan"].includes(m.family ?? ""))).map((m) => (
+                <button key={m.id} type="button" onClick={() => { setModelId(m.id); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); setResolution(m.resolutions?.includes("720P") ? "720P" : (m.resolutions?.[0] ?? "720P")); if (!m.aspects.includes(aspect)) setAspect("9:16"); }}
+                  className={`min-h-11 rounded-2xl border px-3 py-2 text-left text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] text-amber-100" : "border-[#303034] bg-white/5 text-neutral-300 hover:border-white/30"}`}>
+                  <span className="font-medium">{m.name}</span>
+                  <span className="block text-xs text-[#85858B]">{m.resolutions?.join("/")} · {m.maxDuration} · {m.credits5s}积分/条起 · 未开放</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"先冻结积分，成功扣除，异常待核查":"生成开关关闭，不扣积分"}</p>
 
           <textarea
@@ -590,7 +610,7 @@ export default function Home() {
                 <button key={d} type="button" onClick={() => setDuration(d)}
                   className={`min-h-11 rounded-full px-3.5 py-2 text-sm ${duration === d ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
               ))}
-              <span className="text-xs text-[#85858B]">{selectedProvider === "eva" ? `${selectedModel?.minDuration}–${selectedModel?.maxDurationSec} 秒 · 按秒计费 · 本次约 ${quote(modelId, duration, resolution)} 积分` : "4–30 秒任意整数 · 按次计费，时长不加价"}</span>
+              <span className="text-xs text-[#85858B]">{selectedProvider === "eva" ? (selectedModel?.billing === "request" ? `${selectedModel?.minDuration}–${selectedModel?.maxDurationSec} 秒 · 按次计费时长不加价 · 本次 ${quote(modelId, duration, resolution)} 积分` : `${selectedModel?.minDuration}–${selectedModel?.maxDurationSec} 秒 · 按秒计费 · 本次约 ${quote(modelId, duration, resolution)} 积分`) : "4–30 秒任意整数 · 按次计费，时长不加价"}</span>
             </>) : (
               <span className="min-h-11 rounded-full bg-[#FFAA0A] px-4 py-2.5 text-sm font-semibold text-black">固定 5 秒</span>
             )}

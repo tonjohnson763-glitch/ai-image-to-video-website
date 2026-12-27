@@ -11,7 +11,7 @@ import { order } from "@/lib/paid";
 import { ALL_VIDEO_MODELS } from "@/lib/models";
 import { routeModel } from "@/lib/provider-router";
 import { xpivotUnavailable } from "@/lib/xpivot";
-import { evaModel, evaSpecOk, evaUnavailable } from "@/lib/eva";
+import { evaModel, evaSpecOk, evaUnavailable, evaRequestModel, evaRequestSpecOk, evaRequestUnavailable, isEvaRequestModel } from "@/lib/eva";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
@@ -40,7 +40,8 @@ async function handlePOST(req: NextRequest) {
     const modelDef = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
     if (!modelDef) return NextResponse.json({ error: "未知模型" }, { status: 400 });
 
-    const fixed = routeModel(modelId)?.resolution ?? (modelDef.provider === "eva" ? (evaModel(modelId) && "720P" in evaModel(modelId)!.rates ? "720P" : Object.keys(evaModel(modelId)?.rates ?? {})[0]) : modelId === "happywan-720" ? "720P" : "480P");
+    const evaReq = isEvaRequestModel(modelId);
+    const fixed = routeModel(modelId)?.resolution ?? (modelDef.provider === "eva" ? (evaReq ? (evaRequestModel(modelId) && "720P" in evaRequestModel(modelId)!.prices ? "720P" : Object.keys(evaRequestModel(modelId)?.prices ?? {})[0]) : (evaModel(modelId) && "720P" in evaModel(modelId)!.rates ? "720P" : Object.keys(evaModel(modelId)?.rates ?? {})[0])) : modelId === "happywan-720" ? "720P" : "480P");
     const resolution = String(form.get("resolution") ?? fixed);
     if (["model", "resolution", "duration", "mode"].some((key) => form.getAll(key).length > 1))
       return NextResponse.json({ error: "重复参数" }, { status: 400 });
@@ -49,7 +50,8 @@ async function handlePOST(req: NextRequest) {
     const flex25 = modelId.startsWith("xpivot-seedance25-");
     const durNum = Number(durationRaw);
     if (modelDef.provider === "eva" &&
-      !evaSpecOk(modelId, resolution, durNum, aspectRaw))
+      !(evaReq ? evaRequestSpecOk(modelId, resolution, durNum, aspectRaw)
+               : evaSpecOk(modelId, resolution, durNum, aspectRaw)))
       return NextResponse.json(
         { error: "该 EVA 模型不支持所选分辨率/时长/画面比例" }, { status: 400 });
     if (
@@ -126,7 +128,7 @@ async function handlePOST(req: NextRequest) {
     // EVA never falls back to demo: while closed it is explicitly
     // unavailable, creates no task and deducts no credits.
     if (modelDef.provider === "eva") {
-      const code = evaUnavailable() ?? (intent === "demo" ? "EVA_UNAVAILABLE" : null);
+      const code = (evaReq ? evaRequestUnavailable() : evaUnavailable()) ?? (intent === "demo" ? "EVA_UNAVAILABLE" : null);
       if (code)
         return NextResponse.json(
           { code, error: "EVA 接入中，生成开关关闭，暂不可生成，未扣积分" },
