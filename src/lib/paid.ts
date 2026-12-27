@@ -386,15 +386,22 @@ async function processEvaJob(env: Bindings, job: Job) {
     const file = await env.VIDEOS.get(id + ".json");
     if (!file) return;
     const input = JSON.parse(await file.text()) as Input;
+    // EVA official first_frame_image needs a public URL: reuse the
+    // short-lived /api/frame capability (same as Bailian), 15 min.
+    const origin = appOrigin();
+    const frameToken = origin ? crypto.randomUUID() + crypto.randomUUID() : null;
     const claimed = await db.prepare(
-      `UPDATE wan_jobs SET state='sending' WHERE id=? AND state='queued'
+      `UPDATE wan_jobs SET state='sending',asset_hash=?,asset_expiry=unixepoch()+900
+      WHERE id=? AND state='queued'
       AND day=date('now','+8 hours')
       AND EXISTS(SELECT 1 FROM users WHERE id=wan_jobs.user_id AND disabled=0 AND email_verified_at IS NOT NULL)
-      RETURNING id`).bind(id).first();
+      RETURNING id`).bind(frameToken ? await digest(frameToken) : null, id).first();
     if (!claimed) return rejectQueued(env, id);
     let providerId: string;
     try {
-      providerId = await adapter.submit({ ...input, modelId: job.model_id! });
+      providerId = await adapter.submit({ ...input, modelId: job.model_id!,
+        idempotencyKey: id,
+        ...(frameToken ? { imageUrl: `${origin}/api/frame/${id}?token=${frameToken}` } : {}) });
     } catch (error) {
       if (isDefinitiveSubmitRejection(error)) return failRejected(env, id, error);
       const reason = uncertainReason("submit_uncertain", error);
