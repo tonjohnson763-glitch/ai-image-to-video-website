@@ -19,6 +19,9 @@ export const XPIVOT_MODEL_ID = "xpivot-seedance-480";
 export const XPIVOT_MINI_MODEL_ID = "xpivot-seedance-mini-480";
 export const XPIVOT25_480_MODEL_ID = "xpivot-seedance25-480";
 export const XPIVOT25_720_MODEL_ID = "xpivot-seedance25-720";
+export const XPIVOT25_1080_MODEL_ID = "xpivot-seedance25-1080";
+export const XPIVOT25_2K_MODEL_ID = "xpivot-seedance25-2k";
+export const XPIVOT25_4K_MODEL_ID = "xpivot-seedance25-4k";
 export const XPIVOT_MODELS = {
   [XPIVOT_MINI_MODEL_ID]: {
     modelId: XPIVOT_MINI_MODEL_ID,
@@ -62,6 +65,32 @@ export const XPIVOT_MODELS = {
     rateFenPerSecond: 0,
     estimatedModelCostFen: 500,
     reservedCostFen: 600,
+  },
+  // Official-transfer tiers verified 2026-12-27 (group description):
+  // 1080P ¥7, 2K ¥8, 4K ¥10 per request. Sale at same 1.8x ratio as
+  // 720P (¥5->90 credits): 126/144/180 credits, reserve +20%.
+  // All enabled=0 / switches off; upstream ids follow the 720P pattern
+  // and must be re-verified before any tier is opened.
+  [XPIVOT25_1080_MODEL_ID]: {
+    modelId: XPIVOT25_1080_MODEL_ID,
+    priceModel: "xpivot-seedance25-1080",
+    upstreamModelId: "seedance-2.5-1080p",
+    resolution: "1080P", credits: 126, billingType: "per_request", unitCostUsdCents: 700,
+    rateFenPerSecond: 0, estimatedModelCostFen: 700, reservedCostFen: 840,
+  },
+  [XPIVOT25_2K_MODEL_ID]: {
+    modelId: XPIVOT25_2K_MODEL_ID,
+    priceModel: "xpivot-seedance25-2k",
+    upstreamModelId: "seedance-2.5-2k",
+    resolution: "2K", credits: 144, billingType: "per_request", unitCostUsdCents: 800,
+    rateFenPerSecond: 0, estimatedModelCostFen: 800, reservedCostFen: 960,
+  },
+  [XPIVOT25_4K_MODEL_ID]: {
+    modelId: XPIVOT25_4K_MODEL_ID,
+    priceModel: "xpivot-seedance25-4k",
+    upstreamModelId: "seedance-2.5-4k",
+    resolution: "4K", credits: 180, billingType: "per_request", unitCostUsdCents: 1000,
+    rateFenPerSecond: 0, estimatedModelCostFen: 1000, reservedCostFen: 1200,
   },
 } as const;
 export type XpivotModelId = keyof typeof XPIVOT_MODELS;
@@ -111,8 +140,7 @@ export function xpivotRealEnabled() {
   return xpivotTransportEnabled() && xpivotAdmissionOpen();
 }
 export function isXpivot25(priceModel?: string | null) {
-  return priceModel === "xpivot-seedance25-480" || priceModel === "xpivot-seedance25-720"
-    || priceModel === XPIVOT25_480_MODEL_ID || priceModel === XPIVOT25_720_MODEL_ID;
+  return typeof priceModel === "string" && priceModel.startsWith("xpivot-seedance25-");
 }
 // Independent 2.5 gate: both switches + positive budget required for real
 // calls. Defaults (unset) = closed, budget 0.

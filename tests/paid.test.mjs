@@ -45,6 +45,7 @@ function setup(t) {
     "0014_seedance25_per_request",
     "0015_seedance25_720_price",
     "0016_redeem90_cny",
+    "0017_seedance25_tiers",
   ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
@@ -1738,7 +1739,10 @@ test("0013 seeds: xpivot prices/provider/enabled corrected, disabled excluded fr
   assert.deepEqual(rows, [
     { model: "xpivot-seedance", credits: 75, input_rate_fen: 12, output_rate_fen: 12, provider: "xpivot", enabled: 1 },
     { model: "xpivot-seedance-mini", credits: 75, input_rate_fen: 6, output_rate_fen: 6, provider: "xpivot", enabled: 1 },
+    { model: "xpivot-seedance25-1080", credits: 126, input_rate_fen: 1, output_rate_fen: 140, provider: "xpivot", enabled: 0 },
+    { model: "xpivot-seedance25-2k", credits: 144, input_rate_fen: 1, output_rate_fen: 160, provider: "xpivot", enabled: 0 },
     { model: "xpivot-seedance25-480", credits: 450, input_rate_fen: 1, output_rate_fen: 375, provider: "xpivot", enabled: 0 },
+    { model: "xpivot-seedance25-4k", credits: 180, input_rate_fen: 1, output_rate_fen: 200, provider: "xpivot", enabled: 0 },
     { model: "xpivot-seedance25-720", credits: 90, input_rate_fen: 1, output_rate_fen: 100, provider: "xpivot", enabled: 0 },
   ]);
   db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance-mini'");

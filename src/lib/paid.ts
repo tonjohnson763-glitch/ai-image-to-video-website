@@ -106,7 +106,7 @@ export async function order(
     const agg = await env.DB.prepare(
       `SELECT count(*) n, coalesce(sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))),0) spent
        FROM wan_jobs WHERE day=date('now','+8 hours')
-       AND model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720')`,
+       AND model_id LIKE 'xpivot-seedance25-%'`,
     ).bind().first<{ n: number; spent: number }>();
     if (!agg || agg.n >= xpivot25MaxRequests()
       || agg.spent + m.reservedCostFen > xpivot25BudgetFen())
