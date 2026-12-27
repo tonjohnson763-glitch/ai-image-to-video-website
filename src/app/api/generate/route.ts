@@ -134,11 +134,13 @@ async function handlePOST(req: NextRequest) {
           { code, error: "EVA 该线路暂不可生成（开关/密钥），未扣积分" },
           { status: 503 });
     }
-    if (intent === "eva")
+    // Frontend sends mode="eva" for connected EVA models (generateMode);
+    // only reject it for non-EVA models, mirroring the xpivot check.
+    if (intent === "eva" && modelDef.provider !== "eva")
       return NextResponse.json({ error: "无效模式" }, { status: 400 });
     if (intent === "xpivot" && modelDef.provider !== "xpivot")
       return NextResponse.json({ error: "无效模式" }, { status: 400 });
-    if (intent === "real" && modelDef.provider !== "wan" && modelDef.provider !== "xpivot")
+    if (intent === "real" && modelDef.provider !== "wan" && modelDef.provider !== "xpivot" && modelDef.provider !== "eva")
       return NextResponse.json({ code: "GENERATION_UNAVAILABLE" }, { status: 503 });
     const mode =
       modelDef.provider === "wan" && intent !== "demo"
