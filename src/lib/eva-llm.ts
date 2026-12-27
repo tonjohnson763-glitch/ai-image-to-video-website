@@ -41,7 +41,7 @@ export function evaImageQuoteCredits(id: string): number | null {
 // Public views: sale credits only, never purchase price/margin/secret state.
 export function evaLlmPublicModels() {
   return EVA_LLM_CATALOG.map((m) => ({
-    id: m.id, name: m.name, family: m.family, enabled: false,
+    id: m.id, name: m.name, family: m.family, enabled: evaLlmRealEnabled() && m.inputYuanPerM !== null && m.outputYuanPerM !== null,
     priceKnown: m.inputYuanPerM !== null && m.outputYuanPerM !== null,
     inputCreditsPerM: m.inputYuanPerM === null ? null : Math.max(1, Math.ceil(m.inputYuanPerM * EVA_SALE_MULTIPLIER * 10)),
     outputCreditsPerM: m.outputYuanPerM === null ? null : Math.max(1, Math.ceil(m.outputYuanPerM * EVA_SALE_MULTIPLIER * 10)),
@@ -49,7 +49,7 @@ export function evaLlmPublicModels() {
 }
 export function evaImagePublicModels() {
   return EVA_IMAGE_CATALOG.map((m) => ({
-    id: m.id, name: m.name, family: m.family, enabled: false,
+    id: m.id, name: m.name, family: m.family, enabled: evaImageRealEnabled() && m.yuanPerImage !== null,
     priceKnown: m.yuanPerImage !== null,
     creditsPerImage: evaImageQuoteCredits(m.id),
   }));

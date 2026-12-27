@@ -10,6 +10,23 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
+  "vars": {
+    "PAID_ACCESS": "internal",
+    "PAID_INTERNAL_USER_IDS": "e91627c2-fa58-4b2f-add2-e11a4b3eccb4",
+    "MAIL_FROM": "Keylife <noreply@mail.keylife.cyou>",
+    "SITE_URL": "https://keylife.cyou",
+    "APP_ORIGIN": "https://keylife.cyou",
+    "XPIVOT25_ENABLED": "true", "XPIVOT25_ADMISSION": "open",
+    "XPIVOT25_BUDGET_FEN": "3000", "XPIVOT25_MAX_REQUESTS": "100",
+    "EVA_ENABLED": "true", "EVA_ADMISSION": "open",
+    "EVA_BUDGET_FEN": "3000", "EVA_MAX_REQUESTS": "100",
+    "EVA_REQUEST_ENABLED": "true", "EVA_REQUEST_ADMISSION": "open",
+    "EVA_REQUEST_BUDGET_FEN": "3000", "EVA_REQUEST_MAX_REQUESTS": "100",
+    "EVA_LLM_ENABLED": "true", "EVA_LLM_ADMISSION": "open",
+    "EVA_LLM_BUDGET_FEN": "3000", "EVA_LLM_MAX_REQUESTS": "100",
+    "EVA_IMAGE_ENABLED": "true", "EVA_IMAGE_ADMISSION": "open",
+    "EVA_IMAGE_BUDGET_FEN": "3000", "EVA_IMAGE_MAX_REQUESTS": "100"
+  },
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"

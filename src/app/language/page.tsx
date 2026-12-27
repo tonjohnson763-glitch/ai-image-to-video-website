@@ -54,7 +54,7 @@ export default function LanguagePage() {
       <h1 className="mt-1 text-3xl font-bold">语言助手</h1>
       <p className="mt-1 text-sm text-neutral-400">
         EVA 语言模型 39 个，用于提示词优化、脚本与分镜创作、文案和自由对话。
-        当前待开启，开关关闭时发送不扣积分；价格待核实的模型不开放收费。
+        售价积分已标注，1 元 = 10 积分；价格待核实的模型不开放收费。
       </p>
 
       <section className="mt-6 rounded-2xl border border-white/10 bg-[#1a1712] p-5">
@@ -73,7 +73,7 @@ export default function LanguagePage() {
               <span className="mt-1 block text-xs text-neutral-400">
                 {m.family} · {m.priceKnown
                   ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token`
-                  : "价格待核实 · 未开放收费"} · 待开启
+                  : "价格待核实 · 未开放收费"} · {m.priceKnown ? "已开放" : "未开放"}
               </span>
             </button>))}
           {models.length === 0 && <p className="text-sm text-neutral-400">没有匹配的模型</p>}
@@ -96,7 +96,7 @@ export default function LanguagePage() {
           className="w-full resize-none rounded-xl border border-white/10 bg-neutral-900 p-3 text-base outline-none focus:border-amber-400" />
         <button type="button" onClick={send} disabled={busy || !input.trim()}
           className="mt-4 min-h-11 w-full rounded-xl bg-amber-500 py-3 font-semibold text-black disabled:bg-neutral-700 disabled:text-neutral-400">
-          {busy ? "发送中…" : `发送 · ${model?.name ?? ""} · 待开启`}</button>
+          {busy ? "发送中…" : `发送 · ${model?.name ?? ""} · ${model?.priceKnown ? "已开放" : "价格待核实"}`}</button>
         {error && <p className="mt-3 rounded-lg bg-amber-500/15 px-3 py-2 text-sm text-amber-200">{error}</p>}
         {lastAssistant && <div className="mt-4 flex flex-wrap gap-2">
           <a href={`/image?prompt=${encodeURIComponent(lastAssistant.slice(0, 1000))}`}

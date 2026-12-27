@@ -197,10 +197,10 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/mode")
       .then((r) => r.json())
-      .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; }) => {
+      .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; evaModels?: {id:string;enabled?:boolean}[]; evaRequestModels?: {id:string;enabled?:boolean}[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; }) => {
         if (d.videoModels) {
           setPrices(Object.fromEntries(d.videoModels.map(m=>[m.id,m.credits5s])));
-          const enabled = Object.fromEntries(d.videoModels.map(m=>[m.id,!!m.enabled]));
+          const enabled = Object.fromEntries([...d.videoModels, ...(d.evaModels??[]), ...(d.evaRequestModels??[])].map(m=>[m.id,!!m.enabled]));
           setModelEnabled(enabled);
           // If the selected real model just became unavailable, fall back.
           setModelId((prev) => {
@@ -575,14 +575,14 @@ export default function Home() {
                 <button key={f} type="button" onClick={() => setEvaFamily(f)}
                   className={`min-h-11 rounded-full px-3 py-2 text-sm ${evaFamily === f ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{f}</button>
               ))}
-              <span className="text-xs text-[#85858B]">生成开关关闭 · 待接密钥开启</span>
+              <span className="text-xs text-[#85858B]">售价积分已标注 · 1 元 = 10 积分</span>
             </div>
             <div className="mt-2 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
               {EVA_MODELS.filter((m) => evaFamily === "全部" || m.family === evaFamily).map((m) => (
                 <button key={m.id} type="button" onClick={() => { setModelId(m.id); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); setResolution(m.resolutions?.includes("720P") ? "720P" : (m.resolutions?.[0] ?? "720P")); if (!m.aspects.includes(aspect)) setAspect("9:16"); }}
                   className={`min-h-11 rounded-2xl border px-3 py-2 text-left text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] text-amber-100" : "border-[#303034] bg-white/5 text-neutral-300 hover:border-white/30"}`}>
                   <span className="font-medium">{m.name}</span>
-                  <span className="block text-xs text-[#85858B]">{m.resolutions?.join("/")} · {m.maxDuration} · 约{m.credits5s}积分/5秒 · 未开放</span>
+                  <span className="block text-xs text-[#85858B]">{m.resolutions?.join("/")} · {m.maxDuration} · 约{m.credits5s}积分/5秒 · {modelEnabled[m.id] ? "已开放" : "待开启"}</span>
                 </button>
               ))}
             </div>
@@ -596,20 +596,20 @@ export default function Home() {
                 <button key={f} type="button" onClick={() => setEvaReqFamily(f)}
                   className={`min-h-11 rounded-full px-3 py-2 text-sm ${evaReqFamily === f ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{f}</button>
               ))}
-              <span className="text-xs text-[#85858B]">生成开关关闭 · 待接按次密钥开启</span>
+              <span className="text-xs text-[#85858B]">售价积分/条已标注 · 1 元 = 10 积分</span>
             </div>
             <div className="mt-2 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
               {EVA_REQUEST_MODELS.filter((m) => evaReqFamily === "全部" || m.family === evaReqFamily || (evaReqFamily === "其他" && !["Seedance","Muse","MiniMax","HappyWan"].includes(m.family ?? ""))).map((m) => (
                 <button key={m.id} type="button" onClick={() => { setModelId(m.id); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); setResolution(m.resolutions?.includes("720P") ? "720P" : (m.resolutions?.[0] ?? "720P")); if (!m.aspects.includes(aspect)) setAspect("9:16"); }}
                   className={`min-h-11 rounded-2xl border px-3 py-2 text-left text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] text-amber-100" : "border-[#303034] bg-white/5 text-neutral-300 hover:border-white/30"}`}>
                   <span className="font-medium">{m.name}</span>
-                  <span className="block text-xs text-[#85858B]">{m.resolutions?.join("/")} · {m.maxDuration} · {m.credits5s}积分/条起 · 未开放</span>
+                  <span className="block text-xs text-[#85858B]">{m.resolutions?.join("/")} · {m.maxDuration} · {m.credits5s}积分/条起 · {modelEnabled[m.id] ? "已开放" : "待开启"}</span>
                 </button>
               ))}
             </div>
           </div>
           )}
-          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"先冻结积分，成功扣除，异常待核查":"生成开关关闭，不扣积分"}</p>
+          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {(selectedEnabled)?"先冻结积分，成功扣除，异常待核查":"该线路待开启，不扣积分"}</p>
 
           <textarea
             id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -676,9 +676,9 @@ export default function Home() {
           <div className="sticky bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 mt-4 flex flex-wrap items-center gap-3 rounded-full bg-[#171719]/90 p-1 backdrop-blur sm:static sm:bg-transparent sm:p-0 md:mt-5 md:gap-4">
             <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || !selectedEnabled}
               className={`h-12 w-full rounded-full bg-[#FFAA0A] ${status==="completed"?"kl-success":status==="failed"?"kl-error":""} px-10 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,170,10,0.25)] transition hover:bg-[#ffb52e] sm:w-auto disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-[#a7a7ad]`}>
-              {generating ? "生成中…" : (!((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled) && remaining <= 0) ? "今日免费次数已用完" : !selectedEnabled?`生成开关关闭 · ${resolution} · ${quote(modelId, duration, resolution)}积分`:`✦ 真实生成 · ${resolution} · ${quote(modelId, duration, resolution)}积分`}
+              {generating ? "生成中…" : (!selectedEnabled && remaining <= 0) ? "今日免费次数已用完" : !selectedEnabled?`待开启 · ${resolution} · ${quote(modelId, duration, resolution)}积分`:`✦ 真实生成 · ${resolution} · ${quote(modelId, duration, resolution)}积分`}
             </button>
-            <p className="hidden text-xs text-[#85858B] sm:block">{((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"1 元 = 10 积分":"本次消耗 1 次免费次数 · 返回示例视频"}</p>
+            <p className="hidden text-xs text-[#85858B] sm:block">{selectedEnabled?"1 元 = 10 积分":"本次消耗 1 次免费次数 · 返回示例视频"}</p>
           </div>
           {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
         </div>
@@ -770,7 +770,7 @@ export default function Home() {
           </details>
         </div>
         <footer className="mt-6 text-center text-xs leading-relaxed text-neutral-600">
-          Seedance 2.5 720P · 90积分/次 · 生成开关关闭时不扣积分 · 未接在线支付
+          Seedance 2.5 720P · 90积分/次 · 1080P 126 · 2K 144 · 4K 180积分/次 · 1 元 = 10 积分 · 未接在线支付
         </footer>
       </section>
     </main>

@@ -23,8 +23,8 @@ test("EVA按次独立开关默认关, 独立密钥, 不与按秒互切", () => {
   assert.match(eva, /evaRequestUnavailable/);
   assert.match(generate, /evaReq \? evaRequestUnavailable\(\) : evaUnavailable\(\)/);
   assert.match(generate, /evaRequestSpecOk/);
-  assert.match(mode, /evaRequestOpen: false/);
-  assert.match(mode, /evaRequestModels: EVA_REQUEST_MODELS\.map\(\(m\) => \(\{ \.\.\.m, enabled: false \}\)\)/);
+  assert.match(mode, /evaRequestOpen: evaRequestRealEnabled\(\)/);
+  assert.match(mode, /evaRequestModels: EVA_REQUEST_MODELS\.map\(\(m\) => \(\{ \.\.\.m, enabled: evaRequestRealEnabled\(\) && access \}\)\)/);
 });
 
 test("EVA按次报价 x1.8 整数向上取整, 首页画布并列展示", () => {

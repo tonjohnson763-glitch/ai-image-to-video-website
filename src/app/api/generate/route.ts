@@ -131,13 +131,8 @@ async function handlePOST(req: NextRequest) {
       const code = (evaReq ? evaRequestUnavailable() : evaUnavailable()) ?? (intent === "demo" ? "EVA_UNAVAILABLE" : null);
       if (code)
         return NextResponse.json(
-          { code, error: "EVA 接入中，生成开关关闭，暂不可生成，未扣积分" },
+          { code, error: "EVA 该线路暂不可生成（开关/密钥），未扣积分" },
           { status: 503 });
-      // Switches on but order pipeline not yet verified for EVA:
-      // stay fail-closed until the paid-test verification completes.
-      return NextResponse.json(
-        { code: "EVA_UNAVAILABLE", error: "EVA 待真测核账后开启，未扣积分" },
-        { status: 503 });
     }
     if (intent === "eva")
       return NextResponse.json({ error: "无效模式" }, { status: 400 });
@@ -150,9 +145,11 @@ async function handlePOST(req: NextRequest) {
         ? "bailian"
         : modelDef.provider === "xpivot" && intent !== "demo"
           ? "xpivot"
-          : "mock";
+          : modelDef.provider === "eva" && intent !== "demo"
+            ? "eva"
+            : "mock";
     if (await disabled(user)) return NextResponse.json({ error: "账号已禁用" }, { status: 403 });
-    if (mode === "bailian" || mode === "xpivot") {
+    if (mode === "bailian" || mode === "xpivot" || mode === "eva") {
       const gate = requireVerified(user);
       if (gate || !user)
         return NextResponse.json(
@@ -167,9 +164,13 @@ async function handlePOST(req: NextRequest) {
           { code: "INTERNAL_ONLY", error: "真实生成内部测试中，暂未开放，未扣积分" },
           { status: 403 },
         );
-      const route = routeModel(modelId)!;
+      const route = mode === "eva"
+        ? { provider: "eva" as const, priceModel: modelId, resolution: resolution as never }
+        : routeModel(modelId)!;
       const code =
-        mode === "xpivot"
+        mode === "eva"
+          ? (!bindings() ? "STORAGE_NOT_CONFIGURED" : null)
+          : mode === "xpivot"
           ? (xpivotUnavailable(route.priceModel) ??
             (!bindings()
               ? "STORAGE_NOT_CONFIGURED"

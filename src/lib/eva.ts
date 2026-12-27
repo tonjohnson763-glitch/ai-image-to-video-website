@@ -150,7 +150,7 @@ export const evaAdapter = {
       if (videoUrl !== "mock://eva/video.mp4") throw Error("host");
       return mockVideo;
     }
-    if (!evaTransportEnabled()) throw Error("disabled");
+    if (!evaTransportEnabled() && !evaRequestKeyConfigured()) throw Error("disabled");
     const url = evaDownloadUrl(videoUrl);
     const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
     if (res.status === 401 || res.status === 403 || res.status === 410) throw Error("expired");
@@ -244,5 +244,36 @@ export const evaRequestAdapter = {
     const id = data.task_id ?? data.id;
     if (typeof id !== "string" || !id) throw Error("submit failed");
     return id;
+  },
+  async query(providerId: string) {
+    if (evaMockEnabled()) {
+      if (!providerId.startsWith("mock-eva-req-")) return { status: "unknown" as const };
+      return { status: "completed" as const, videoUrl: "mock://eva/video.mp4" };
+    }
+    if (!evaRequestKeyConfigured() || !evaBaseUrl()) throw Error("disabled");
+    const res = await fetch(`${evaBaseUrl()}/video/generations/${encodeURIComponent(providerId)}`, {
+      headers: { Authorization: `Bearer ${process.env.EVA_REQUEST_API_KEY!.trim()}` },
+      redirect: "manual", signal: AbortSignal.timeout(60000),
+    });
+    if (res.status === 404) return { status: "unknown" as const };
+    if (!res.ok) throw Error("query failed");
+    const data = (await res.json()) as Record<string, unknown>;
+    const status = String(data.status ?? "").toLowerCase();
+    if (["queued", "pending", "processing", "running", "in_progress"].includes(status))
+      return { status: "processing" as const };
+    if (["failed", "error", "cancelled", "canceled"].includes(status))
+      return { status: "failed" as const };
+    if (["completed", "succeeded", "success"].includes(status)) {
+      const list = Array.isArray(data.data) ? data.data : [];
+      const first = (list[0] ?? {}) as Record<string, unknown>;
+      const url = data.result_url ?? data.video_url ?? first.url;
+      if (typeof url !== "string" || !url) return { status: "unknown" as const };
+      evaDownloadUrl(url);
+      return { status: "completed" as const, videoUrl: url };
+    }
+    return { status: "unknown" as const };
+  },
+  async download(videoUrl: string): Promise<Uint8Array> {
+    return evaAdapter.download(videoUrl);
   },
 };
