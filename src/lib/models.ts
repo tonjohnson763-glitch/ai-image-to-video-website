@@ -1,4 +1,5 @@
 import { EVA_CATALOG } from "./eva-catalog";
+import { EVA_REQUEST_CATALOG } from "./eva-request-catalog";
 import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "./eva-llm-catalog";
 export { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG };
 // HappyWan 价格展示，实际冻结依据 D1 model_prices。
@@ -7,6 +8,7 @@ export interface VideoModel {
   id: string; name: string; desc: string; badge?: string;
   credits5s: number; provider: "seedance" | "kling" | "wan" | "xpivot" | "eva";
   family?: string; resolutions?: string[]; creditsPerSecond?: number;
+  billing?: "second" | "request"; creditsByResolution?: Record<string, number>;
   resolution?: string; creditsPerSecondByResolution?: Record<string, number>;
   maxDuration: string; audio: boolean;
   minDuration: number; maxDurationSec: number; aspects: string[];
@@ -45,6 +47,10 @@ export function generateMode(provider: VideoModel["provider"], connected: boolea
 export function videoCredits(modelId:string, duration:number, resolution?:string){
   const m=ALL_VIDEO_MODELS.find(x=>x.id===modelId)??VIDEO_MODELS[0];
   if (m.provider==="eva") {
+    if (m.billing === "request") {
+      const c = (resolution && m.creditsByResolution?.[resolution]) || m.credits5s;
+      return Math.max(1, Math.ceil(c));
+    }
     const perSec = (resolution && m.creditsPerSecondByResolution?.[resolution]) || m.creditsPerSecond || 0;
     return Math.max(1, Math.ceil(perSec*duration));
   }
@@ -99,7 +105,22 @@ export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
     minDuration: m.minDuration, maxDurationSec: m.maxDurationSec, aspects: VIDEO_ASPECTS,
   };
 });
-export const ALL_VIDEO_MODELS: VideoModel[] = [...VIDEO_MODELS, ...EVA_MODELS];
+// EVA API 视频按次分组 42 个模型（EVA-04，2026-12-27 核实），与按秒
+// 并列、互不自动切换。售价=进货 ¥/条×1.8（1元=10积分，向上取整）。
+// 独立密钥 EVA_REQUEST_API_KEY、独立开关默认全关，未开启不扣积分。
+export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
+  const res = "720P" in m.prices ? "720P" : Object.keys(m.prices)[0];
+  const byRes = Object.fromEntries(Object.entries(m.prices).map(([r,price])=>[r, Math.max(1, Math.ceil(price*18))]));
+  return {
+    id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "request" as const,
+    desc: `EVA按次 · ${Object.keys(m.prices).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按条计费时长不加价 · 待开启`,
+    credits5s: byRes[res], creditsByResolution: byRes,
+    resolution: res, resolutions: Object.keys(m.prices),
+    maxDuration: `${m.minDuration}–${m.maxDurationSec} 秒`, audio: false,
+    minDuration: m.minDuration, maxDurationSec: m.maxDurationSec, aspects: VIDEO_ASPECTS,
+  };
+});
+export const ALL_VIDEO_MODELS: VideoModel[] = [...VIDEO_MODELS, ...EVA_MODELS, ...EVA_REQUEST_MODELS];
 export interface ImageModel { id:string; name:string; desc:string; credits:number; badge?:string; }
 // 图片页只保留 EVA 生图模型（27 个，见 eva-public-catalog）；
 // MJ Relax/Fast 两项已取消，不再展示。

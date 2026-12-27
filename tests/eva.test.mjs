@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 registerHooks({ resolve(name, ctx, next) {
-  return next(["./eva-catalog", "./eva-llm-catalog", "./models"].includes(name) ? name + ".ts" : name, ctx);
+  return next(["./eva-catalog", "./eva-request-catalog", "./eva-llm-catalog", "./models"].includes(name) ? name + ".ts" : name, ctx);
 }});
 const eva = await import("../src/lib/eva.ts");
 const models = await import("../src/lib/models.ts");
@@ -16,7 +16,13 @@ test("EVA catalog: 54 per-second models across families", () => {
   assert.deepEqual(fam, { Seedance: 25, Muse: 7, "海螺H3": 5, "HappyWan/Wan": 6, "其他": 11 });
   assert.equal(new Set(eva.EVA_CATALOG.map((m) => m.id)).size, 54);
   assert.equal(models.EVA_MODELS.length, 54);
-  assert.equal(models.ALL_VIDEO_MODELS.length, models.VIDEO_MODELS.length + 54);
+  assert.equal(models.ALL_VIDEO_MODELS.length, models.VIDEO_MODELS.length + 54 + 42);
+  assert.equal(models.EVA_REQUEST_MODELS.length, 42);
+  assert.equal(eva.EVA_REQUEST_CATALOG.length, 42);
+  assert.equal(eva.evaRequestQuoteCredits(eva.evaRequestModel("eva-req-viduq4-preview"), "720P"), 18);
+  assert.equal(eva.evaRequestQuoteCredits(eva.evaRequestModel("eva-req-seedance-2-6-request-line-p"), "4K"), 270);
+  assert.equal(eva.evaRequestUnavailable(), "EVA_REQUEST_DISABLED");
+  assert.equal(models.videoCredits("eva-req-viduq4-preview", 16, "1080P"), 18);
 });
 
 test("EVA pricing: sale 1.8x cost, credits per second", () => {

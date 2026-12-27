@@ -173,3 +173,76 @@ export const evaAdapter = {
     return bytes;
   },
 };
+
+// ---- EVA 视频按次渠道 (EVA-04) ----
+// Independent key EVA_REQUEST_API_KEY (Jordan fills, "视频按次" group),
+// independent switches, all default OFF; key alone never enables and
+// the per-second / per-request channels never auto-switch.
+import { EVA_REQUEST_CATALOG, type EvaRequestModel } from "./eva-request-catalog";
+export { EVA_REQUEST_CATALOG, type EvaRequestModel };
+export function evaRequestModel(id?: string | null): EvaRequestModel | null {
+  return EVA_REQUEST_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
+}
+export function isEvaRequestModel(id?: string | null) {
+  return typeof id === "string" && id.startsWith("eva-req-") && evaRequestModel(id) !== null;
+}
+// Sale credits per request: cost ¥ x1.8, 1 yuan = 10 credits, ceil, min 1.
+export function evaRequestQuoteCredits(m: EvaRequestModel, resolution: string): number | null {
+  const price = m.prices[resolution];
+  return price === undefined ? null : Math.max(1, Math.ceil(price * 18));
+}
+export function evaRequestDefaultResolution(m: EvaRequestModel): string {
+  return "720P" in m.prices ? "720P" : Object.keys(m.prices)[0];
+}
+export function evaRequestKeyConfigured() { return Boolean(process.env.EVA_REQUEST_API_KEY?.trim()); }
+export function evaRequestRealEnabled() {
+  const budget = Number(process.env.EVA_REQUEST_BUDGET_FEN || 0);
+  const max = Number(process.env.EVA_REQUEST_MAX_REQUESTS || 0);
+  return process.env.EVA_REQUEST_ENABLED === "true"
+    && process.env.EVA_REQUEST_ADMISSION === "open"
+    && evaRequestKeyConfigured() && evaBaseUrl() !== null
+    && Number.isSafeInteger(budget) && budget > 0
+    && Number.isSafeInteger(max) && max > 0;
+}
+export function evaRequestUnavailable(): string | null {
+  if (evaMockEnabled() || evaRequestRealEnabled()) return null;
+  if (process.env.EVA_REQUEST_ENABLED !== "true") return "EVA_REQUEST_DISABLED";
+  if (!evaRequestKeyConfigured()) return "EVA_REQUEST_NOT_CONFIGURED";
+  return "EVA_REQUEST_UNAVAILABLE";
+}
+export function evaRequestSpecOk(id: string, resolution: string, duration: number, aspect: string): boolean {
+  const m = evaRequestModel(id);
+  return Boolean(m && resolution in m.prices
+    && Number.isSafeInteger(duration)
+    && duration >= m.minDuration && duration <= m.maxDurationSec
+    && EVA_ASPECTS.includes(aspect));
+}
+export const evaRequestAdapter = {
+  async submit(input: { modelId: string; imageBase64: string; imageMime: string;
+    prompt: string; resolution: string; duration: number; aspect?: string }): Promise<string> {
+    const m = evaRequestModel(input.modelId);
+    if (!m || !evaRequestSpecOk(m.id, input.resolution, input.duration, input.aspect ?? "9:16"))
+      throw Error("invalid spec");
+    if (!input.imageBase64 || !input.prompt) throw Error("invalid input");
+    if (evaMockEnabled()) return "mock-eva-req-" + crypto.randomUUID();
+    if (!evaRequestRealEnabled()) throw Error("disabled");
+    const res = await fetch(`${evaBaseUrl()}/video/generations`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.EVA_REQUEST_API_KEY!.trim()}`,
+        "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: m.upstream, prompt: input.prompt,
+        url: `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`,
+        image: `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`,
+        duration: input.duration, resolution: input.resolution,
+        aspect_ratio: input.aspect ?? "9:16",
+      }),
+      redirect: "manual", signal: AbortSignal.timeout(60000),
+    });
+    if (!res.ok) throw Error("submit failed");
+    const data = (await res.json()) as Record<string, unknown>;
+    const id = data.task_id ?? data.id;
+    if (typeof id !== "string" || !id) throw Error("submit failed");
+    return id;
+  },
+};

@@ -1,7 +1,7 @@
 import { privateApi } from "@/lib/private-api";
 import { NextResponse } from "next/server";
 import { bindings, paidSchemaReady, resources, storage } from "@/lib/paid-env";
-import { VIDEO_MODELS, EVA_MODELS, IMAGE_MODELS } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, IMAGE_MODELS } from "@/lib/models";
 import { routeModel } from "@/lib/provider-router";
 import { generationEnabled, isBailianConfigured } from "@/lib/bailian";
 import { hasDatabase } from "@/lib/db";
@@ -86,6 +86,8 @@ async function handleGET(req: Request) {
     xpivot25GenerationOpen: xpivotReadyAny,
     evaGenerationOpen: false,
     evaModels: EVA_MODELS.map((m) => ({ ...m, enabled: false })),
+    evaRequestOpen: false,
+    evaRequestModels: EVA_REQUEST_MODELS.map((m) => ({ ...m, enabled: false })),
     evaLlmOpen: evaLlmRealEnabled(),
     evaLlmModels: evaLlmPublicModels(),
     evaImageOpen: evaImageRealEnabled(),
