@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import type { ReactNode } from "react";
 import "./globals.css";
 import Nav from "@/components/Nav";
 import MotionEffects from "@/components/MotionEffects";
@@ -23,7 +24,7 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
       <body className="min-h-full flex flex-col bg-[#0B0B0D] pb-[calc(60px+env(safe-area-inset-bottom))] text-neutral-100 md:pb-0 md:pl-16"><MotionEffects />{children}<Nav /></body>

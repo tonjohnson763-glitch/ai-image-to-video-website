@@ -133,8 +133,9 @@ export function xpivot25RealEnabled() {
     && xpivot25BudgetFen() > 0 && xpivot25MaxRequests() > 0;
 }
 export function xpivotUnavailable(priceModel?: string | null): string | null {
-  if (isXpivot25(priceModel) && !xpivotMockEnabled() && !xpivot25RealEnabled())
-    return "XPIVOT25_DISABLED";
+  // 2.5 gate is fully independent of the 2.0 switches/token (and vice versa).
+  if (isXpivot25(priceModel))
+    return xpivotMockEnabled() || xpivot25RealEnabled() ? null : "XPIVOT25_DISABLED";
   if (xpivotMockEnabled() || xpivotRealEnabled()) return null;
   if (process.env.XPIVOT_ENABLED !== "true") return "XPIVOT_DISABLED";
   if (!process.env.XPIVOT_API_KEY?.trim()) return "XPIVOT_NOT_CONFIGURED";
@@ -149,6 +150,9 @@ export interface VideoProviderAdapter {
     resolution: string;
     duration: number;
     priceModel?: string;
+    // Frozen order snapshot: submit must use this exact upstream id, never
+    // re-derive it from current price/config at process time.
+    upstreamModelId?: string;
     imageUrl?: string;
     audioUrl?: string;
   }): Promise<string>;
@@ -225,7 +229,7 @@ export const realXpivotAdapter: VideoProviderAdapter = {
       method: "POST",
       headers: authHeaders(input.priceModel),
       body: JSON.stringify({
-        model: xpivotUpstreamModel(input.priceModel),
+        model: input.upstreamModelId?.trim() || xpivotUpstreamModel(input.priceModel),
         prompt: input.prompt,
         // First frame: top-level `url` (public URL when available, else
         // the data URI built from the uploaded image) plus legacy `image`.

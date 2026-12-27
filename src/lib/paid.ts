@@ -41,6 +41,7 @@ type Job = {
   provider_id: string;
   provider?: string;
   model_id?: string;
+  upstream_model_id?: string;
   fingerprint: string;
   resolution: string;
   credits: number;
@@ -110,6 +111,12 @@ export async function order(
     if (!agg || agg.n >= xpivot25MaxRequests()
       || agg.spent + m.reservedCostFen > xpivot25BudgetFen())
       throw Error("budget");
+    // Persistent round slot (DB, survives env/day changes); trigger claims
+    // it atomically, this is only an early fail-closed check.
+    const round = await env.DB.prepare(
+      "SELECT max_requests,consumed FROM xpivot25_round WHERE id=1",
+    ).bind().first<{ max_requests: number; consumed: number }>().catch(() => null);
+    if (!round || round.consumed >= round.max_requests) throw Error("budget");
   }
   if (!job) {
     try {
@@ -234,7 +241,8 @@ async function processXpivotJob(env: Bindings, job: Job) {
     if (!claimed) return rejectQueued(env, id);
     let providerId: string;
     try {
-      providerId = await adapter.submit({ ...input, duration: 5, priceModel: job.model_id });
+      providerId = await adapter.submit({ ...input, duration: 5, priceModel: job.model_id,
+        upstreamModelId: job.upstream_model_id });
     } catch {
       return review(env, id, "submit_uncertain", "sending");
     }

@@ -46,12 +46,21 @@ CREATE VIEW wan_quotes AS
       OR (model='xpivot-seedance25-480' AND provider='xpivot' AND resolution='480P')
       OR (model='xpivot-seedance25-720' AND provider='xpivot' AND resolution='720P')));
 
--- Reserve trigger: identical to 0011 except budget caps. 2.5 per-request
--- models carry their own reserve (2250/4500 fen) and are exempt from the
--- xpivot ¥5/day + ¥4/single caps and the site ¥30/day cap ONLY when their
--- price row is enabled (wan_quotes already requires enabled=1); code-side
--- XPIVOT25 switches + budget remain the real gate. All other models keep
--- the original caps.
+-- Persistent per-round control (E-7.8.2): survives restarts, day rollover
+-- and env changes. One 2.5 request per round by default; starting a new
+-- round is a deliberate admin DB act after review (reset consumed), never
+-- an env/config side effect. Failed/unknown orders keep their slot.
+CREATE TABLE xpivot25_round(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ max_requests INTEGER NOT NULL DEFAULT 1 CHECK(max_requests>=0),
+ consumed INTEGER NOT NULL DEFAULT 0 CHECK(consumed>=0));
+INSERT INTO xpivot25_round(id,max_requests,consumed) VALUES(1,1,0);
+
+-- Reserve trigger: site budget is UNIFIED cumulative across every model
+-- (2.5 included, no exemption): sum of max(reserved,actual) for the day
+-- must stay <= 3000 fen. 2.5 additionally keeps its per-request reserve
+-- cap, the authorized cumulative 6750 fen hard cap, and the persistent
+-- round claim below. The xpivot 2.0 ¥5/day cap stays scoped to 2.0 only.
 DROP TRIGGER reserve;
 CREATE TRIGGER reserve AFTER INSERT ON wan_jobs BEGIN
  SELECT CASE WHEN NEW.state<>'queued' OR NEW.cost_mode<>'first_frame' OR NEW.day<>date('now','+8 hours')
@@ -69,25 +78,31 @@ CREATE TRIGGER reserve AFTER INSERT ON wan_jobs BEGIN
  OR (NEW.provider='xpivot' AND
      (SELECT count(*) FROM wan_jobs WHERE provider='xpivot' AND state NOT IN ('failed','completed'))>1)
  THEN RAISE(ABORT,'concurrency') END;
- SELECT CASE WHEN NEW.model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720')
-   THEN CASE WHEN NEW.reserved_cost_fen>CASE WHEN NEW.model_id='xpivot-seedance25-720' THEN 4500 ELSE 2250 END
-        -- Cumulative hard cap (authorized $7.5 total reserve = 6750 fen,
-        -- max 2 requests/day): sequential orders cannot bypass by
-        -- completing one at a time. Code-side budget/max-requests is stricter.
-        OR (SELECT coalesce(sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))),0)
-            FROM wan_jobs WHERE day=NEW.day
-            AND model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720'))>6750
-        OR (SELECT count(*) FROM wan_jobs WHERE day=NEW.day
-            AND model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720'))>2
-        THEN RAISE(ABORT,'budget') END
-   ELSE CASE WHEN NEW.reserved_cost_fen>CASE WHEN NEW.provider='xpivot' THEN 400 ELSE 800 END
- OR (SELECT sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))) FROM wan_jobs WHERE day=NEW.day
-     AND model_id NOT IN ('xpivot-seedance25-480','xpivot-seedance25-720'))>3000
- OR (NEW.provider='xpivot' AND
-     (SELECT sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen)))
+ SELECT CASE WHEN NEW.reserved_cost_fen>CASE
+        WHEN NEW.model_id='xpivot-seedance25-720' THEN 4500
+        WHEN NEW.model_id='xpivot-seedance25-480' THEN 2250
+        WHEN NEW.provider='xpivot' THEN 400 ELSE 800 END
+ -- Unified site cumulative budget: ALL models incl. 2.5, any state
+ -- (failed/unknown keep occupying budget; no refund-based reuse).
+ OR (SELECT coalesce(sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))),0)
+     FROM wan_jobs WHERE day=NEW.day)>3000
+ OR (NEW.model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720') AND
+     (SELECT coalesce(sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))),0)
+      FROM wan_jobs WHERE day=NEW.day
+      AND model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720'))>6750)
+ OR (NEW.provider='xpivot'
+     AND NEW.model_id NOT IN ('xpivot-seedance25-480','xpivot-seedance25-720') AND
+     (SELECT coalesce(sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))),0)
       FROM wan_jobs WHERE day=NEW.day AND provider='xpivot'
       AND model_id NOT IN ('xpivot-seedance25-480','xpivot-seedance25-720'))>500)
- THEN RAISE(ABORT,'budget') END END;
+ THEN RAISE(ABORT,'budget') END;
+ -- Atomic persistent round claim for 2.5 (rolls back with the statement
+ -- if a later check aborts, so a rejected order never burns the slot).
+ UPDATE xpivot25_round SET consumed=consumed+1
+  WHERE id=1 AND consumed<max_requests
+  AND NEW.model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720');
+ SELECT CASE WHEN NEW.model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720')
+  AND changes()<>1 THEN RAISE(ABORT,'budget') END;
  UPDATE users SET credits=credits-NEW.credits,frozen=frozen+NEW.credits
  WHERE id=NEW.user_id AND disabled=0 AND credits>=NEW.credits AND email_verified_at IS NOT NULL;
  SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'balance') END;
