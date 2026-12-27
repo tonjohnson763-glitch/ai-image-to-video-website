@@ -26,7 +26,7 @@ export default function ImagePage() {
   const [speed, setSpeed] = useState<"relax" | "fast">("relax");
   const [prompt, setPrompt] = useState(() =>
     typeof window === "undefined" ? "" :
-    (new URLSearchParams(window.location.search).get("prompt") ?? localStorage.getItem("assistant-prompt") ?? ""));
+    (new URLSearchParams(window.location.search).get("prompt") ?? ""));
   const [aspect, setAspect] = useState("9:16");
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);

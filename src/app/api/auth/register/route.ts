@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 // POST /api/auth/register：统一 202 防枚举，不自动登录；验证邮件入队（无发信密钥时待发）。
 import { NextRequest, NextResponse } from "next/server";
 import { isValidEmail, normalizeEmail, registerUser, verifyTurnstile } from "@/lib/auth";
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 const ACCEPTED = { ok: true, message: "如果该邮箱可以注册，验证邮件已发送（或待发），请查收后验证再登录使用付费功能" };
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const email = normalizeEmail(body.email);
@@ -25,3 +26,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });
   }
 }
+
+export const POST = privateApi(handlePOST);

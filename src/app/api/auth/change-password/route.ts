@@ -1,10 +1,11 @@
+import { privateApi } from "@/lib/private-api";
 // POST /api/auth/change-password：登录态改密，成功吊销全部会话（含当前），不自动登录。
 import { NextRequest, NextResponse } from "next/server";
 import { changePassword, clearCookieHeader, getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const user = await getCurrentUser(req).catch(() => null);
   if (!user) return NextResponse.json({ error: "请先登录" }, { status: 401 });
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -17,3 +18,5 @@ export async function POST(req: NextRequest) {
   res.headers.set("Set-Cookie", clearCookieHeader());
   return res;
 }
+
+export const POST = privateApi(handlePOST);

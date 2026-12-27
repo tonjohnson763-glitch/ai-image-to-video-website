@@ -1,10 +1,11 @@
+import { privateApi } from "@/lib/private-api";
 // POST /api/auth/forgot-password：统一 202 防枚举。
 import { NextRequest, NextResponse } from "next/server";
 import { isValidEmail, normalizeEmail, requestPasswordReset, verifyTurnstile } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const email = normalizeEmail(body.email);
   if (isValidEmail(email) && (await verifyTurnstile(req, body.turnstileToken))) {
@@ -15,3 +16,5 @@ export async function POST(req: NextRequest) {
     { status: 202 },
   );
 }
+
+export const POST = privateApi(handlePOST);

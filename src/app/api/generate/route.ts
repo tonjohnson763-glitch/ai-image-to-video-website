@@ -1,34 +1,30 @@
-// POST /api/generate：接收图片 + 提示词，创建一个生成任务。
-// 请求：multipart/form-data，字段 image（图片文件）、prompt、duration（5|10）、aspect（9:16|16:9）
-// 返回：{ id, mode: "mock" | "kling", status }
-// 之后前端用 GET /api/status/[id] 轮询进度。
-// 免费版限额说明：浏览器端用 localStorage 每天限 3 次（见首页）；
-// 服务端这里只做一个很粗的兜底——全站每天超过 200 个任务就拒绝，
-// 防止被刷爆。真正按用户限流要等账号系统 + D1/KV/Supabase 上线；服务端计数仅本 isolate 内有效。
-
+import { privateApi } from "@/lib/private-api";
+// HappyWan orders require verified accounts. Other video models remain demos.
 import { NextRequest, NextResponse } from "next/server";
-import { countTasksToday, createTask, updateTask } from "@/lib/tasks";
-import { isKlingConfigured, submitImage2Video } from "@/lib/kling";
-import { isSeedanceConfigured, submitSeedance } from "@/lib/seedance";
-import { isApimodelsConfigured, submitApimodelsSeedance } from "@/lib/apimodels";
-import { isBailianConfigured, submitBailianWan } from "@/lib/bailian";
+import { countTasksToday, createTask } from "@/lib/tasks";
+import { validSpec } from "@/lib/bailian";
+import { bindings, modelAdmissionReady, storage, unavailable } from "@/lib/paid-env";
+import { storageQuotaOk } from "@/lib/storage";
+import { validFrame } from "@/lib/frame";
+import { demoIdentity, disabled } from "@/lib/ownership";
+import { order } from "@/lib/paid";
 import { VIDEO_MODELS } from "@/lib/models";
+import { routeModel } from "@/lib/provider-router";
+import { xpivotUnavailable } from "@/lib/xpivot";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
+import { paidAccessAllowed } from "@/lib/paid-access";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
 
 const DAILY_SERVER_CAP = 200;
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     if (countTasksToday() >= DAILY_SERVER_CAP) {
-      return NextResponse.json(
-        { error: "今日全站生成量已满，请明天再试" },
-        { status: 429 },
-      );
+      return NextResponse.json({ error: "今日全站生成量已满，请明天再试" }, { status: 429 });
     }
 
     // 登录用户任务绑定 user_id 进云端历史；游客保持原样（每天 3 次浏览器限额）
@@ -40,8 +36,18 @@ export async function POST(req: NextRequest) {
     const durationRaw = String(form.get("duration") ?? "5");
     const aspectRaw = String(form.get("aspect") ?? "9:16");
     const modelId = String(form.get("model") ?? "seedance-2.5");
-    const modelDef = VIDEO_MODELS.find((m) => m.id === modelId) ?? VIDEO_MODELS[0];
+    const modelDef = VIDEO_MODELS.find((m) => m.id === modelId);
+    if (!modelDef) return NextResponse.json({ error: "未知模型" }, { status: 400 });
 
+    const fixed = modelId === "happywan-720" ? "720P" : "480P";
+    const resolution = String(form.get("resolution") ?? fixed);
+    if (["model", "resolution", "duration", "mode"].some((key) => form.getAll(key).length > 1))
+      return NextResponse.json({ error: "重复参数" }, { status: 400 });
+    if (
+      (modelDef.provider === "wan" || modelDef.provider === "xpivot") &&
+      (resolution !== fixed || !validSpec(resolution, Number(durationRaw)) || durationRaw !== "5")
+    )
+      return NextResponse.json({ error: "仅支持 480P / 720P 固定 5 秒" }, { status: 400 });
     if (!prompt) {
       return NextResponse.json({ error: "请填写画面描述（提示词）" }, { status: 400 });
     }
@@ -61,7 +67,12 @@ export async function POST(req: NextRequest) {
     if (mod.blocked) {
       await saveModerationLog(mod.category!, "video-generate", prompt);
       return NextResponse.json(
-        { error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel },
+        {
+          error: mod.message,
+          code: "moderation_blocked",
+          category: mod.category,
+          categoryLabel: mod.categoryLabel,
+        },
         { status: 400 },
       );
     }
@@ -71,75 +82,119 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: imgMod.error ?? "图片校验未通过" }, { status: 400 });
     }
 
-    // 按所选模型选后端：配了对应密钥才真生成，否则演示模式（不花钱）。
-    // Seedance 优先 APIMODELS 聚合（便宜、支付宝充值），无 Key 时火山官方备用。
+    if (
+      !(await validFrame(image)) ||
+      form.has("image_url") ||
+      form.has("img_url") ||
+      form.has("media") ||
+      form.getAll("image").length !== 1
+    )
+      return NextResponse.json(
+        { error: "仅支持单张 JPG、PNG 或 WebP，尺寸 240–8000 像素，最大 10MB" },
+        { status: 400 },
+      );
+    const intent = form.get("mode");
+    if (intent !== null && !["demo", "real", "xpivot"].includes(String(intent)))
+      return NextResponse.json({ error: "无效模式" }, { status: 400 });
+    // XuanShu never falls back to demo/mock: while unconnected (or when a
+    // demo is requested) it is explicitly unavailable, creates no task
+    // and deducts no credits.
+    if (modelDef.provider === "xpivot") {
+      const code = xpivotUnavailable() ?? (intent === "demo" ? "XPIVOT_UNAVAILABLE" : null);
+      if (code)
+        return NextResponse.json(
+          { code, error: "玄枢接入中，暂不可生成，未扣积分" },
+          { status: 503 },
+        );
+    }
+    if (intent === "xpivot" && modelDef.provider !== "xpivot")
+      return NextResponse.json({ error: "无效模式" }, { status: 400 });
+    if (intent === "real" && modelDef.provider !== "wan" && modelDef.provider !== "xpivot")
+      return NextResponse.json({ code: "GENERATION_UNAVAILABLE" }, { status: 503 });
     const mode =
-      modelDef.provider === "seedance" && isApimodelsConfigured() ? "apimodels"
-      : modelDef.provider === "seedance" && isSeedanceConfigured() ? "seedance"
-      : modelDef.provider === "kling" && isKlingConfigured() ? "kling"
-      : modelDef.provider === "wan" && isBailianConfigured() ? "bailian"
-      : "mock";
-    if (mode !== "mock") {
-      // 真实付费模型：必须登录且邮箱已验证（未验证/游客限制敏感操作）
+      modelDef.provider === "wan" && intent !== "demo"
+        ? "bailian"
+        : modelDef.provider === "xpivot" && intent !== "demo"
+          ? "xpivot"
+          : "mock";
+    if (await disabled(user)) return NextResponse.json({ error: "账号已禁用" }, { status: 403 });
+    if (mode === "bailian" || mode === "xpivot") {
       const gate = requireVerified(user);
-      if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
-    }
-    if (mode === "mock") {
-      // 演示模式：只建任务，进度由状态接口按创建时间现算，不用定时器。
-      const task = createTask({
-        prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
-        mode, imageName: image.name, model: modelDef.id,
-      });
-      await saveTaskToDb(task, user?.id ?? null);
-      return NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
-    }
-
-    // 真实模式（未实测）：先提交可灵拿到 providerTaskId，再建本地任务，
-    // 这样任务 id 里能编码 providerTaskId，状态查询不依赖后台轮询/同一 isolate。
-    try {
-      const buf = Buffer.from(await image.arrayBuffer());
-      const providerTaskId = mode === "apimodels"
-        ? await submitApimodelsSeedance({
-            imageBase64: buf.toString("base64"), imageMime: image.type || "image/jpeg",
-            prompt, duration: duration as 5 | 10,
-            flash: modelDef.id.includes("flash"),
-          })
-        : mode === "bailian"
-        ? await submitBailianWan({
-            imageBase64: buf.toString("base64"), imageMime: image.type || "image/jpeg",
-            prompt, duration: duration as 5 | 10, negativePrompt,
-          })
-        : mode === "seedance"
-        ? await submitSeedance({
-            imageBase64: buf.toString("base64"), imageMime: image.type || "image/jpeg",
-            prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
-            flash: modelDef.id.includes("flash"),
-          })
-        : await submitImage2Video({
-            imageBase64: buf.toString("base64"),
-            prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
+      if (gate || !user)
+        return NextResponse.json(
+          { error: gate?.error, code: gate?.code },
+          { status: gate?.status ?? 401 },
+        );
+      // Internal-test isolation: real orders default to allowlisted
+      // verified users only; empty allowlist denies all real orders.
+      // Public opening requires explicit PAID_ACCESS=public.
+      if (!paidAccessAllowed(user))
+        return NextResponse.json(
+          { code: "INTERNAL_ONLY", error: "真实生成内部测试中，暂未开放，未扣积分" },
+          { status: 403 },
+        );
+      const route = routeModel(modelId)!;
+      const code =
+        mode === "xpivot"
+          ? (xpivotUnavailable() ??
+            (!bindings()
+              ? "STORAGE_NOT_CONFIGURED"
+              : !(await modelAdmissionReady(bindings()!.DB, route.provider, route.priceModel, route.resolution).catch(() => false))
+                ? "GENERATION_UNAVAILABLE"
+                : null))
+          : await unavailable(route);
+      if (code) return NextResponse.json({ code, error: "真实生成暂不可用，未扣积分" }, { status: 503 });
+      // B2 free-tier guard: refuse new orders before freezing credits.
+      if (!(await storageQuotaOk(storage())))
+        return NextResponse.json({ code: "STORAGE_QUOTA", error: "存储额度已满，暂不可生成，未扣积分" }, { status: 503 });
+      const key = req.headers.get("Idempotency-Key") ?? "";
+      try {
+        const job = await order(
+          bindings()!,
+          user.id,
+          key,
+          {
+            imageBase64: Buffer.from(await image.arrayBuffer()).toString("base64"),
+            imageMime: image.type,
+            prompt,
             negativePrompt,
-          });
-      const task = createTask({
-        prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
-        mode, imageName: image.name, providerTaskId, model: modelDef.id,
-      });
-      await saveTaskToDb(task, user?.id ?? null);
-      return NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
-    } catch (e) {
-      const task = createTask({
-        prompt, duration: duration as 5 | 10, aspect: aspect as "9:16" | "16:9",
-        mode, imageName: image.name, model: modelDef.id,
-      });
-      const failedTask = updateTask(task.id, {
-        status: "failed",
-        error: e instanceof Error ? e.message : "提交给模型服务时出错",
-      });
-      await saveTaskToDb(failedTask ?? task, user?.id ?? null);
-      return NextResponse.json({ id: task.id, mode, status: "failed" });
+            resolution,
+            duration: 5,
+          },
+          Number(form.get("expectedCredits")),
+          { provider: route.provider, priceModel: route.priceModel },
+        );
+        return NextResponse.json({ id: job.id, status: job.state, mode, credits: job.credits });
+      } catch (e) {
+        const errors: Record<string, [number, string]> = {
+          concurrency: [429, "并发任务已满，请等待上一任务结束"],
+          paused: [503, "模型暂停，等待核查"],
+          invalid: [400, "缺少有效请求编号"],
+          conflict: [409, "价格或请求已变更，请刷新确认"],
+          budget: [429, "今日预算已用完"],
+          balance: [402, "可用积分不足"],
+        };
+        const [status, error] = errors[e instanceof Error ? e.message : ""] ?? [503, "提交异常，请重试"];
+        return NextResponse.json({ error }, { status });
+      }
     }
-  } catch (e) {
-    console.error("POST /api/generate 出错：", e);
+    const task = createTask({
+      prompt,
+      duration,
+      aspect,
+      mode,
+      imageName: image.name,
+      model: modelDef.id,
+    });
+    const identity = await demoIdentity(req, user);
+    task.userId = identity.id;
+    await saveTaskToDb(task, task.userId);
+    const response = NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
+    if (identity.cookie) response.headers.append("Set-Cookie", identity.cookie);
+    return response;
+  } catch {
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });
   }
 }
+
+export const POST = privateApi(handlePOST);

@@ -1,3 +1,5 @@
+import { privateApi } from "@/lib/private-api";
+import { deliveryReady, resources } from "@/lib/paid-env";
 // GET /api/history：登录用户的云端生成历史（最近 50 条，跨设备）。
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
@@ -5,25 +7,68 @@ import { listUserTasks } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const user = await getCurrentUser(req).catch(() => null);
   if (!user) {
     return NextResponse.json({ error: "请先登录" }, { status: 401 });
   }
   const tasks = await listUserTasks(user.id);
+  const db = resources()?.DB;
+  const ready = await deliveryReady(db).catch(() => null);
+  if (ready === null) return NextResponse.json({ error: "历史记录暂不可用" }, { status: 503 });
+  const paid =
+    db && ready
+      ? (
+          await db
+            .prepare(
+              "SELECT id,created,resolution,state,video_expires_at,provider,model_id FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
+            )
+            .bind(user.id)
+            .all<{
+              id: string;
+              created: number;
+              resolution: string;
+              state: string;
+              video_expires_at: number | null;
+              provider: string; model_id: string;
+            }>()
+        ).results
+      : [];
   return NextResponse.json({
-    items: tasks.map((t) => ({
-      id: t.id,
-      prompt: t.prompt,
-      duration: t.duration,
-      aspect: t.aspect,
-      mode: t.mode,
-      model: t.model ?? null,
-      status: t.status,
-      progress: t.progress,
-      videoUrl: t.videoUrl,
-      error: t.error,
-      createdAt: t.createdAt,
-    })),
+    items: [
+      ...paid.map((t) => ({
+        id: t.id,
+        createdAt: new Date(t.created * 1000).toISOString(),
+        expiresAt: t.video_expires_at,
+        videoUrl:
+          t.state === "completed" && t.video_expires_at && t.video_expires_at * 1000 > Date.now()
+            ? `/api/status/${t.id}?download=1`
+            : null,
+        duration: 5,
+        mode: t.provider === "xpivot" ? "XuanShu" : "HappyWan",
+        model: t.provider === "xpivot" ? (t.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : "xpivot-seedance-480") : t.resolution === "720P" ? "happywan-720" : "happywan480",
+        prompt: t.resolution,
+        status: t.state,
+      })),
+      ...tasks
+        .filter((t) => t.mode !== "bailian" && t.mode !== "xpivot")
+        .map((t) => ({
+          id: t.id,
+          prompt: t.prompt,
+          duration: t.duration,
+          aspect: t.aspect,
+          mode: t.mode,
+          model: t.model ?? null,
+          status: t.status,
+          progress: t.progress,
+          videoUrl: t.videoUrl,
+          error: t.error,
+          createdAt: t.createdAt,
+        })),
+    ]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 50),
   });
 }
+
+export const GET = privateApi(handleGET);

@@ -9,7 +9,7 @@
 // D1 / KV / Supabase 等持久化存储，并做按用户隔离、鉴权和备份。
 
 export type TaskStatus = "queued" | "processing" | "completed" | "failed";
-export type TaskMode = "mock" | "kling" | "seedance" | "apimodels" | "bailian";
+export type TaskMode = "mock" | "kling" | "seedance" | "apimodels" | "bailian" | "xpivot";
 
 export interface Task {
   id: string;

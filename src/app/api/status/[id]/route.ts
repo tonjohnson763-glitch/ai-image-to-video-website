@@ -1,3 +1,4 @@
+import { privateApi } from "@/lib/private-api";
 // GET /api/status/[id]：查询一个任务的状态。
 // 演示模式：按创建时间现算进度（约 25 秒完成），不用后台定时器。
 // 真实模式：每次轮询实时查询一次可灵，不用后台轮询循环（未实测，无密钥）。
@@ -9,16 +10,25 @@ import { mockState } from "@/lib/mock";
 import { queryKlingTask } from "@/lib/kling";
 import { querySeedanceTask } from "@/lib/seedance";
 import { queryApimodelsTask } from "@/lib/apimodels";
-import { queryBailianTask } from "@/lib/bailian";
+import { getCurrentUser } from "@/lib/auth";
+import { owns } from "@/lib/ownership";
+import { deliveryReady, resources, storage } from "@/lib/paid-env";
 import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
 
 function respond(task: Task) {
   return NextResponse.json({
-    id: task.id, status: task.status, progress: task.progress,
-    videoUrl: task.videoUrl, error: task.error, prompt: task.prompt,
-    duration: task.duration, aspect: task.aspect, mode: task.mode, model: task.model ?? null,
+    id: task.id,
+    status: task.status,
+    progress: task.progress,
+    videoUrl: task.videoUrl,
+    error: task.error,
+    prompt: task.prompt,
+    duration: task.duration,
+    aspect: task.aspect,
+    mode: task.mode,
+    model: task.model ?? null,
     createdAt: task.createdAt,
   });
 }
@@ -33,11 +43,61 @@ async function persist(id: string, patch: Partial<Task>, fallback: Task): Promis
 }
 
 // 注意：本版 Next.js 里动态路由的 params 是 Promise，必须 await。
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (id.startsWith("bailian.")) return new Response(null, { status: 404 });
+  if (id.startsWith("hw-") || id.startsWith("xp-")) {
+    const user = await getCurrentUser(_req);
+    const env = resources();
+    if (user && !(await deliveryReady(env.DB).catch(() => false)))
+      return new Response(null, { status: 503 });
+    const job =
+      user &&
+      env.DB &&
+      (await env.DB.prepare(
+        "SELECT state,created,resolution,video_expires_at,provider,model_id FROM wan_jobs WHERE id=? AND user_id=?",
+      )
+        .bind(id, user.id)
+        .first<{
+          state: string;
+          resolution: string;
+          created: number;
+          video_expires_at: number | null;
+          provider: string; model_id: string;
+        }>());
+    if (!job) return new Response(null, { status: 404 });
+    const complete = job.state === "completed";
+    const expired = complete && (!job.video_expires_at || job.video_expires_at * 1000 <= Date.now());
+    if (_req.nextUrl.searchParams.has("download")) {
+      if (expired) return new Response(null, { status: 410 });
+      const file = complete && (await storage()?.get(id + ".mp4"));
+      if (!file) return new Response(null, { status: 404 });
+      return new Response(file.body, {
+        headers: {
+          "Content-Type": "video/mp4",
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    return NextResponse.json({
+      id,
+      mode: job.provider === "xpivot" ? "xpivot" : "bailian",
+      model: job.provider === "xpivot" ? (job.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : "xpivot-seedance-480") : job.resolution === "720P" ? "happywan-720" : "happywan480",
+      duration: 5,
+      status:
+        job.state === "unknown"
+          ? "unknown"
+          : complete || job.state === "failed"
+            ? job.state
+            : "processing",
+      progress: complete ? 100 : 45,
+      createdAt: new Date(job.created * 1000).toISOString(),
+      expiresAt: job.video_expires_at,
+      videoUrl: complete && !expired ? `/api/status/${id}?download=1` : null,
+      error: job.state === "failed" ? "生成失败，积分已退还" : null,
+    });
+  }
   let task = getTask(id);
   // 内存里没有、或只有从 id 还原的任务壳（prompt 为空）时，先查数据库拿完整记录
   if (!task || !task.prompt) {
@@ -47,6 +107,8 @@ export async function GET(
   if (!task) {
     return NextResponse.json({ error: "找不到这个任务" }, { status: 404 });
   }
+  const owner = await getCurrentUser(_req);
+  if (!(await owns(_req, owner, task))) return new Response(null, { status: 404 });
   if (task.status === "completed" || task.status === "failed") return respond(task);
 
   if (task.mode === "mock") {
@@ -65,16 +127,21 @@ export async function GET(
     return respond(await persist(id, failed, task));
   }
   try {
-    const r = task.mode === "apimodels"
-      ? await queryApimodelsTask(task.providerTaskId)
-      : task.mode === "bailian"
-      ? await queryBailianTask(task.providerTaskId)
-      : task.mode === "seedance"
-      ? await querySeedanceTask(task.providerTaskId, (task.model ?? "").includes("flash"))
-      : await queryKlingTask(task.providerTaskId);
+    const r =
+      task.mode === "apimodels"
+        ? await queryApimodelsTask(task.providerTaskId)
+        : task.mode === "bailian"
+          ? { status: "failed" as const, videoUrl: null, error: "旧任务不可用" }
+          : task.mode === "seedance"
+            ? await querySeedanceTask(task.providerTaskId, (task.model ?? "").includes("flash"))
+            : await queryKlingTask(task.providerTaskId);
     if (r.status === "completed") {
-      const done = { status: "completed" as const, progress: 100, videoUrl: r.videoUrl,
-        error: r.videoUrl ? null : "模型服务返回成功但没有视频地址" };
+      const done = {
+        status: "completed" as const,
+        progress: 100,
+        videoUrl: r.videoUrl,
+        error: r.videoUrl ? null : "模型服务返回成功但没有视频地址",
+      };
       return respond(await persist(id, done, task));
     }
     if (r.status === "failed") {
@@ -86,8 +153,12 @@ export async function GET(
     const processing = { status: "processing" as const, progress };
     return respond(await persist(id, processing, task));
   } catch (e) {
-    const failed = { status: "failed" as const,
-      error: e instanceof Error ? e.message : "查询模型任务时出错" };
+    const failed = {
+      status: "failed" as const,
+      error: e instanceof Error ? e.message : "查询模型任务时出错",
+    };
     return respond(await persist(id, failed, task));
   }
 }
+
+export const GET = privateApi(handleGET);

@@ -1,13 +1,20 @@
+// Production delivery config. Object storage defaults to Backblaze B2
+// (free tier, no card; B2_* secrets) — no R2 binding required. R2 remains
+// optional: re-add an r2_buckets VIDEOS binding to override B2.
+// Queue keylife-wan must exist before deploy. Preview inherits nothing.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "ai-image-to-video-website",
-  "main": ".open-next/worker.js",
+  "main": "worker.js",
   "compatibility_date": "2026-12-11",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  "previews": {},
   "observability": {
     "enabled": true
   },
@@ -18,5 +25,25 @@
       "database_id": "06ce39e2-f086-45d0-a39d-876d706a8eca",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "WAN_QUEUE",
+        "queue": "keylife-wan"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "keylife-wan",
+        "max_batch_size": 1,
+        "max_retries": 5
+      }
+    ]
+  },
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  }
 }
