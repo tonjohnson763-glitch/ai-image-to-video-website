@@ -66,7 +66,7 @@ async function handleGET(req: Request) {
   const xpivotReadyAny = videoModels.some((m) => m.provider === "xpivot" && m.enabled);
   // E-5.4A: top-level mode must recognize XuanShu-only deployments too;
   // previously xpivot-only still reported mock/演示模式.
-  const top = topLevelMode(wanReadyAny, xpivotReadyAny);
+  const top = topLevelMode(wanReadyAny, xpivotReadyAny, evaRealEnabled() || evaRequestRealEnabled());
   return NextResponse.json({
     mode: top.mode,
     label: top.label,

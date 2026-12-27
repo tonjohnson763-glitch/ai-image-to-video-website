@@ -93,8 +93,8 @@ export function defaultResolution(modelId:string): string {
 // 生成开关默认关闭（enabled 由 /api/mode 判定），未接密钥不扣积分。
 export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
   const res = "720P" in m.rates ? "720P" : Object.keys(m.rates)[0];
-  const perSec = m.rates[res] * 18;
-  const byRes = Object.fromEntries(Object.entries(m.rates).map(([r,rate])=>[r, rate*18]));
+  const perSec = Math.round(m.rates[res] * 18 * 10000) / 10000;
+  const byRes = Object.fromEntries(Object.entries(m.rates).map(([r,rate])=>[r, Math.round(rate*18*10000)/10000]));
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "second" as const,
     desc: `EVA按秒 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 已开放`,

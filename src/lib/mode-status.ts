@@ -1,13 +1,16 @@
 // Top-level mode label shared by /api/mode and the admin overview (E-5.4A).
 // Pure functions: callers decide per-provider readiness; this only maps the
 // combination to a stable mode/label pair. No secrets, no env reads here.
-export type TopLevelMode = "mock" | "bailian" | "xpivot" | "multi";
+export type TopLevelMode = "mock" | "bailian" | "xpivot" | "eva" | "multi";
 
 export function topLevelMode(
   wanReady: boolean,
   xpivotReady: boolean,
+  evaReady = false,
 ): { mode: TopLevelMode; label: string } {
-  if (wanReady && xpivotReady) return { mode: "multi", label: "多模型可用" };
+  const ready = [wanReady, xpivotReady, evaReady].filter(Boolean).length;
+  if (ready > 1) return { mode: "multi", label: "多模型可用" };
+  if (evaReady) return { mode: "eva", label: "EVA 多模型 · 内测" };
   if (xpivotReady) return { mode: "xpivot", label: "玄枢 Seedance · 5 秒" };
   if (wanReady) return { mode: "bailian", label: "HappyWan · 5 秒" };
   return { mode: "mock", label: "演示模式" };

@@ -26,7 +26,12 @@ async function handlePOST(req: NextRequest) {
   const credits = evaImageQuoteCredits(model)!;
   const db = bindings()?.DB;
   if (!db || !user) return NextResponse.json({ error: "服务未就绪" }, { status: 503 });
-  const ref = "eva-img-" + crypto.randomUUID();
+  const idem = (req.headers.get("Idempotency-Key") || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  const ref = idem ? `eva-img-${user.id}-${idem}` : "eva-img-" + crypto.randomUUID();
+  if (idem) {
+    const dup = await db.prepare("SELECT ref FROM credit_ledger WHERE ref=?").bind(ref).first();
+    if (dup) return NextResponse.json({ error: "重复提交，已拦截未重复扣费", code: "duplicate" }, { status: 409 });
+  }
   try {
     await db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'remove',?,?)")
       .bind(user.id, ref, credits, model).run();

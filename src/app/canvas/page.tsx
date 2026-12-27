@@ -147,7 +147,7 @@ const uploadPosRef = useRef<{ x: number; y: number} | null>(null);
 
 const { nodes, edges, viewport} = state;
 const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
-const anyReal = providers.xpivot || providers.bailian;
+const anyReal = providers.xpivot || providers.bailian || providers.eva;
 
 useEffect(() => {
 fetch("/api/mode").then((r) => r.json())

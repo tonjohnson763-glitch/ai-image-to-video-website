@@ -46,7 +46,7 @@ async function persist(id: string, patch: Partial<Task>, fallback: Task): Promis
 async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (id.startsWith("bailian.")) return new Response(null, { status: 404 });
-  if (id.startsWith("hw-") || id.startsWith("xp-")) {
+  if (id.startsWith("hw-") || id.startsWith("xp-") || id.startsWith("eva-")) {
     const user = await getCurrentUser(_req);
     const env = resources();
     if (user && !(await deliveryReady(env.DB).catch(() => false)))
@@ -82,8 +82,8 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
     }
     return NextResponse.json({
       id,
-      mode: job.provider === "xpivot" ? "xpivot" : "bailian",
-      model: job.provider === "xpivot" ? (job.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : job.model_id?.startsWith("xpivot-seedance25-") ? job.model_id : "xpivot-seedance-480") : job.resolution === "720P" ? "happywan-720" : "happywan480",
+      mode: job.provider === "xpivot" ? "xpivot" : job.provider === "eva" ? "eva" : "bailian",
+      model: job.provider === "eva" ? job.model_id : job.provider === "xpivot" ? (job.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : job.model_id?.startsWith("xpivot-seedance25-") ? job.model_id : "xpivot-seedance-480") : job.resolution === "720P" ? "happywan-720" : "happywan480",
       duration: job.duration,
       aspect: job.aspect,
       status:
