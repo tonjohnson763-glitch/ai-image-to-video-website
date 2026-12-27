@@ -39,7 +39,7 @@ async function handlePOST(req: NextRequest) {
     const modelDef = VIDEO_MODELS.find((m) => m.id === modelId);
     if (!modelDef) return NextResponse.json({ error: "未知模型" }, { status: 400 });
 
-    const fixed = modelId === "happywan-720" ? "720P" : "480P";
+    const fixed = routeModel(modelId)?.resolution ?? (modelId === "happywan-720" ? "720P" : "480P");
     const resolution = String(form.get("resolution") ?? fixed);
     if (["model", "resolution", "duration", "mode"].some((key) => form.getAll(key).length > 1))
       return NextResponse.json({ error: "重复参数" }, { status: 400 });

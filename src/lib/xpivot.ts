@@ -114,9 +114,23 @@ export function xpivot25BudgetFen() {
   const n = Number(process.env.XPIVOT25_BUDGET_FEN || 0);
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
+// One request per round by default; raising it is a deliberate config act.
+export function xpivot25MaxRequests() {
+  const n = Number(process.env.XPIVOT25_MAX_REQUESTS || 1);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+// Independent token: 2.5 never uses XPIVOT_API_KEY and vice versa, so a
+// limited 2.5 token caps exposure even if 2.0 switches are on.
+export function xpivot25TransportEnabled() {
+  return process.env.XPIVOT25_ENABLED === "true"
+    && Boolean(process.env.XPIVOT25_API_KEY?.trim()) && xpivotBaseUrl() !== null;
+}
+export function xpivot25AdmissionOpen() {
+  return process.env.XPIVOT25_ADMISSION === "open";
+}
 export function xpivot25RealEnabled() {
-  return xpivotRealEnabled() && process.env.XPIVOT25_ENABLED === "true"
-    && process.env.XPIVOT25_ADMISSION === "open" && xpivot25BudgetFen() > 0;
+  return xpivot25TransportEnabled() && xpivot25AdmissionOpen()
+    && xpivot25BudgetFen() > 0 && xpivot25MaxRequests() > 0;
 }
 export function xpivotUnavailable(priceModel?: string | null): string | null {
   if (isXpivot25(priceModel) && !xpivotMockEnabled() && !xpivot25RealEnabled())
@@ -138,13 +152,13 @@ export interface VideoProviderAdapter {
     imageUrl?: string;
     audioUrl?: string;
   }): Promise<string>;
-  query(providerId: string): Promise<
+  query(providerId: string, priceModel?: string): Promise<
     | { status: "processing" }
     | { status: "failed" }
     | { status: "unknown" }
     | { status: "completed"; videoUrl: string }
   >;
-  download(videoUrl: string): Promise<Uint8Array>;
+  download(videoUrl: string, priceModel?: string): Promise<Uint8Array>;
 }
 
 function validateSpec(input: { resolution: string; duration: number; priceModel?: string }) {
@@ -175,11 +189,16 @@ export const mockXpivotAdapter: VideoProviderAdapter = {
   },
 };
 
-function authHeaders() {
+function authHeaders(priceModel?: string) {
+  const key = isXpivot25(priceModel)
+    ? process.env.XPIVOT25_API_KEY : process.env.XPIVOT_API_KEY;
   return {
-    Authorization: `Bearer ${process.env.XPIVOT_API_KEY!.trim()}`,
+    Authorization: `Bearer ${key!.trim()}`,
     "Content-Type": "application/json",
   };
+}
+function transportFor(priceModel?: string) {
+  return isXpivot25(priceModel) ? xpivot25TransportEnabled() : xpivotTransportEnabled();
 }
 export function xpivotDownloadUrl(raw: string): URL {
   const url = new URL(raw);
@@ -198,13 +217,13 @@ export function xpivotDownloadUrl(raw: string): URL {
 }
 export const realXpivotAdapter: VideoProviderAdapter = {
   async submit(input) {
-    if (!xpivotRealEnabled()) throw Error("disabled");
-    if (isXpivot25(input.priceModel) && !xpivot25RealEnabled()) throw Error("disabled");
+    if (isXpivot25(input.priceModel) ? !xpivot25RealEnabled() : !xpivotRealEnabled())
+      throw Error("disabled");
     validateSpec(input);
     if (!input.imageBase64 || !input.prompt) throw Error("invalid input");
     const res = await fetch(`${xpivotBaseUrl()}/video/generations`, {
       method: "POST",
-      headers: authHeaders(),
+      headers: authHeaders(input.priceModel),
       body: JSON.stringify({
         model: xpivotUpstreamModel(input.priceModel),
         prompt: input.prompt,
@@ -223,11 +242,11 @@ export const realXpivotAdapter: VideoProviderAdapter = {
     if (typeof id !== "string" || !id) throw Error("submit failed");
     return id;
   },
-  async query(providerId) {
-    if (!xpivotTransportEnabled()) throw Error("disabled");
+  async query(providerId, priceModel) {
+    if (!transportFor(priceModel)) throw Error("disabled");
     const res = await fetch(
       `${xpivotBaseUrl()}/video/generations/${encodeURIComponent(providerId)}`,
-      { headers: authHeaders(), signal: AbortSignal.timeout(60000) },
+      { headers: authHeaders(priceModel), signal: AbortSignal.timeout(60000) },
     );
     if (res.status === 404) return { status: "unknown" };
     if (!res.ok) throw Error("query failed");
@@ -247,8 +266,8 @@ export const realXpivotAdapter: VideoProviderAdapter = {
     }
     return { status: "unknown" };
   },
-  async download(videoUrl) {
-    if (!xpivotTransportEnabled()) throw Error("disabled");
+  async download(videoUrl, priceModel) {
+    if (!transportFor(priceModel)) throw Error("disabled");
     const url = xpivotDownloadUrl(videoUrl);
     const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
     if (res.status === 401 || res.status === 403 || res.status === 410) throw Error("expired");

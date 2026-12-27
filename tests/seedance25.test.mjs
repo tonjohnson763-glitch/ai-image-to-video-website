@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 registerHooks({ resolve(name, ctx, next) {
-  return next(["./xpivot", "./provider-router"].includes(name) ? name + ".ts" : name, ctx);
+  return next(["./xpivot", "./provider-router", "./bailian", "./paid"].includes(name) ? name + ".ts" : name, ctx);
 }});
 const xp = await import("../src/lib/xpivot.ts");
 const { routeModel } = await import("../src/lib/provider-router.ts");
@@ -60,4 +60,60 @@ test("2.5 mock submit validates spec, no real call", async () => {
   await assert.rejects(xp.mockXpivotAdapter.submit({ imageBase64: "AA==", imageMime: "image/png",
     prompt: "t", resolution: "480P", duration: 5, priceModel: "unknown" }), /unknown/);
   delete process.env.XPIVOT_MOCK;
+});
+
+const { order } = await import("../src/lib/paid.ts");
+function envFor(d) {
+  const files = new Map();
+  return { DB: { prepare(sql) { const s = d.prepare(sql); return {
+      bind: (...a) => ({ all: async () => ({ results: s.all(...a) }),
+        first: async () => s.get(...a), run: async () => s.run(...a) }),
+      all: async () => ({ results: s.all() }), first: async () => s.get(), run: async () => s.run() }; } },
+    VIDEOS: { put: async (k, v) => files.set(k, v), get: async () => null, delete: async () => {} },
+    WAN_QUEUE: { send: async () => {} } };
+}
+const inp = (resolution) => ({ imageBase64: "AA==", imageMime: "image/png", prompt: "t", resolution, duration: 5 });
+
+test("2.5 independent token: 2.0 key never enables 2.5", () => {
+  for (const k of ["XPIVOT_ENABLED","XPIVOT_ADMISSION","XPIVOT_API_KEY","XPIVOT25_ENABLED","XPIVOT25_ADMISSION","XPIVOT25_API_KEY","XPIVOT25_BUDGET_FEN","XPIVOT25_MAX_REQUESTS","XPIVOT_MOCK"])
+    delete process.env[k];
+  process.env.XPIVOT_ENABLED = "true"; process.env.XPIVOT_ADMISSION = "open";
+  process.env.XPIVOT_API_KEY = "k20"; process.env.XPIVOT25_ENABLED = "true";
+  process.env.XPIVOT25_ADMISSION = "open"; process.env.XPIVOT25_BUDGET_FEN = "2250";
+  assert.equal(xp.xpivot25RealEnabled(), false); // no independent token
+  process.env.XPIVOT25_API_KEY = "k25";
+  assert.equal(xp.xpivot25RealEnabled(), true);
+  assert.equal(xp.xpivot25MaxRequests(), 1); // one per round default
+});
+
+test("2.5 cumulative budget + one-per-round + 720 snapshot", async () => {
+  const d = db();
+  d.exec(`UPDATE model_prices SET enabled=1 WHERE model LIKE 'xpivot-seedance25%';
+    INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
+    VALUES ('a','a','','','','yes',5000)`);
+  const env = envFor(d);
+  delete process.env.XPIVOT_MOCK;
+  process.env.XPIVOT25_BUDGET_FEN = "2250"; delete process.env.XPIVOT25_MAX_REQUESTS;
+  const j = await order(env, "a", "key-25-0000000001", inp("480P"), 450,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-480" });
+  assert.equal(j.billing_type, "per_request");
+  assert.equal(j.billing_currency, "USD");
+  assert.equal(j.unit_cost_minor, 250);
+  assert.equal(j.upstream_model_id, "seedance-2.5-480p");
+  d.exec("UPDATE wan_jobs SET state='failed',reason='not_submitted'");
+  // Sequential second order must not bypass cumulative/one-per-round.
+  await assert.rejects(order(env, "a", "key-25-0000000002", inp("480P"), 450,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-480" }), /budget/);
+  // 720 chain: raise round budget/cap, snapshot frozen at order time.
+  process.env.XPIVOT25_BUDGET_FEN = "6750"; process.env.XPIVOT25_MAX_REQUESTS = "2";
+  const j2 = await order(env, "a", "key-25-0000000003", inp("720P"), 900,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-720" });
+  assert.equal(j2.resolution, "720P");
+  assert.equal(j2.unit_cost_minor, 500);
+  assert.equal(j2.upstream_model_id, "seedance-2.5-720p");
+  d.exec("UPDATE model_prices SET unit_cost_minor=999 WHERE model='xpivot-seedance25-720'");
+  assert.equal(d.prepare("SELECT unit_cost_minor n FROM wan_jobs WHERE id=?").get(j2.id).n, 500);
+  await assert.rejects(order(env, "a", "key-25-0000000004", inp("480P"), 450,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-720" }), /invalid/);
+  d.close();
 });

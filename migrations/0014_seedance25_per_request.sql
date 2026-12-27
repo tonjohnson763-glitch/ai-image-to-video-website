@@ -9,6 +9,12 @@ ALTER TABLE model_prices ADD COLUMN billing_currency TEXT NOT NULL DEFAULT 'CNY'
 ALTER TABLE model_prices ADD COLUMN unit_cost_minor INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE model_prices ADD COLUMN fx_rate_bps INTEGER NOT NULL DEFAULT 10000;
 ALTER TABLE model_prices ADD COLUMN upstream_model_id TEXT NOT NULL DEFAULT '';
+-- Order snapshot: billing terms frozen at order time, immune to price edits.
+ALTER TABLE wan_jobs ADD COLUMN billing_type TEXT NOT NULL DEFAULT 'per_second';
+ALTER TABLE wan_jobs ADD COLUMN billing_currency TEXT NOT NULL DEFAULT 'CNY';
+ALTER TABLE wan_jobs ADD COLUMN unit_cost_minor INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wan_jobs ADD COLUMN fx_rate_bps INTEGER NOT NULL DEFAULT 10000;
+ALTER TABLE wan_jobs ADD COLUMN upstream_model_id TEXT NOT NULL DEFAULT '';
 
 INSERT INTO model_prices(model,resolution,duration,credits,legacy_reserve_fen,
  input_rate_fen,output_rate_fen,estimated_input_seconds,overhead_bps,price_version,
@@ -53,8 +59,10 @@ CREATE TRIGGER reserve AFTER INSERT ON wan_jobs BEGIN
  AND input_rate_fen=NEW.input_rate_fen AND output_rate_fen=NEW.output_rate_fen AND price_version=NEW.price_version
  AND overhead_bps=NEW.overhead_bps AND estimated_input_seconds=NEW.estimated_input_seconds
  AND estimated_model_cost_fen=NEW.estimated_model_cost_fen AND estimated_cost_fen=NEW.estimated_cost_fen
- AND estimated_cost_fen=NEW.reserved_cost_fen) THEN RAISE(ABORT,'quote') END;
+ AND estimated_cost_fen=NEW.reserved_cost_fen AND billing_type=NEW.billing_type AND billing_currency=NEW.billing_currency AND unit_cost_minor=NEW.unit_cost_minor AND fx_rate_bps=NEW.fx_rate_bps AND upstream_model_id=NEW.upstream_model_id) THEN RAISE(ABORT,'quote') END;
  SELECT CASE WHEN NEW.provider='happywan' AND (SELECT paused FROM wan_health WHERE id=1)=1
+ THEN RAISE(ABORT,'paused') END;
+ SELECT CASE WHEN NEW.provider='xpivot' AND (SELECT paused FROM xpivot_health WHERE id=1)=1
  THEN RAISE(ABORT,'paused') END;
  SELECT CASE WHEN (SELECT count(*) FROM wan_jobs WHERE state NOT IN ('failed','completed'))>2
  OR (SELECT count(*) FROM wan_jobs WHERE user_id=NEW.user_id AND state NOT IN ('failed','completed'))>1
@@ -63,6 +71,14 @@ CREATE TRIGGER reserve AFTER INSERT ON wan_jobs BEGIN
  THEN RAISE(ABORT,'concurrency') END;
  SELECT CASE WHEN NEW.model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720')
    THEN CASE WHEN NEW.reserved_cost_fen>CASE WHEN NEW.model_id='xpivot-seedance25-720' THEN 4500 ELSE 2250 END
+        -- Cumulative hard cap (authorized $7.5 total reserve = 6750 fen,
+        -- max 2 requests/day): sequential orders cannot bypass by
+        -- completing one at a time. Code-side budget/max-requests is stricter.
+        OR (SELECT coalesce(sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))),0)
+            FROM wan_jobs WHERE day=NEW.day
+            AND model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720'))>6750
+        OR (SELECT count(*) FROM wan_jobs WHERE day=NEW.day
+            AND model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720'))>2
         THEN RAISE(ABORT,'budget') END
    ELSE CASE WHEN NEW.reserved_cost_fen>CASE WHEN NEW.provider='xpivot' THEN 400 ELSE 800 END
  OR (SELECT sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))) FROM wan_jobs WHERE day=NEW.day
