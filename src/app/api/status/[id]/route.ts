@@ -55,12 +55,12 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
       user &&
       env.DB &&
       (await env.DB.prepare(
-        "SELECT state,created,resolution,video_expires_at,provider,model_id FROM wan_jobs WHERE id=? AND user_id=?",
+        "SELECT state,created,resolution,duration,aspect,video_expires_at,provider,model_id FROM wan_jobs WHERE id=? AND user_id=?",
       )
         .bind(id, user.id)
         .first<{
           state: string;
-          resolution: string;
+          resolution: string; duration: number; aspect: string;
           created: number;
           video_expires_at: number | null;
           provider: string; model_id: string;
@@ -84,7 +84,8 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
       id,
       mode: job.provider === "xpivot" ? "xpivot" : "bailian",
       model: job.provider === "xpivot" ? (job.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : job.model_id?.startsWith("xpivot-seedance25-") ? job.model_id : "xpivot-seedance-480") : job.resolution === "720P" ? "happywan-720" : "happywan480",
-      duration: 5,
+      duration: job.duration,
+      aspect: job.aspect,
       status:
         job.state === "unknown"
           ? "unknown"

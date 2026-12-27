@@ -291,8 +291,8 @@ function rowToTask(row: TaskRow): Task {
   return {
     id: row.id,
     prompt: row.prompt ?? "",
-    duration: row.duration === 10 ? 10 : 5,
-    aspect: row.aspect === "16:9" ? "16:9" : "9:16",
+    duration: Number.isSafeInteger(row.duration) && row.duration >= 4 && row.duration <= 30 ? row.duration : 5,
+    aspect: ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "adaptive"].includes(row.aspect) ? row.aspect : "9:16",
     mode: (["mock", "kling", "seedance", "apimodels", "bailian"].includes(row.mode) ? row.mode : "mock") as TaskMode,
     status: (["queued", "processing", "completed", "failed"].includes(row.status)
       ? row.status
@@ -350,8 +350,8 @@ function mapHotPrompt(row: HotPromptRow): HotPrompt {
     sourceUrl: row.source_url ?? "",
     posterUrl: row.poster_url ?? "",
     prompt: (row.prompt ?? "").slice(0, 500),
-    duration: row.duration === 5 ? 5 : 10,
-    aspect: row.aspect === "16:9" ? "16:9" : "9:16",
+    duration: row.duration && row.duration >= 4 && row.duration <= 30 ? row.duration : 10,
+    aspect: row.aspect && ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "adaptive"].includes(row.aspect) ? row.aspect : "9:16",
     uses: row.uses ?? 0,
     tag: row.tag ?? "GitHub热门",
     modelId: row.model_id ?? "seedance-2.5",

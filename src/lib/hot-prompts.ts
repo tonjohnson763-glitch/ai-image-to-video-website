@@ -12,8 +12,8 @@ export interface HotPrompt {
   sourceUrl: string;
   posterUrl: string;
   prompt: string;
-  duration: 5 | 10;
-  aspect: "9:16" | "16:9";
+  duration: number;
+  aspect: string;
   uses: number;
   tag: string;
   modelId: string;

@@ -44,6 +44,7 @@ export async function paidSchemaReady(db: Bindings["DB"] | undefined) {
     AND EXISTS(SELECT 1 FROM pragma_table_info('model_prices') WHERE name='enabled')
     AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='billing_type')
     AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='upstream_model_id')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='aspect')
     AS ready`,
     )
     .bind()
@@ -62,6 +63,7 @@ export async function deliveryReady(db: Bindings["DB"] | undefined) {
     AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='video_expires_at')
     AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='provider')
     AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='model_id')
+    AND EXISTS(SELECT 1 FROM pragma_table_info('wan_jobs') WHERE name='aspect')
     AS ready`,
     )
     .bind()

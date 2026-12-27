@@ -186,6 +186,7 @@ export interface VideoProviderAdapter {
     prompt: string;
     resolution: string;
     duration: number;
+    aspect?: string;
     priceModel?: string;
     // Frozen order snapshot: submit must use this exact upstream id, never
     // re-derive it from current price/config at process time.
@@ -202,12 +203,21 @@ export interface VideoProviderAdapter {
   download(videoUrl: string, priceModel?: string): Promise<Uint8Array>;
 }
 
-function validateSpec(input: { resolution: string; duration: number; priceModel?: string }) {
+export const XPIVOT25_ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "adaptive"];
+function validateSpec(input: { resolution: string; duration: number; aspect?: string; priceModel?: string }) {
   const m = Object.values(XPIVOT_MODELS).find(
     (x) => x.priceModel === input.priceModel || x.modelId === input.priceModel);
   if (input.priceModel && !m) throw Error("unknown xpivot model");
   const res = m?.resolution ?? "480P";
-  if (input.resolution !== res || input.duration !== 5) throw Error("invalid spec");
+  // 2.5 per-request: any whole second 4-30, price unchanged. 2.0 stays 5s.
+  const flex = isXpivot25(m?.priceModel);
+  const durOk = flex
+    ? Number.isSafeInteger(input.duration) && input.duration >= 4 && input.duration <= 30
+    : input.duration === 5;
+  const aspectOk = flex
+    ? XPIVOT25_ASPECTS.includes(input.aspect ?? "9:16")
+    : ["9:16", "16:9"].includes(input.aspect ?? "9:16");
+  if (input.resolution !== res || !durOk || !aspectOk) throw Error("invalid spec");
   return m;
 }
 const mockVideo = new TextEncoder().encode("0000ftypisom");
@@ -279,7 +289,8 @@ export const realXpivotAdapter: VideoProviderAdapter = {
         url: input.imageUrl || `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`,
         image: `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`,
         ...(input.audioUrl ? { audio_url: input.audioUrl } : {}),
-        duration: 5,
+        duration: input.duration,
+        aspect_ratio: input.aspect ?? "9:16",
       }),
       redirect: "manual", // never follow redirects with the Bearer key
       signal: AbortSignal.timeout(60000),

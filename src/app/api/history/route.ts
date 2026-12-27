@@ -21,13 +21,13 @@ async function handleGET(req: NextRequest) {
       ? (
           await db
             .prepare(
-              "SELECT id,created,resolution,state,video_expires_at,provider,model_id FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
+              "SELECT id,created,resolution,duration,aspect,state,video_expires_at,provider,model_id FROM wan_jobs WHERE user_id=? ORDER BY created DESC LIMIT 50",
             )
             .bind(user.id)
             .all<{
               id: string;
               created: number;
-              resolution: string;
+              resolution: string; duration: number; aspect: string;
               state: string;
               video_expires_at: number | null;
               provider: string; model_id: string;
@@ -44,7 +44,8 @@ async function handleGET(req: NextRequest) {
           t.state === "completed" && t.video_expires_at && t.video_expires_at * 1000 > Date.now()
             ? `/api/status/${t.id}?download=1`
             : null,
-        duration: 5,
+        duration: t.duration,
+        aspect: t.aspect,
         mode: t.provider === "xpivot" ? "XuanShu" : "HappyWan",
         model: t.provider === "xpivot" ? (t.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : t.model_id?.startsWith("xpivot-seedance25-") ? t.model_id : "xpivot-seedance-480") : t.resolution === "720P" ? "happywan-720" : "happywan480",
         prompt: t.resolution,

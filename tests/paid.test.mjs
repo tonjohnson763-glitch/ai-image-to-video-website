@@ -46,6 +46,7 @@ function setup(t) {
     "0015_seedance25_720_price",
     "0016_redeem90_cny",
     "0017_seedance25_tiers",
+    "0018_seedance25_duration_aspect",
   ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
@@ -1639,7 +1640,7 @@ test("xpivot real adapter: create/query/failure/download host validation (stubbe
     assert.equal(url, "https://www.xpivot.top/v1/video/generations");
     assert.equal(opts.headers.Authorization, "Bearer fixture-key");
     const body = JSON.parse(opts.body);
-    assert.deepEqual(body, { model: upstream, prompt: "test", url: "data:image/png;base64,AA==", image: "data:image/png;base64,AA==", duration: 5 });
+    assert.deepEqual(body, { model: upstream, prompt: "test", url: "data:image/png;base64,AA==", image: "data:image/png;base64,AA==", duration: 5, aspect_ratio: "9:16" });
   }
   await xpivot.realXpivotAdapter.submit({ ...input, priceModel: "xpivot-seedance", audioUrl: "https://www.xpivot.top/a.mp3" });
   assert.equal(JSON.parse(seen.at(-1)[1].body).audio_url, "https://www.xpivot.top/a.mp3");
