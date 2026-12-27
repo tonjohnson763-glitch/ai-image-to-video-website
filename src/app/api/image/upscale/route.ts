@@ -8,6 +8,7 @@ import { getImageTask, saveImageTask } from "@/lib/db";
 import { createMjUpscale, isMjConfigured, MjError } from "@/lib/mj";
 import { demoImages, newImageTask, publicImageTask } from "@/lib/image-tasks";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
+import { paidAccessAllowed } from "@/lib/paid-access";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -29,7 +30,7 @@ async function handlePOST(req: NextRequest) {
     }
 
 
-    if (!isMjConfigured() || source.mode === "mock") {
+    if (!isMjConfigured() || process.env.MJ_ENABLED !== "true" || source.mode === "mock") {
       const img = source.images[index - 1] ?? demoImages(source.prompt, source.aspect, 1)[0];
       const task = newImageTask({
         prompt: source.prompt, aspect: source.aspect, speed: source.speed,
@@ -41,6 +42,7 @@ async function handlePOST(req: NextRequest) {
     }
     const gate = requireVerified(user);
     if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
+    if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
     if (!source.providerTaskId) {
       return NextResponse.json({ error: "原任务缺少接口任务 ID，无法放大" }, { status: 400 });
     }

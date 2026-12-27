@@ -25,13 +25,22 @@ async function handlePOST(req: NextRequest) {
   // Charge sale price (cost x1.8) up front, refund on upstream
   // failure. Per-call models fixed; token models by estimated tokens.
   // Ceil to 0.1 credit, single-charge minimum 0.1 credit.
-  const estIn = Math.ceil(message.length / 2);
+  const rawHist = Array.isArray(body.messages) ? body.messages : [];
+  const histChars = rawHist.slice(-20).reduce((n, m) =>
+    n + (m && typeof m === "object" && typeof (m as { content?: unknown }).content === "string"
+      ? Math.min(4000, ((m as { content: string }).content).length) : 0), 0);
+  const estIn = Math.max(message.length, histChars);
   const credits = def.yuanPerCall !== null
     ? saleCredits(def.yuanPerCall)
     : saleCredits((def.inputYuanPerM! * estIn + def.outputYuanPerM! * 1000) / 1e6);
   const db = bindings()?.DB;
   if (!db || !user) return NextResponse.json({ error: "服务未就绪" }, { status: 503 });
-  const ref = "eva-llm-" + crypto.randomUUID();
+  const idem = (req.headers.get("Idempotency-Key") || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  const ref = idem ? `eva-llm-${user.id}-${idem}` : "eva-llm-" + crypto.randomUUID();
+  if (idem) {
+    const dup = await db.prepare("SELECT ref FROM credit_ledger WHERE ref=?").bind(ref).first();
+    if (dup) return NextResponse.json({ error: "重复提交，已拦截未重复扣费", code: "duplicate" }, { status: 409 });
+  }
   try {
     await db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'remove',?,?)")
       .bind(user.id, ref, credits, model).run();

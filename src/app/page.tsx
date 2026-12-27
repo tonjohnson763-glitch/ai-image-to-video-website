@@ -322,7 +322,7 @@ export default function Home() {
           mode?: string;
           createdAt?: string;
         };
-        if((taskId.startsWith("hw-")||taskId.startsWith("xp-")) && (data.status==="completed" || data.status==="failed"))
+        if((taskId.startsWith("hw-")||taskId.startsWith("xp-")||taskId.startsWith("eva-")) && (data.status==="completed" || data.status==="failed"))
           void fetch("/api/auth/me").then(r=>r.json()).then(d=>handleAuthChange(d.user)).catch(()=>{});
         if(data.status==="unknown"){
           setStatus("unknown");setGenerating(false);setError("提交异常待核账，积分仍冻结，请勿重复提交");return;
@@ -434,7 +434,7 @@ export default function Home() {
         lastId = data.id;
         lastMode = data.mode ?? "";
       }
-      if (lastId.startsWith("hw-") || lastId.startsWith("xp-") || lastMode === "bailian" || lastMode === "xpivot") {
+      if (lastId.startsWith("hw-") || lastId.startsWith("xp-") || lastId.startsWith("eva-") || lastMode === "bailian" || lastMode === "xpivot" || lastMode === "eva") {
         setTaskId(lastId);
         return;
       }

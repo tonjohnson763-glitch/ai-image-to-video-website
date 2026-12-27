@@ -13,6 +13,7 @@ import { saveImageTask, saveModerationLog } from "@/lib/db";
 import { moderatePrompt } from "@/lib/moderation";
 import { demoImages, newImageTask, publicImageTask } from "@/lib/image-tasks";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
+import { paidAccessAllowed } from "@/lib/paid-access";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -41,7 +42,7 @@ async function handlePOST(req: NextRequest) {
     const user = await getCurrentUser(req).catch(() => null);
 
     if(await disabled(user)) return NextResponse.json({error:"账号已禁用"},{status:403});
-    if (!isMjConfigured()) {
+    if (!isMjConfigured() || process.env.MJ_ENABLED !== "true") {
       const identity=await demoIdentity(req,user);
       const task = newImageTask({
         prompt, aspect, speed, mode: "mock", status: "succeeded",
@@ -55,6 +56,7 @@ async function handlePOST(req: NextRequest) {
 
     const gate = requireVerified(user);
     if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
+    if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
     try {
       const providerTaskId = await createMjGenerate({ prompt, aspectRatio: aspect, speed });
       const task = newImageTask({

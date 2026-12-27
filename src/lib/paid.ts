@@ -10,7 +10,7 @@ import {
 } from "./bailian";
 import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled, isXpivot25, xpivot25AdmissionOpen, xpivot25BudgetFen, xpivot25MaxRequests, xpivot25TransportEnabled, XPIVOT_MODELS } from "./xpivot";
 import { uncertainReason, isDefinitiveSubmitRejection } from "./upstream-error";
-import { evaAdapter, evaRequestAdapter, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuoteCredits, evaRequestQuoteCredits, isEvaRequestModel } from "./eva";
+import { evaAdapter, evaRequestAdapter, evaRealEnabled, evaRequestRealEnabled, evaMockEnabled, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuoteCredits, evaRequestQuoteCredits, isEvaRequestModel } from "./eva";
 
 export interface Bindings {
   DB: {
@@ -383,6 +383,9 @@ async function processEvaJob(env: Bindings, job: Job) {
   const req = isEvaRequestModel(job.model_id);
   const adapter = req ? evaRequestAdapter : evaAdapter;
   if (job.state === "queued") {
+    // Switch closed after ordering: refund like XuanShu rejectQueued
+    // instead of throwing "disabled" into unknown/manual review.
+    if (!evaMockEnabled() && !(req ? evaRequestRealEnabled() : evaRealEnabled())) return rejectQueued(env, id);
     const file = await env.VIDEOS.get(id + ".json");
     if (!file) return;
     const input = JSON.parse(await file.text()) as Input;

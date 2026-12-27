@@ -68,7 +68,8 @@ export async function evaChat(modelId: string, messages: { role: string; content
   const res = await fetch(`${evaLlmBaseUrl()}/chat/completions`, {
     method: "POST", redirect: "manual",
     headers: { Authorization: `Bearer ${process.env.EVA_LLM_API_KEY!.trim()}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: m.upstream, messages, stream: false }),
+    body: JSON.stringify({ model: m.upstream, messages, stream: false, max_tokens: 1000 }),
+    signal: AbortSignal.timeout(60000),
   });
   if (!res.ok) throw Error(`upstream ${res.status}`);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: unknown };
@@ -82,6 +83,7 @@ export async function evaImageGenerate(modelId: string, prompt: string, aspect: 
     method: "POST", redirect: "manual",
     headers: { Authorization: `Bearer ${process.env.EVA_IMAGE_API_KEY!.trim()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ model: m.upstream, prompt, n: 1, aspect_ratio: aspect }),
+    signal: AbortSignal.timeout(120000),
   });
   if (!res.ok) throw Error(`upstream ${res.status}`);
   return (await res.json()) as unknown;
