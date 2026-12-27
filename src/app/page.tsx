@@ -15,7 +15,7 @@ import {
   PROMPT_PRESETS,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, resolutionOptions, defaultResolution } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -120,6 +120,24 @@ export default function Home() {
   const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const [evaFamily, setEvaFamily] = useState("全部");
   const [evaReqFamily, setEvaReqFamily] = useState("全部");
+  // VIDEO02: 按秒生成 / 按次生成 分类开关，切换弹出对应模型界面；
+  // 两类各自记住上次选的模型，切回不丢失。默认按次（默认模型玄枢 2.5）。
+  const [billingMode, setBillingMode] = useState<BillingMode>("request");
+  const lastModelByBilling = useRef<Partial<Record<BillingMode, string>>>({});
+  function pickModel(m: VideoModel) {
+    setModelId(m.id);
+    setResolution(defaultResolution(m.id));
+    setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d)));
+    if (!m.aspects.includes(aspect)) setAspect("9:16");
+  }
+  function switchBilling(mode: BillingMode) {
+    if (mode === billingMode) return;
+    lastModelByBilling.current[billingMode] = modelId;
+    setBillingMode(mode);
+    const remembered = lastModelByBilling.current[mode];
+    const target = modelsForBilling(mode).find((m) => m.id === remembered) ?? modelsForBilling(mode)[0];
+    if (target) pickModel(target);
+  }
   const [resolution, setResolution] = useState("720P");
   const selectedEnabled = modelEnabled[modelId] ?? false;
   const mode = selectedEnabled ? selectedProvider : "mock";
@@ -209,7 +227,7 @@ export default function Home() {
     setPrompt(item.prompt.slice(0, 500));
     setDuration(Math.min(30, Math.max(4, item.duration || 10)));
     setAspect(item.aspect || "9:16");
-    if (item.modelId) setModelId(item.modelId);
+    if (item.modelId) { setModelId(item.modelId); setBillingMode(billingModeOf(item.modelId)); }
     setError(null);
     document
       .getElementById("prompt-input")
@@ -528,7 +546,19 @@ export default function Home() {
       {/* 底部生成面板（LibTV 式浮动控制坞） */}
       <section className="mx-auto w-full max-w-[1120px] px-4 md:px-6 lg:px-8">
         <div className="scroll-mb-24 rounded-3xl border border-[#303034] bg-[#171719] p-3 shadow-2xl sm:p-5">
-          <div className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+          {/* VIDEO02 计费分类开关：按秒生成 / 按次生成，切换弹出不同模型界面 */}
+          <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="视频计费方式">
+            <span className="text-sm font-semibold text-neutral-200">视频项目</span>
+            <div className="flex rounded-full border border-[#303034] bg-black/40 p-1">
+              <button type="button" role="tab" aria-selected={billingMode === "second"} onClick={() => switchBilling("second")}
+                className={`min-h-11 rounded-full px-4 py-2 text-sm transition ${billingMode === "second" ? "bg-[#FFAA0A] font-semibold text-black" : "text-neutral-300 hover:text-white"}`}>按秒生成 · {modelsForBilling("second").length} 个</button>
+              <button type="button" role="tab" aria-selected={billingMode === "request"} onClick={() => switchBilling("request")}
+                className={`min-h-11 rounded-full px-4 py-2 text-sm transition ${billingMode === "request" ? "bg-[#FFAA0A] font-semibold text-black" : "text-neutral-300 hover:text-white"}`}>按次生成 · {modelsForBilling("request").length} 个</button>
+            </div>
+            <span className="text-xs text-[#85858B]">{billingMode === "second" ? "按秒计费：时长越长积分越多，短片更划算" : "按次计费：一条固定价，时长不加价，长片更划算"}</span>
+          </div>
+          {billingMode === "request" && (<>
+          <div className="mt-3 -mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {VIDEO_MODELS.map((m) => (
               <button key={m.id} type="button" onClick={() => {setModelId(m.id); setResolution(defaultResolution(m.id)); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); if (!m.aspects.includes(aspect)) setAspect("9:16");}}
                 className={`min-h-11 shrink-0 rounded-full border px-3.5 py-2 text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] font-semibold text-amber-100" : "border-[#303034] bg-white/5 text-[#85858B] hover:border-white/30 hover:text-neutral-200"}`}>
@@ -536,6 +566,8 @@ export default function Home() {
               </button>
             ))}
           </div>
+          </>)}
+          {billingMode === "second" && (
           <div className="mt-3 border-t border-[#303034] pt-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold text-neutral-200">EVA API 视频项目（按秒 · 54 个）</span>
@@ -555,6 +587,8 @@ export default function Home() {
               ))}
             </div>
           </div>
+          )}
+          {billingMode === "request" && (
           <div className="mt-3 border-t border-[#303034] pt-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold text-neutral-200">EVA API 视频项目（按次 · 42 个）</span>
@@ -574,6 +608,7 @@ export default function Home() {
               ))}
             </div>
           </div>
+          )}
           <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"先冻结积分，成功扣除，异常待核查":"生成开关关闭，不扣积分"}</p>
 
           <textarea
