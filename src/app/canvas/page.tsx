@@ -11,7 +11,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits} from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, billingModeOf, modelsForBilling, type BillingMode} from "@/lib/models";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 
 const DAILY_LIMIT = 3;
@@ -35,6 +35,9 @@ duration?: number;
 aspect?: string;
 speed?: "relax" | "fast";
 model?: string;
+billingMode?: BillingMode;
+modelSecond?: string;
+modelRequest?: string;
 resolution?: string;
 imageModel?: string;
 videoUrl?: string;
@@ -107,7 +110,7 @@ if (kind === "script") return { text: SCRIPT_TEMPLATES[0].text};
 if (kind === "image") return { prompt: "", aspect: "9:16", imageModel: EVA_IMAGE_PUBLIC[0]?.id};
 if (kind === "video") return {
 prompt: "", negativePrompt: DEFAULT_NEGATIVE_PROMPT,
-camera: CAMERA_MOTIONS[1].name, duration: 5, aspect: "9:16", model: VIDEO_MODELS[0].id, resolution: "720P",
+camera: CAMERA_MOTIONS[1].name, duration: 5, aspect: "9:16", model: VIDEO_MODELS[0].id, billingMode: "request", resolution: "720P",
 };
 return {};
 }
@@ -769,19 +772,31 @@ className="block rounded-xl bg-emerald-500 py-2.5 text-center text-sm font-semib
 onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
 placeholder="视频提示词（留空用连入的文本/脚本）"
 className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
+{(() => { const bm: BillingMode = node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id); return (
+<div className="flex rounded-full border border-neutral-700 bg-neutral-800 p-1" role="tablist" aria-label="视频计费方式">
+{(["second", "request"] as BillingMode[]).map((mode) => (
+<button key={mode} type="button" role="tab" aria-selected={bm === mode}
+onClick={() => { if (bm === mode) return;
+const remembered = mode === "second"? node.data.modelSecond: node.data.modelRequest;
+const target = modelsForBilling(mode).find((x) => x.id === remembered)?? modelsForBilling(mode)[0];
+updateNode(node.id, { billingMode: mode,
+...(bm === "second"? { modelSecond: node.data.model}: { modelRequest: node.data.model}),
+model: target.id, resolution: defaultResolution(target.id),
+duration: Math.min(target.maxDurationSec, Math.max(target.minDuration, node.data.duration?? 5)),
+aspect: target.aspects.includes(node.data.aspect?? "9:16")? node.data.aspect: "9:16"});}}
+className={`min-h-11 flex-1 rounded-full px-3 py-2 text-sm ${bm === mode? "bg-[#FFAA0A] font-semibold text-black": "text-neutral-300 hover:text-white"}`}>
+{mode === "second"? `按秒生成 · ${modelsForBilling("second").length} 个`: `按次生成 · ${modelsForBilling("request").length} 个`}
+</button>))}
+</div>); })()}
 <select value={node.data.model?? VIDEO_MODELS[0].id}
-onChange={(e) => { const m = ALL_VIDEO_MODELS.find((x) => x.id === e.target.value); updateNode(node.id, { model: e.target.value, resolution: defaultResolution(e.target.value),
+onChange={(e) => { const m = ALL_VIDEO_MODELS.find((x) => x.id === e.target.value); updateNode(node.id, { model: e.target.value, billingMode: billingModeOf(e.target.value), ...(billingModeOf(e.target.value) === "second"? { modelSecond: e.target.value}: { modelRequest: e.target.value}), resolution: defaultResolution(e.target.value),
 duration: Math.min(m?.maxDurationSec?? 5, Math.max(m?.minDuration?? 5, node.data.duration?? 5)),
 aspect: m && !m.aspects.includes(node.data.aspect?? "9:16")? "9:16": node.data.aspect});}}
 className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none" aria-label="视频模型">
-<optgroup label="玄枢 / HappyWan">
+{(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
+<optgroup label="玄枢 / HappyWan（按次）">
 {VIDEO_MODELS.map((m) => (
 <option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/次</option>
-))}
-</optgroup>
-<optgroup label="EVA API 按秒（未开放）">
-{EVA_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · 约{m.credits5s}积分/5秒</option>
 ))}
 </optgroup>
 <optgroup label="EVA API 按次（未开放）">
@@ -789,6 +804,14 @@ className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text
 <option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/条起</option>
 ))}
 </optgroup>
+</>)}
+{(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "second" && (
+<optgroup label="EVA API 按秒（未开放）">
+{EVA_MODELS.map((m) => (
+<option key={m.id} value={m.id}>{m.name} · 约{m.credits5s}积分/5秒</option>
+))}
+</optgroup>
+)}
 </select>
 <div className="flex flex-wrap items-center gap-1.5">
 {(() => { const m = ALL_VIDEO_MODELS.find((x) => x.id === (node.data.model?? VIDEO_MODELS[0].id)); return (<>

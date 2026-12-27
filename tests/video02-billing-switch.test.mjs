@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+const read = (p) => fs.readFileSync(new URL(p, import.meta.url), "utf8");
+const models = read("../src/lib/models.ts");
+const home = read("../src/app/page.tsx");
+const canvas = read("../src/app/canvas/page.tsx");
+
+test("VIDEO02 计费分类: 按秒54 / 按次50(玄枢HappyWan8+EVA按次42)", () => {
+  assert.match(models, /billing: "second" as const/);
+  assert.match(models, /export type BillingMode = "second" \| "request"/);
+  assert.match(models, /export function billingModeOf/);
+  assert.match(models, /export function modelsForBilling/);
+});
+
+test("VIDEO02 首页开关: 按秒/按次切换弹出对应界面, 各记上次模型", () => {
+  assert.match(home, /按秒生成 · \{modelsForBilling\("second"\)\.length\} 个/);
+  assert.match(home, /按次生成 · \{modelsForBilling\("request"\)\.length\} 个/);
+  assert.match(home, /billingMode === "second" && \(/);
+  assert.match(home, /billingMode === "request" && \(/);
+  assert.match(home, /lastModelByBilling/);
+  assert.match(home, /EVA API 视频项目（按秒 · 54 个）/);
+  assert.match(home, /EVA API 视频项目（按次 · 42 个）/);
+});
+
+test("VIDEO02 画布开关: 视频节点按秒/按次过滤模型下拉", () => {
+  assert.match(canvas, /按秒生成 · \$\{modelsForBilling\("second"\)\.length\} 个/);
+  assert.match(canvas, /按次生成 · \$\{modelsForBilling\("request"\)\.length\} 个/);
+  assert.match(canvas, /EVA API 按秒（未开放）/);
+  assert.match(canvas, /EVA API 按次（未开放）/);
+  assert.match(canvas, /billingMode\?: BillingMode/);
+});

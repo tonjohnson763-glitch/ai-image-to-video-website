@@ -96,7 +96,7 @@ export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
   const perSec = m.rates[res] * 18;
   const byRes = Object.fromEntries(Object.entries(m.rates).map(([r,rate])=>[r, rate*18]));
   return {
-    id: m.id, name: m.name, family: m.family, provider: "eva" as const,
+    id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "second" as const,
     desc: `EVA按秒 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 待开启`,
     credits5s: Math.max(1, Math.ceil(perSec * 5)), creditsPerSecond: perSec,
     resolution: res, creditsPerSecondByResolution: byRes,
@@ -121,6 +121,16 @@ export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
   };
 });
 export const ALL_VIDEO_MODELS: VideoModel[] = [...VIDEO_MODELS, ...EVA_MODELS, ...EVA_REQUEST_MODELS];
+// VIDEO02 计费分类：按秒生成（EVA 按秒 54）/ 按次生成（玄枢·HappyWan
+// 8 + EVA 按次 42）。VIDEO_MODELS 未标 billing 的均为按次。
+export type BillingMode = "second" | "request";
+export function billingModeOf(modelId: string): BillingMode {
+  const m = ALL_VIDEO_MODELS.find((x) => x.id === modelId);
+  return m?.billing === "second" ? "second" : "request";
+}
+export function modelsForBilling(mode: BillingMode): VideoModel[] {
+  return ALL_VIDEO_MODELS.filter((m) => billingModeOf(m.id) === mode);
+}
 export interface ImageModel { id:string; name:string; desc:string; credits:number; badge?:string; }
 // 图片页只保留 EVA 生图模型（27 个，见 eva-public-catalog）；
 // MJ Relax/Fast 两项已取消，不再展示。
