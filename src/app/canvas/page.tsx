@@ -11,7 +11,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS} from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits} from "@/lib/models";
+import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 
 const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
@@ -34,6 +35,8 @@ duration?: number;
 aspect?: string;
 speed?: "relax" | "fast";
 model?: string;
+resolution?: string;
+imageModel?: string;
 videoUrl?: string;
 audioDataUrl?: string;
 audioName?: string;
@@ -101,10 +104,10 @@ return { nodes, edges: parsed.edges, viewport: parsed.viewport?? { x: 0, y: 0, k
 function defaultData(kind: NodeKind): NodeData {
 if (kind === "text") return { text: ""};
 if (kind === "script") return { text: SCRIPT_TEMPLATES[0].text};
-if (kind === "image") return { prompt: "", aspect: "9:16", speed: "relax"};
+if (kind === "image") return { prompt: "", aspect: "9:16", imageModel: EVA_IMAGE_PUBLIC[0]?.id};
 if (kind === "video") return {
 prompt: "", negativePrompt: DEFAULT_NEGATIVE_PROMPT,
-camera: CAMERA_MOTIONS[1].name, duration: 5, aspect: "9:16", model: VIDEO_MODELS[0].id,
+camera: CAMERA_MOTIONS[1].name, duration: 5, aspect: "9:16", model: VIDEO_MODELS[0].id, resolution: "720P",
 };
 return {};
 }
@@ -406,9 +409,9 @@ const promptText = (node.data.prompt?? "").trim()
 if (!promptText) { updateNode(node.id, { error: "请填写出图提示词，或连一个文本/脚本节点进来"}); return;}
 updateNode(node.id, { error: undefined, status: "processing", images: undefined});
 try {
-const res = await fetch("/api/image/generate", {
+const res = await fetch("/api/eva-image/generate", {
 method: "POST", headers: { "Content-Type": "application/json"},
-body: JSON.stringify({ prompt: promptText.slice(0, 1000), aspect_ratio: node.data.aspect?? "9:16", speed: node.data.speed?? "relax"}),
+body: JSON.stringify({ model: node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id, prompt: promptText.slice(0, 1000), aspect_ratio: node.data.aspect?? "9:16"}),
 });
 const data = await res.json() as { id?: string; status?: string; images?: string[]; error?: string; demo?: boolean};
 if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "出图提交失败"}); return;}
@@ -442,7 +445,9 @@ form.append("negativePrompt", (node.data.negativePrompt?? "").trim());
 form.append("duration", String(node.data.duration?? 5));
 form.append("aspect", node.data.aspect?? "9:16");
 form.append("model", node.data.model?? VIDEO_MODELS[0].id);
-const res = await fetch("/api/generate", { method: "POST", body: form});
+form.append("resolution", node.data.resolution?? defaultResolution(node.data.model?? VIDEO_MODELS[0].id));
+form.append("expectedCredits", String(videoCredits(node.data.model?? VIDEO_MODELS[0].id, node.data.duration?? 5, node.data.resolution)));
+const res = await fetch("/api/generate", { method: "POST", body: form, headers: { "Idempotency-Key": crypto.randomUUID()}});
 const data = await res.json() as { id?: string; error?: string};
 if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "提交失败，请重试"}); return;}
 const used = readQuotaUsed() + 1;
@@ -728,18 +733,21 @@ className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-80
 <button key={a} type="button" className={chip(node.data.aspect === a)}
 onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
 ))}
-{(["relax", "fast"] as const).map((s) => (
-<button key={s} type="button" className={chip(node.data.speed === s)}
-onClick={() => updateNode(node.id, { speed: s})}>{s === "relax"? "Relax": "Fast"}</button>
+<select value={node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id} aria-label="EVA 生图模型"
+onChange={(e) => updateNode(node.id, { imageModel: e.target.value})}
+className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none">
+{EVA_IMAGE_PUBLIC.map((m) => (
+<option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "价格待核实"} · 待开启</option>
 ))}
+</select>
 </div>
 <button type="button" disabled={node.data.status === "processing"}
 onClick={() => void generateImage(node)}
 className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-white hover:bg-sky-400 disabled:bg-neutral-700 disabled:text-neutral-400">
-{node.data.status === "processing"? "出图中…": "生成图片（一次 4 张）"}
+{node.data.status === "processing"? "出图中…": "生成图片 · EVA · 待开启"}
 </button>
 {node.data.demo && node.data.images?.length? (
-<p className="text-xs text-amber-300">演示占位图，未接 MJ 密钥。</p>
+<p className="text-xs text-amber-300">EVA 生图待开启，开关关闭时不扣积分。</p>
 ): null}
 </>
 )}
@@ -762,7 +770,7 @@ onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
 placeholder="视频提示词（留空用连入的文本/脚本）"
 className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
 <select value={node.data.model?? VIDEO_MODELS[0].id}
-onChange={(e) => { const m = ALL_VIDEO_MODELS.find((x) => x.id === e.target.value); updateNode(node.id, { model: e.target.value,
+onChange={(e) => { const m = ALL_VIDEO_MODELS.find((x) => x.id === e.target.value); updateNode(node.id, { model: e.target.value, resolution: defaultResolution(e.target.value),
 duration: Math.min(m?.maxDurationSec?? 5, Math.max(m?.minDuration?? 5, node.data.duration?? 5)),
 aspect: m && !m.aspects.includes(node.data.aspect?? "9:16")? "9:16": node.data.aspect});}}
 className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none" aria-label="视频模型">
@@ -788,6 +796,13 @@ onChange={(e) => updateNode(node.id, { duration: Number(e.target.value)})} class
 onClick={() => updateNode(node.id, { duration: d})}>{d} 秒</button>
 ))}
 </>) : <span className={chip(true)}>固定 5 秒</span>}
+<span className="text-sm text-neutral-300">清晰度</span>
+{resolutionOptions(node.data.model?? VIDEO_MODELS[0].id, node.data.duration?? 5).map((o) => (
+<button key={o.resolution} type="button" disabled={!o.enabled}
+title={o.enabled? `${o.resolution} · ${o.credits}积分`: `${o.resolution} 未接入/不支持`}
+className={`${chip((node.data.resolution?? defaultResolution(node.data.model?? VIDEO_MODELS[0].id)) === o.resolution)} ${o.enabled? "": "cursor-not-allowed opacity-40 line-through"}`}
+onClick={() => updateNode(node.id, { model: o.modelId, resolution: o.resolution})}>{o.resolution}{o.enabled? ` · ${o.credits}积分`: ""}</button>
+))}
 {(m?.aspects?? ["9:16", "16:9"]).map((a) => (
 <button key={a} type="button" className={chip(node.data.aspect === a)}
 onClick={() => updateNode(node.id, { aspect: a})}>{a === "adaptive"? ASPECT_LABELS[a]: a}</button>

@@ -7,6 +7,7 @@ export interface VideoModel {
   id: string; name: string; desc: string; badge?: string;
   credits5s: number; provider: "seedance" | "kling" | "wan" | "xpivot" | "eva";
   family?: string; resolutions?: string[]; creditsPerSecond?: number;
+  resolution?: string; creditsPerSecondByResolution?: Record<string, number>;
   maxDuration: string; audio: boolean;
   minDuration: number; maxDurationSec: number; aspects: string[];
 }
@@ -21,14 +22,14 @@ export const DURATION_PRESETS = [4, 5, 10, 15, 20, 30];
 const FIXED = { minDuration: 5, maxDurationSec: 5, aspects: ["9:16", "16:9"] };
 const FLEX = { minDuration: 4, maxDurationSec: 30, aspects: VIDEO_ASPECTS };
 export const VIDEO_MODELS: VideoModel[] = [
-  { id:"xpivot-seedance25-720", name:"Seedance 2.5 720P", desc:"720P · 4–30秒 · 按次计费（时长不加价）· 内测待开启", badge:"推荐", credits5s:90, provider:"xpivot", maxDuration:"4–30 秒", audio:false, ...FLEX },
-  { id:"xpivot-seedance25-1080", name:"Seedance 2.5 1080P", desc:"1080P · 4–30秒 · 按次计费（时长不加价）· 内测待开启", credits5s:126, provider:"xpivot", maxDuration:"4–30 秒", audio:false, ...FLEX },
-  { id:"xpivot-seedance25-2k", name:"Seedance 2.5 2K", desc:"2K · 4–30秒 · 按次计费（时长不加价）· 内测待开启", credits5s:144, provider:"xpivot", maxDuration:"4–30 秒", audio:false, ...FLEX },
-  { id:"xpivot-seedance25-4k", name:"Seedance 2.5 4K", desc:"4K · 4–30秒 · 按次计费（时长不加价）· 内测待开启", credits5s:180, provider:"xpivot", maxDuration:"4–30 秒", audio:false, ...FLEX },
-  { id:"happywan480", name:"HappyWan 480P", desc:"480P · 固定 5 秒 · 未开放", badge:"低成本", credits5s:75, provider:"wan", maxDuration:"固定 5 秒", audio:false, ...FIXED },
-  { id:"happywan-720", name:"HappyWan 720P", desc:"720P · 固定 5 秒 · 未开放", credits5s:150, provider:"wan", maxDuration:"固定 5 秒", audio:false, ...FIXED },
-  { id:"xpivot-seedance-mini-480", name:"Seedance Mini 480P", desc:"480P · 固定 5 秒 · 未开放", credits5s:75, provider:"xpivot", maxDuration:"固定 5 秒", audio:false, ...FIXED },
-  { id:"xpivot-seedance-480", name:"Seedance 480P", desc:"480P · 固定 5 秒 · 未开放", credits5s:75, provider:"xpivot", maxDuration:"固定 5 秒", audio:false, ...FIXED },
+  { id:"xpivot-seedance25-720", name:"Seedance 2.5 720P", desc:"720P · 4–30秒 · 按次计费（时长不加价）· 内测待开启", badge:"推荐", credits5s:90, provider:"xpivot", resolution:"720P", resolutions:["720P"], maxDuration:"4–30 秒", audio:false, ...FLEX },
+  { id:"xpivot-seedance25-1080", name:"Seedance 2.5 1080P", desc:"1080P · 4–30秒 · 按次计费（时长不加价）· 内测待开启", credits5s:126, provider:"xpivot", resolution:"1080P", resolutions:["1080P"], maxDuration:"4–30 秒", audio:false, ...FLEX },
+  { id:"xpivot-seedance25-2k", name:"Seedance 2.5 2K", desc:"2K · 4–30秒 · 按次计费（时长不加价）· 内测待开启", credits5s:144, provider:"xpivot", resolution:"2K", resolutions:["2K"], maxDuration:"4–30 秒", audio:false, ...FLEX },
+  { id:"xpivot-seedance25-4k", name:"Seedance 2.5 4K", desc:"4K · 4–30秒 · 按次计费（时长不加价）· 内测待开启", credits5s:180, provider:"xpivot", resolution:"4K", resolutions:["4K"], maxDuration:"4–30 秒", audio:false, ...FLEX },
+  { id:"happywan480", name:"HappyWan 480P", desc:"480P · 固定 5 秒 · 未开放", badge:"低成本", credits5s:75, provider:"wan", resolution:"480P", resolutions:["480P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
+  { id:"happywan-720", name:"HappyWan 720P", desc:"720P · 固定 5 秒 · 未开放", credits5s:150, provider:"wan", resolution:"720P", resolutions:["720P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
+  { id:"xpivot-seedance-mini-480", name:"Seedance Mini 480P", desc:"480P · 固定 5 秒 · 未开放", credits5s:75, provider:"xpivot", resolution:"480P", resolutions:["480P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
+  { id:"xpivot-seedance-480", name:"Seedance 480P", desc:"480P · 固定 5 秒 · 未开放", credits5s:75, provider:"xpivot", resolution:"480P", resolutions:["480P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
 ];
 // Form mode sent to /api/generate, derived from the selected model's
 // provider and whether that provider is connected: xpivot models must
@@ -41,21 +42,58 @@ export function generateMode(provider: VideoModel["provider"], connected: boolea
   if (provider === "wan") return "real";
   return "demo";
 }
-export function videoCredits(modelId:string, duration:number){
+export function videoCredits(modelId:string, duration:number, resolution?:string){
   const m=ALL_VIDEO_MODELS.find(x=>x.id===modelId)??VIDEO_MODELS[0];
-  if (m.provider==="eva") return Math.ceil((m.creditsPerSecond??0)*duration);
-  return Math.round(m.credits5s*((m.provider==="wan"||m.provider==="xpivot")?5:duration)/5*10)/10;
+  if (m.provider==="eva") {
+    const perSec = (resolution && m.creditsPerSecondByResolution?.[resolution]) || m.creditsPerSecond || 0;
+    return Math.max(1, Math.ceil(perSec*duration));
+  }
+  return m.credits5s;
+}
+// 清晰度按键：模型内显示 480P/720P/1080P/2K/4K（EVA 另含其
+// 特有档位如 768P），不支持/未接入的档位置灰不可选。玄枢 2.5 与
+// HappyWan 的档位对应各自模型 ID，点选即切换模型并按该档扣费。
+export const RESOLUTION_TIERS = ["480P", "720P", "1080P", "2K", "4K"];
+export interface ResolutionOption { resolution:string; enabled:boolean; modelId:string; credits:number|null; }
+const TIER_GROUPS: Record<string, Record<string,string>> = {
+  "xpivot-seedance25-720": {"720P":"xpivot-seedance25-720","1080P":"xpivot-seedance25-1080","2K":"xpivot-seedance25-2k","4K":"xpivot-seedance25-4k"},
+  "happywan480": {"480P":"happywan480","720P":"happywan-720"},
+};
+TIER_GROUPS["xpivot-seedance25-1080"]=TIER_GROUPS["xpivot-seedance25-720"];
+TIER_GROUPS["xpivot-seedance25-2k"]=TIER_GROUPS["xpivot-seedance25-720"];
+TIER_GROUPS["xpivot-seedance25-4k"]=TIER_GROUPS["xpivot-seedance25-720"];
+TIER_GROUPS["happywan-720"]=TIER_GROUPS["happywan480"];
+export function resolutionOptions(modelId:string, duration:number): ResolutionOption[] {
+  const m=ALL_VIDEO_MODELS.find(x=>x.id===modelId)??VIDEO_MODELS[0];
+  const tiers=[...RESOLUTION_TIERS, ...(m.resolutions??[]).filter(r=>!RESOLUTION_TIERS.includes(r))];
+  return tiers.map((resolution)=>{
+    const group=TIER_GROUPS[modelId];
+    if (group) {
+      const target=group[resolution];
+      return { resolution, enabled:Boolean(target), modelId:target??modelId,
+        credits: target? videoCredits(target,duration,resolution): null };
+    }
+    const enabled=(m.resolutions??[]).includes(resolution);
+    return { resolution, enabled, modelId, credits: enabled? videoCredits(modelId,duration,resolution): null };
+  });
+}
+export function defaultResolution(modelId:string): string {
+  const m=ALL_VIDEO_MODELS.find(x=>x.id===modelId)??VIDEO_MODELS[0];
+  if (m.resolution) return m.resolution;
+  return m.resolutions?.includes("720P")? "720P": (m.resolutions?.[0]??"720P");
 }
 // EVA API 视频按秒分组 54 个模型项目（2026-12-27 核实）。售价=进货
 // ¥/秒×1.8（1元=10积分）；credits5s 为默认分辨率 5 秒参考价。
 // 生成开关默认关闭（enabled 由 /api/mode 判定），未接密钥不扣积分。
 export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
   const res = "720P" in m.rates ? "720P" : Object.keys(m.rates)[0];
-  const perSec = Math.ceil(m.rates[res] * 18 * 10) / 10;
+  const perSec = m.rates[res] * 18;
+  const byRes = Object.fromEntries(Object.entries(m.rates).map(([r,rate])=>[r, rate*18]));
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const,
     desc: `EVA按秒 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 待开启`,
-    credits5s: Math.ceil(perSec * 5), creditsPerSecond: perSec,
+    credits5s: Math.max(1, Math.ceil(perSec * 5)), creditsPerSecond: perSec,
+    resolution: res, creditsPerSecondByResolution: byRes,
     resolutions: Object.keys(m.rates),
     maxDuration: `${m.minDuration}–${m.maxDurationSec} 秒`, audio: false,
     minDuration: m.minDuration, maxDurationSec: m.maxDurationSec, aspects: VIDEO_ASPECTS,
@@ -63,9 +101,6 @@ export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
 });
 export const ALL_VIDEO_MODELS: VideoModel[] = [...VIDEO_MODELS, ...EVA_MODELS];
 export interface ImageModel { id:string; name:string; desc:string; credits:number; badge?:string; }
-// MJ V8.2 经第三方 BeatAPI 接口接入（非 Midjourney 官方 API）。
-// 成本（2026-12-12 文档）：relax $0.055/次出 4 张、fast $0.08/次、upscale $0.02/次。
-export const IMAGE_MODELS: ImageModel[] = [
-  { id:"mj-relax", name:"MJ V8.2 · Relax", desc:"一次出 4 张 · 约 2-5 分钟 · 适合试稿与批量出图", credits:1 },
-  { id:"mj-fast", name:"MJ V8.2 · Fast", desc:"一次出 4 张 · 约 1-3 分钟 · 日常创作主力档", badge:"推荐", credits:1 },
-];
+// 图片页只保留 EVA 生图模型（27 个，见 eva-public-catalog）；
+// MJ Relax/Fast 两项已取消，不再展示。
+export const IMAGE_MODELS: ImageModel[] = [];

@@ -15,7 +15,7 @@ import {
   PROMPT_PRESETS,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, resolutionOptions, defaultResolution } from "@/lib/models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -123,8 +123,10 @@ export default function Home() {
   const selectedEnabled = modelEnabled[modelId] ?? false;
   const mode = selectedEnabled ? selectedProvider : "mock";
   const [prices,setPrices] = useState<Record<string,number>>({});
-  function quote(id:string, seconds:number) {
-    return prices[id] ?? videoCredits(id,seconds);
+  function quote(id:string, seconds:number, res?:string) {
+    const m = ALL_VIDEO_MODELS.find((x) => x.id === id);
+    if (m?.provider === "eva") return videoCredits(id, seconds, res ?? resolution);
+    return prices[id] ?? videoCredits(id, seconds, res);
   }
   const requestKey = useRef("");
 
@@ -343,9 +345,9 @@ export default function Home() {
     form.append("duration", String(duration));
     form.append("aspect", aspect);
     form.append("model", modelId);
-    if (selectedProvider === "eva") form.append("resolution", resolution);
+    form.append("resolution", resolution);
     form.append("mode", generateMode(selectedProvider, selectedEnabled));
-    form.append("expectedCredits", String(paidMode?quote(modelId,5):0));
+    form.append("expectedCredits", String(paidMode?quote(modelId,duration,resolution):0));
 
     try {
       requestKey.current ||= crypto.randomUUID();
@@ -401,10 +403,10 @@ export default function Home() {
         <div className="flex shrink-0 items-center gap-2">
           <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${mode === "mock" ? "bg-[#FFAA0A]/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}>
             {selectedEnabled
-              ? `真实模式 · ${selectedModel?.name} · ${quote(modelId, 5)}积分/次`
+              ? `真实模式 · ${selectedModel?.name} · ${resolution} · ${quote(modelId, duration, resolution)}积分`
               : modelId.startsWith("xpivot-seedance25-")
-                ? `${selectedModel?.name} · 待开启 · 生成开关关闭 · ${quote(modelId, 5)}积分/次`
-                : `${selectedModel?.name} · 未开放 · ${quote(modelId, 5)}积分/次`}
+                ? `${selectedModel?.name} · ${resolution} · 待开启 · 生成开关关闭 · ${quote(modelId, duration, resolution)}积分`
+                : `${selectedModel?.name} · ${resolution} · 未开放 · ${quote(modelId, duration, resolution)}积分`}
           </span>
           <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-neutral-200 md:inline-flex">
             ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
@@ -527,7 +529,7 @@ export default function Home() {
         <div className="scroll-mb-24 rounded-3xl border border-[#303034] bg-[#171719] p-3 shadow-2xl sm:p-5">
           <div className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {VIDEO_MODELS.map((m) => (
-              <button key={m.id} type="button" onClick={() => {setModelId(m.id); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); if (!m.aspects.includes(aspect)) setAspect("9:16");}}
+              <button key={m.id} type="button" onClick={() => {setModelId(m.id); setResolution(defaultResolution(m.id)); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); if (!m.aspects.includes(aspect)) setAspect("9:16");}}
                 className={`min-h-11 shrink-0 rounded-full border px-3.5 py-2 text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] font-semibold text-amber-100" : "border-[#303034] bg-white/5 text-[#85858B] hover:border-white/30 hover:text-neutral-200"}`}>
                 {m.name}{m.badge ? ` · ${m.badge}` : ""}{modelEnabled[m.id] ? " · 已开放" : m.id.startsWith("xpivot-seedance25-") ? " · 待开启" : " · 未开放"} · {quote(m.id, 5)}积分/次
               </button>
@@ -588,13 +590,16 @@ export default function Home() {
                 <button key={d} type="button" onClick={() => setDuration(d)}
                   className={`min-h-11 rounded-full px-3.5 py-2 text-sm ${duration === d ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
               ))}
-              <span className="text-xs text-[#85858B]">{selectedProvider === "eva" ? `${selectedModel?.minDuration}–${selectedModel?.maxDurationSec} 秒 · 按秒计费 · 本次约 ${quote(modelId, duration)} 积分` : "4–30 秒任意整数 · 按次计费，时长不加价"}</span>
+              <span className="text-xs text-[#85858B]">{selectedProvider === "eva" ? `${selectedModel?.minDuration}–${selectedModel?.maxDurationSec} 秒 · 按秒计费 · 本次约 ${quote(modelId, duration, resolution)} 积分` : "4–30 秒任意整数 · 按次计费，时长不加价"}</span>
             </>) : (
               <span className="min-h-11 rounded-full bg-[#FFAA0A] px-4 py-2.5 text-sm font-semibold text-black">固定 5 秒</span>
             )}
-            {selectedProvider === "eva" && (selectedModel?.resolutions ?? []).map((r) => (
-              <button key={r} type="button" onClick={() => setResolution(r)}
-                className={`min-h-11 rounded-full px-4 py-2 text-sm ${resolution === r ? "bg-emerald-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{r}</button>
+            <span className="text-sm text-neutral-300">清晰度</span>
+            {resolutionOptions(modelId, duration).map((o) => (
+              <button key={o.resolution} type="button" disabled={!o.enabled}
+                title={o.enabled ? `${o.resolution} · ${o.credits}积分` : `${o.resolution} 未接入/不支持`}
+                onClick={() => { setModelId(o.modelId); setResolution(o.resolution); }}
+                className={`min-h-11 rounded-full px-4 py-2 text-sm ${!o.enabled ? "cursor-not-allowed bg-white/5 text-neutral-600 line-through" : resolution === o.resolution ? "bg-emerald-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{o.resolution}{o.enabled ? ` · ${o.credits}积分` : ""}</button>
             ))}
             {(selectedModel?.aspects ?? ["9:16", "16:9"]).map((a) => (
               <button key={a} type="button" onClick={() => setAspect(a)}
@@ -616,7 +621,7 @@ export default function Home() {
           <div className="sticky bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 mt-4 flex flex-wrap items-center gap-3 rounded-full bg-[#171719]/90 p-1 backdrop-blur sm:static sm:bg-transparent sm:p-0 md:mt-5 md:gap-4">
             <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || !selectedEnabled}
               className={`h-12 w-full rounded-full bg-[#FFAA0A] ${status==="completed"?"kl-success":status==="failed"?"kl-error":""} px-10 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,170,10,0.25)] transition hover:bg-[#ffb52e] sm:w-auto disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-[#a7a7ad]`}>
-              {generating ? "生成中…" : (!((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled) && remaining <= 0) ? "今日免费次数已用完" : !selectedEnabled?`生成开关关闭 · ${quote(modelId, 5)}积分/次`:`✦ 真实生成 · ${quote(modelId, 5)}积分/次`}
+              {generating ? "生成中…" : (!((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled) && remaining <= 0) ? "今日免费次数已用完" : !selectedEnabled?`生成开关关闭 · ${resolution} · ${quote(modelId, duration, resolution)}积分`:`✦ 真实生成 · ${resolution} · ${quote(modelId, duration, resolution)}积分`}
             </button>
             <p className="hidden text-xs text-[#85858B] sm:block">{((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"1 元 = 10 积分":"本次消耗 1 次免费次数 · 返回示例视频"}</p>
           </div>
