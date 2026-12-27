@@ -474,25 +474,25 @@ export default function Home() {
     (!modelQuery.trim() || m.name.toLowerCase().includes(modelQuery.trim().toLowerCase())));
 
   return (
-    <main className="min-h-screen bg-[#0B0B0D] text-neutral-100">
+    <main className="min-h-screen bg-[#080D18] text-slate-100">
       {/* 顶栏：项目名 / 模式 / 额度 / 账号（LibTV 式：左项目、右积分与头像） */}
-      <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-[#303034] bg-[#0B0B0D]/90 px-4 backdrop-blur md:h-16 md:px-6 lg:px-8">
+      <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-[#22304D] bg-[#080D18]/90 px-4 backdrop-blur md:h-16 md:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFAA0A] text-lg font-black text-black">K</span>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-lg font-black text-white">K</span>
           <div>
             <h1 className="truncate text-[15px] font-semibold leading-tight md:text-lg">未命名项目 · 图生视频</h1>
-            <p className="hidden text-xs text-[#85858B] sm:block">多模型聚合创作台 · 兑换积分，未接支付</p>
+            <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台 · 兑换积分，未接支付</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${mode === "mock" ? "bg-[#FFAA0A]/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}>
+          <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${mode === "mock" ? "bg-[#2563EB]/20 text-blue-300" : "bg-emerald-500/20 text-emerald-300"}`}>
             {selectedEnabled
               ? `真实模式 · ${selectedModel?.name} · ${resolution} · ${quote(modelId, duration, resolution)}积分`
               : modelId.startsWith("xpivot-seedance25-")
                 ? `${selectedModel?.name} · ${resolution} · 待开启 · 生成开关关闭 · ${quote(modelId, duration, resolution)}积分`
                 : `${selectedModel?.name} · ${resolution} · 未开放 · ${quote(modelId, duration, resolution)}积分`}
           </span>
-          <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-neutral-200 md:inline-flex">
+          <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-slate-200 md:inline-flex">
             ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
           </span>
           {user && <button type="button" onClick={async()=>{
@@ -517,13 +517,13 @@ export default function Home() {
         <h2 className="text-center text-2xl font-semibold tracking-wide md:text-[28px]">你好，想创作什么？</h2>
         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3 md:mt-8">
           {TEMPLATE_CARDS.map((card, i) => (
-            <article key={card.title} className="overflow-hidden rounded-2xl border border-[#303034] bg-[#171719]">
+            <article key={card.title} className="overflow-hidden rounded-2xl border border-[#22304D] bg-[#0E1626]">
               <div className="relative">
                 {hotPrompts[i]?.posterUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={hotPrompts[i].posterUrl} alt={card.title} loading="lazy" decoding="async" className="aspect-[16/10] w-full object-cover" />
                 ) : (
-                  <div className="flex aspect-[16/10] w-full items-center justify-center bg-neutral-800 text-3xl">🎬</div>
+                  <div className="flex aspect-[16/10] w-full items-center justify-center bg-slate-800 text-3xl">🎬</div>
                 )}
                 <span className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-xs text-white">▶</span>
                 <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/80 to-transparent p-3 pt-8">
@@ -532,11 +532,11 @@ export default function Home() {
                     className="min-h-11 shrink-0 rounded-lg border border-white/50 px-3 py-1.5 text-sm text-white transition hover:bg-white/15">试一试</button>
                 </div>
               </div>
-              <p className="p-3 text-[13px] leading-5 text-[#a7a7ad]">{card.desc}</p>
+              <p className="p-3 text-[13px] leading-5 text-[#A9BCD6]">{card.desc}</p>
             </article>
           ))}
         </div>
-        <p className="mt-4 text-center text-xs text-[#85858B]" role="status" aria-live="polite">{statusText}</p>
+        <p className="mt-4 text-center text-xs text-[#8FA3C0]" role="status" aria-live="polite">{statusText}</p>
       </section>
 
       {/* VIDEO03 即梦式创作坞：上传 + 提示词 + 底部控件行 + 弹窗 */}
@@ -545,11 +545,11 @@ export default function Home() {
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
           onDrop={(e) => { e.preventDefault(); setDragOver(false); void pickFile(e.dataTransfer.files?.[0]); }}
-          className={`relative rounded-3xl border bg-[#1B1B1E] p-3 shadow-2xl transition sm:p-4 ${dragOver ? "border-[#FFAA0A]" : "border-[#303034]"}`}
+          className={`relative rounded-3xl border bg-[#0F1A2E] p-3 shadow-2xl transition sm:p-4 ${dragOver ? "border-[#2563EB]" : "border-[#22304D]"}`}
         >
           <div className="flex gap-3">
             <button type="button" onClick={() => inputRef.current?.click()} aria-label="上传参考图片"
-              className="flex h-20 w-14 shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 text-2xl text-neutral-300 transition hover:bg-white/10">
+              className="flex h-20 w-14 shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 text-2xl text-slate-300 transition hover:bg-white/10">
               {preview ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={preview} alt="参考图预览" className="h-full w-full object-cover" />
@@ -560,54 +560,54 @@ export default function Home() {
               id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
               maxLength={500} rows={3}
               placeholder="上传参考素材、输入文字或 @ 参考内容，自由组合图、文、音、视频多元素，定义精彩互动。例如：@图片1 模仿 @视频1 的动作，音色参考 @音频1。"
-              className="min-h-[84px] w-full resize-none bg-transparent p-1 text-base leading-relaxed outline-none placeholder:text-[#85858B] md:text-[15px]"
+              className="min-h-[84px] w-full resize-none bg-transparent p-1 text-base leading-relaxed outline-none placeholder:text-[#8FA3C0] md:text-[15px]"
             />
           </div>
           {imageFile && (
-            <p className="mt-1 pl-[68px] text-xs text-[#a7a7ad]">
+            <p className="mt-1 pl-[68px] text-xs text-[#A9BCD6]">
               已选参考图：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}{uploadNote ? ` · ${uploadNote}` : ""}
               {imageDims && ((aspect === "9:16" && imageDims.w > imageDims.h) || (aspect === "16:9" && imageDims.h > imageDims.w)) ? (
-                <span className="text-amber-300"> · 提醒：图片方向与所选比例不一致，可能裁切</span>
+                <span className="text-blue-300"> · 提醒：图片方向与所选比例不一致，可能裁切</span>
               ) : null}
             </p>
           )}
           {(colorPreset || stylePreset || camera !== "不指定运镜") && (
             <div className="mt-2 flex flex-wrap gap-2 pl-[68px] text-xs">
-              {colorPreset && <button type="button" onClick={() => setColorPreset("")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-neutral-200">配色 · {colorPreset} ✕</button>}
-              {stylePreset && <button type="button" onClick={() => setStylePreset("")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-neutral-200">风格 · {stylePreset} ✕</button>}
-              {camera !== "不指定运镜" && <button type="button" onClick={() => setCamera("不指定运镜")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-neutral-200">运镜 · {camera} ✕</button>}
+              {colorPreset && <button type="button" onClick={() => setColorPreset("")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-slate-200">配色 · {colorPreset} ✕</button>}
+              {stylePreset && <button type="button" onClick={() => setStylePreset("")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-slate-200">风格 · {stylePreset} ✕</button>}
+              {camera !== "不指定运镜" && <button type="button" onClick={() => setCamera("不指定运镜")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-slate-200">运镜 · {camera} ✕</button>}
             </div>
           )}
 
           {/* 弹窗层 */}
           {openPanel === "billing" && (
-            <div className="absolute bottom-[76px] left-3 z-40 w-64 rounded-2xl border border-[#3a3a3e] bg-[#232326] p-2 shadow-2xl" role="tablist" aria-label="视频计费方式">
+            <div className="absolute bottom-[76px] left-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl" role="tablist" aria-label="视频计费方式">
               <button type="button" role="tab" aria-selected={billingMode === "second"} onClick={() => { switchBilling("second"); setOpenPanel("model"); }}
-                className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${billingMode === "second" ? "bg-white/10 font-semibold text-white" : "text-neutral-300 hover:bg-white/5"}`}>
+                className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${billingMode === "second" ? "bg-white/10 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>
                 按秒生成 · {modelsForBilling("second").length} 个{billingMode === "second" && <span>✓</span>}
               </button>
               <button type="button" role="tab" aria-selected={billingMode === "request"} onClick={() => { switchBilling("request"); setOpenPanel("model"); }}
-                className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${billingMode === "request" ? "bg-white/10 font-semibold text-white" : "text-neutral-300 hover:bg-white/5"}`}>
+                className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${billingMode === "request" ? "bg-white/10 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>
                 按次生成 · {modelsForBilling("request").length} 个{billingMode === "request" && <span>✓</span>}
               </button>
-              <p className="px-3 pb-1 pt-2 text-xs leading-5 text-[#85858B]">{billingMode === "second" ? "按秒计费：时长越长积分越多，短片更划算" : "按次计费：一条固定价，时长不加价，长片更划算"}</p>
+              <p className="px-3 pb-1 pt-2 text-xs leading-5 text-[#8FA3C0]">{billingMode === "second" ? "按秒计费：时长越长积分越多，短片更划算" : "按次计费：一条固定价，时长不加价，长片更划算"}</p>
             </div>
           )}
           {openPanel === "model" && (
-            <div className="absolute bottom-[76px] left-3 z-40 flex max-h-[70vh] w-[min(560px,calc(100vw-32px))] flex-col rounded-2xl border border-[#3a3a3e] bg-[#232326] p-3 shadow-2xl">
+            <div className="absolute bottom-[76px] left-3 z-40 flex max-h-[70vh] w-[min(560px,calc(100vw-32px))] flex-col rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
               <div className="flex items-center gap-2 rounded-xl bg-black/30 px-3">
-                <span aria-hidden="true" className="text-neutral-400">⌕</span>
+                <span aria-hidden="true" className="text-slate-400">⌕</span>
                 <input value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
-                  className="min-h-11 w-full bg-transparent text-sm outline-none placeholder:text-[#85858B]" />
-                <button type="button" onClick={() => setOpenPanel(null)} aria-label="关闭模型选择" className="min-h-11 px-2 text-neutral-400 hover:text-white">✕</button>
+                  className="min-h-11 w-full bg-transparent text-sm outline-none placeholder:text-[#8FA3C0]" />
+                <button type="button" onClick={() => setOpenPanel(null)} aria-label="关闭模型选择" className="min-h-11 px-2 text-slate-400 hover:text-white">✕</button>
               </div>
-              <p className="mt-2 text-xs text-[#85858B]">
+              <p className="mt-2 text-xs text-[#8FA3C0]">
                 {billingMode === "second" ? "EVA API 视频项目（按秒 · 54 个）" : "EVA API 视频项目（按次 · 42 个）"} · 售价积分已标注 · 1 元 = 10 积分
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {familyOptions.map((f) => (
                   <button key={f} type="button" onClick={() => setFamilyFilter(f)}
-                    className={`min-h-11 rounded-full px-3 py-1.5 text-[13px] ${familyFilter === f ? "bg-[#FFAA0A] font-semibold text-black" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{f}</button>
+                    className={`min-h-11 rounded-full px-3 py-1.5 text-[13px] ${familyFilter === f ? "bg-[#2563EB] font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{f}</button>
                 ))}
               </div>
               <div className="mt-2 grid flex-1 grid-cols-1 gap-1 overflow-y-auto pr-1">
@@ -621,21 +621,21 @@ export default function Home() {
                   <button key={m.id} type="button" onClick={() => { pickModel(m); setOpenPanel(null); }}
                     className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-neutral-100">{m.name}{m.badge ? <span className="ml-2 rounded bg-[#FFAA0A]/20 px-1.5 py-0.5 text-[11px] text-amber-300">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#85858B]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {modelEnabled[m.id] ? "已开放" : "待开启"}</span>
+                      <span className="block truncate text-sm font-medium text-slate-100">{m.name}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
+                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {modelEnabled[m.id] ? "已开放" : "待开启"}</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>
                 ))}
-                {visibleModels.length === 0 && <p className="px-3 py-4 text-sm text-[#85858B]">没有匹配的模型，换个关键词试试</p>}
+                {visibleModels.length === 0 && <p className="px-3 py-4 text-sm text-[#8FA3C0]">没有匹配的模型，换个关键词试试</p>}
               </div>
             </div>
           )}
           {openPanel === "reference" && (
-            <div className="absolute bottom-[76px] left-3 z-40 w-64 rounded-2xl border border-[#3a3a3e] bg-[#232326] p-2 shadow-2xl sm:left-auto sm:right-[420px]">
+            <div className="absolute bottom-[76px] left-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl sm:left-auto sm:right-[420px]">
               {REFERENCE_MODES.map((m) => (
                 <button key={m.name} type="button" onClick={() => { setReferenceMode(m.name); setOpenPanel(null); }}
-                  className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${referenceMode === m.name ? "bg-white/10 font-semibold text-white" : "text-neutral-300 hover:bg-white/5"}`}>
+                  className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${referenceMode === m.name ? "bg-white/10 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>
                   <span>{m.name}{m.beta && <span className="ml-2 rounded bg-sky-500/25 px-1.5 py-0.5 text-[11px] text-sky-300">Beta</span>}</span>
                   {referenceMode === m.name && <span>✓</span>}
                 </button>
@@ -643,12 +643,12 @@ export default function Home() {
             </div>
           )}
           {openPanel === "frame" && (
-            <div className="absolute bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#3a3a3e] bg-[#232326] p-4 shadow-2xl">
-              <p className="text-sm text-neutral-300">画面比例</p>
+            <div className="absolute bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
+              <p className="text-sm text-slate-300">画面比例</p>
               <div className="mt-2 grid grid-cols-6 gap-1 rounded-2xl bg-black/30 p-1">
                 {(selectedModel?.aspects ?? ["9:16", "16:9"]).slice(0, 6).map((a) => (
                   <button key={a} type="button" onClick={() => setAspect(a)}
-                    className={`flex min-h-11 flex-col items-center justify-center rounded-xl px-1 py-2 text-[13px] ${aspect === a ? "bg-white/15 font-semibold text-white" : "text-neutral-300 hover:bg-white/5"}`}>
+                    className={`flex min-h-11 flex-col items-center justify-center rounded-xl px-1 py-2 text-[13px] ${aspect === a ? "bg-white/15 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>
                     <span aria-hidden="true" className="mb-1 block rounded-[3px] border border-current" style={{ width: a === "21:9" ? 22 : a === "16:9" ? 20 : a === "4:3" ? 16 : a === "1:1" ? 13 : a === "3:4" ? 11 : 9, height: a === "21:9" ? 9 : a === "16:9" ? 11 : a === "4:3" ? 12 : a === "1:1" ? 13 : a === "3:4" ? 15 : 16 }} />
                     {a === "adaptive" ? "自适应" : a}
                   </button>
@@ -658,17 +658,17 @@ export default function Home() {
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {(selectedModel?.aspects ?? []).slice(6).map((a) => (
                     <button key={a} type="button" onClick={() => setAspect(a)}
-                      className={`min-h-11 rounded-full px-3 py-1.5 text-[13px] ${aspect === a ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{a === "adaptive" ? ASPECT_LABELS[a] : a}</button>
+                      className={`min-h-11 rounded-full px-3 py-1.5 text-[13px] ${aspect === a ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{a === "adaptive" ? ASPECT_LABELS[a] : a}</button>
                   ))}
                 </div>
               )}
-              <p className="mt-4 text-sm text-neutral-300">分辨率</p>
+              <p className="mt-4 text-sm text-slate-300">分辨率</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {resolutionOptions(modelId, duration).map((o) => (
                   <button key={o.resolution} type="button" disabled={!o.enabled}
                     title={o.enabled ? `${o.resolution} · ${o.credits}积分` : `${o.resolution} 未接入/不支持`}
                     onClick={() => { setModelId(o.modelId); setResolution(o.resolution); }}
-                    className={`min-h-11 flex-1 rounded-xl px-3 py-2.5 text-sm ${!o.enabled ? "cursor-not-allowed bg-white/5 text-neutral-600 line-through" : resolution === o.resolution ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>
+                    className={`min-h-11 flex-1 rounded-xl px-3 py-2.5 text-sm ${!o.enabled ? "cursor-not-allowed bg-white/5 text-slate-600 line-through" : resolution === o.resolution ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>
                     {o.resolution}{o.enabled ? <span className="ml-1 text-xs text-sky-300">✦{o.credits}</span> : ""}
                   </button>
                 ))}
@@ -676,63 +676,63 @@ export default function Home() {
             </div>
           )}
           {openPanel === "count" && (
-            <div className="absolute bottom-[76px] right-3 z-40 w-[min(360px,calc(100vw-32px))] rounded-2xl border border-[#3a3a3e] bg-[#232326] p-4 shadow-2xl">
-              <p className="text-sm text-neutral-300">选择生成数量</p>
+            <div className="absolute bottom-[76px] right-3 z-40 w-[min(360px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
+              <p className="text-sm text-slate-300">选择生成数量</p>
               <div className="mt-2 grid grid-cols-4 gap-1 rounded-2xl bg-black/30 p-1">
                 {[1, 2, 3, 4].map((n) => (
                   <button key={n} type="button" onClick={() => { setCount(n); setOpenPanel(null); }}
-                    className={`min-h-11 rounded-xl py-2.5 text-sm ${count === n ? "bg-white/15 font-semibold text-white" : "text-neutral-300 hover:bg-white/5"}`}>{n}</button>
+                    className={`min-h-11 rounded-xl py-2.5 text-sm ${count === n ? "bg-white/15 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>{n}</button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-[#85858B]">每条独立扣费，本次共 {totalQuote} 积分</p>
+              <p className="mt-2 text-xs text-[#8FA3C0]">每条独立扣费，本次共 {totalQuote} 积分</p>
             </div>
           )}
           {openPanel === "duration" && (
-            <div className="absolute bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#3a3a3e] bg-[#232326] p-4 shadow-2xl">
-              <p className="text-sm text-neutral-300">选择视频生成时长</p>
+            <div className="absolute bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
+              <p className="text-sm text-slate-300">选择视频生成时长</p>
               {(selectedModel?.maxDurationSec ?? 5) > (selectedModel?.minDuration ?? 5) ? (
                 <>
                   <div className="mt-3 flex items-center gap-3">
                     <input type="range" min={selectedModel?.minDuration ?? 4} max={selectedModel?.maxDurationSec ?? 30} step={1} value={duration} aria-label="视频时长（秒）"
                       onChange={(e) => setDuration(Number(e.target.value))} className="h-11 flex-1 accent-white" />
-                    <span className="flex min-h-11 items-center gap-1 rounded-xl bg-black/30 px-3 text-sm"><b>{duration}</b><span className="text-[#85858B]">s</span></span>
+                    <span className="flex min-h-11 items-center gap-1 rounded-xl bg-black/30 px-3 text-sm"><b>{duration}</b><span className="text-[#8FA3C0]">s</span></span>
                   </div>
-                  <div className="flex justify-between text-xs text-[#85858B]"><span>{selectedModel?.minDuration ?? 4}</span><span>{selectedModel?.maxDurationSec ?? 30}</span></div>
+                  <div className="flex justify-between text-xs text-[#8FA3C0]"><span>{selectedModel?.minDuration ?? 4}</span><span>{selectedModel?.maxDurationSec ?? 30}</span></div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {DURATION_PRESETS.filter((d) => d >= (selectedModel?.minDuration ?? 4) && d <= (selectedModel?.maxDurationSec ?? 30)).map((d) => (
                       <button key={d} type="button" onClick={() => setDuration(d)}
-                        className={`min-h-11 rounded-full px-3.5 py-1.5 text-sm ${duration === d ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
+                        className={`min-h-11 rounded-full px-3.5 py-1.5 text-sm ${duration === d ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{d} 秒</button>
                     ))}
                   </div>
                 </>
               ) : (
-                <p className="mt-2 text-sm text-neutral-300">该模型固定 {selectedModel?.maxDurationSec ?? 5} 秒</p>
+                <p className="mt-2 text-sm text-slate-300">该模型固定 {selectedModel?.maxDurationSec ?? 5} 秒</p>
               )}
-              <p className="mt-2 text-xs text-[#85858B]">{billingMode === "second" ? `按秒计费 · 本次约 ${quote(modelId, duration, resolution)} 积分/条` : `按次计费时长不加价 · 本次 ${quote(modelId, duration, resolution)} 积分/条`}</p>
+              <p className="mt-2 text-xs text-[#8FA3C0]">{billingMode === "second" ? `按秒计费 · 本次约 ${quote(modelId, duration, resolution)} 积分/条` : `按次计费时长不加价 · 本次 ${quote(modelId, duration, resolution)} 积分/条`}</p>
             </div>
           )}
           {openPanel === "effect" && (
-            <div className="absolute bottom-[76px] right-3 z-40 flex max-h-[72vh] w-[min(760px,calc(100vw-32px))] flex-col rounded-3xl border border-[#3a3a3e] bg-[#1E1E20] p-4 shadow-2xl">
+            <div className="absolute bottom-[76px] right-3 z-40 flex max-h-[72vh] w-[min(760px,calc(100vw-32px))] flex-col rounded-3xl border border-[#2A3A5C] bg-[#101B30] p-4 shadow-2xl">
               <div className="flex items-center gap-2">
                 {(["配色", "风格", "运镜"] as const).map((t) => (
                   <button key={t} type="button" onClick={() => setEffectTab(t)}
-                    className={`min-h-11 rounded-xl px-4 py-2 text-sm ${effectTab === t ? "bg-white/12 font-semibold text-white" : "text-neutral-300 hover:bg-white/5"}`}>{t}</button>
+                    className={`min-h-11 rounded-xl px-4 py-2 text-sm ${effectTab === t ? "bg-white/12 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>{t}</button>
                 ))}
-                <button type="button" onClick={() => setOpenPanel(null)} aria-label="关闭效果预设" className="ml-auto min-h-11 px-2 text-neutral-400 hover:text-white">✕</button>
+                <button type="button" onClick={() => setOpenPanel(null)} aria-label="关闭效果预设" className="ml-auto min-h-11 px-2 text-slate-400 hover:text-white">✕</button>
               </div>
               <div className="mt-3 overflow-y-auto pr-1">
                 {effectTab === "配色" && (
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <button type="button" onClick={() => setColorPreset("")} className="text-left">
-                      <span className={`flex aspect-[16/10] items-center justify-center rounded-2xl bg-white/5 text-xl text-neutral-400 ${!colorPreset ? "ring-2 ring-white" : ""}`}>⊘</span>
-                      <span className="mt-1.5 block text-center text-[13px] text-neutral-300">空</span>
+                      <span className={`flex aspect-[16/10] items-center justify-center rounded-2xl bg-white/5 text-xl text-slate-400 ${!colorPreset ? "ring-2 ring-white" : ""}`}>⊘</span>
+                      <span className="mt-1.5 block text-center text-[13px] text-slate-300">空</span>
                     </button>
                     {COLOR_PRESETS.map((c) => (
                       <button key={c.name} type="button" onClick={() => setColorPreset(c.name)} className="text-left">
                         <span className={`block aspect-[16/10] rounded-2xl ${colorPreset === c.name ? "ring-2 ring-white" : ""}`}
                           style={{ background: `linear-gradient(135deg, ${c.dots[0]}, ${c.dots[2]} 55%, ${c.dots[4]})` }} />
                         <span className="mt-1.5 flex justify-center gap-1">{c.dots.map((d) => <span key={d} className="h-3 w-3 rounded-full" style={{ background: d }} />)}</span>
-                        <span className="mt-1 block text-center text-[13px] text-neutral-300">{c.name}</span>
+                        <span className="mt-1 block text-center text-[13px] text-slate-300">{c.name}</span>
                       </button>
                     ))}
                   </div>
@@ -740,10 +740,10 @@ export default function Home() {
                 {effectTab === "风格" && (
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setStylePreset("")}
-                      className={`min-h-11 rounded-full px-4 py-2 text-sm ${!stylePreset ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>空</button>
+                      className={`min-h-11 rounded-full px-4 py-2 text-sm ${!stylePreset ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>空</button>
                     {STYLE_PRESETS.map((s) => (
                       <button key={s.name} type="button" onClick={() => setStylePreset(s.name)}
-                        className={`min-h-11 rounded-full px-4 py-2 text-sm ${stylePreset === s.name ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{s.name}</button>
+                        className={`min-h-11 rounded-full px-4 py-2 text-sm ${stylePreset === s.name ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{s.name}</button>
                     ))}
                   </div>
                 )}
@@ -751,7 +751,7 @@ export default function Home() {
                   <div className="flex flex-wrap gap-2">
                     {CAMERA_MOTIONS.map((c) => (
                       <button key={c.name} type="button" onClick={() => setCamera(c.name)}
-                        className={`min-h-11 rounded-full px-4 py-2 text-sm ${camera === c.name ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{c.name}</button>
+                        className={`min-h-11 rounded-full px-4 py-2 text-sm ${camera === c.name ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{c.name}</button>
                     ))}
                   </div>
                 )}
@@ -766,50 +766,50 @@ export default function Home() {
               ◎ 视频生成 <span aria-hidden="true" className="text-xs">▾</span>
             </button>
             <button type="button" onClick={() => togglePanel("model")} aria-expanded={openPanel === "model"}
-              className="flex min-h-11 max-w-[240px] items-center gap-1.5 rounded-full px-3 py-2 text-sm text-neutral-100 transition hover:bg-white/5">
+              className="flex min-h-11 max-w-[240px] items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">⬡</span><span className="truncate">{selectedModel?.name}</span><span className="text-sky-300">✦</span>
             </button>
             <button type="button" onClick={() => togglePanel("reference")} aria-expanded={openPanel === "reference"}
-              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-neutral-100 transition hover:bg-white/5">
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">⛶</span>{referenceMode}
             </button>
             <button type="button" onClick={() => togglePanel("frame")} aria-expanded={openPanel === "frame"}
-              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-neutral-100 transition hover:bg-white/5">
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">▭</span>{aspect === "adaptive" ? "自适应" : aspect} · {resolution}<span className="text-sky-300">✦</span>
             </button>
             <button type="button" onClick={() => togglePanel("count")} aria-expanded={openPanel === "count"} aria-label="选择生成数量"
-              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-neutral-100 transition hover:bg-white/5">
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">▦</span>{count}个
             </button>
             <button type="button" onClick={() => togglePanel("duration")} aria-expanded={openPanel === "duration"} aria-label="选择视频生成时长"
-              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-neutral-100 transition hover:bg-white/5">
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">◷</span>{duration}s
             </button>
             <button type="button" onClick={() => togglePanel("effect")} aria-expanded={openPanel === "effect"}
-              className={`flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm transition ${colorPreset || stylePreset ? "bg-white/12 font-semibold text-white" : "text-neutral-100 hover:bg-white/5"}`}>
+              className={`flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm transition ${colorPreset || stylePreset ? "bg-white/12 font-semibold text-white" : "text-slate-100 hover:bg-white/5"}`}>
               <span aria-hidden="true">◐</span>效果预设
             </button>
             <button type="button" aria-label="插入参考标记" title="插入 @图片1"
               onClick={() => { setPrompt((p) => (p ? `${p} @图片1 ` : "@图片1 ")); document.getElementById("prompt-input")?.focus(); }}
-              className="flex min-h-11 items-center rounded-full px-3 py-2 text-sm text-neutral-100 transition hover:bg-white/5">@</button>
-            <span className="ml-auto flex items-center gap-2 text-sm text-neutral-200" title="本次消耗积分">
+              className="flex min-h-11 items-center rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">@</button>
+            <span className="ml-auto flex items-center gap-2 text-sm text-slate-200" title="本次消耗积分">
               <span className="text-sky-300">✦</span>{selectedEnabled ? totalQuote : quote(modelId, duration, resolution)}
-              {!selectedEnabled && <span className="text-xs text-[#85858B]">待开启</span>}
+              {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">待开启</span>}
             </span>
             <button type="button" onClick={handleGenerate} aria-busy={generating} aria-label="生成视频"
               disabled={generating || !selectedEnabled}
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-semibold transition ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating || !selectedEnabled ? "cursor-not-allowed bg-neutral-700 text-[#a7a7ad]" : "bg-white text-black hover:bg-neutral-200"}`}>
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-semibold transition ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating || !selectedEnabled ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white hover:bg-[#3B82F6]"}`}>
               {generating ? "…" : "↑"}
             </button>
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#85858B]">
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8FA3C0]">
             <span>{selectedModel?.desc}</span>
             <span>{prompt.length} / 500</span>
             <span>{selectedEnabled ? "先冻结积分，成功扣除，异常待核查 · 1 元 = 10 积分" : "该线路待开启，不扣积分"}</span>
             <details className="w-full sm:w-auto">
-              <summary className="cursor-pointer text-[#a7a7ad]">负面提示词</summary>
+              <summary className="cursor-pointer text-[#A9BCD6]">负面提示词</summary>
               <input value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)} maxLength={200} aria-label="负面提示词（不想出现的画面）"
-                className="mt-1 min-h-11 w-full rounded-xl border border-[#303034] bg-black/40 p-3 text-base text-neutral-100 outline-none focus:border-[#FFAA0A] sm:w-96" />
+                className="mt-1 min-h-11 w-full rounded-xl border border-[#22304D] bg-black/40 p-3 text-base text-slate-100 outline-none focus:border-[#2563EB] sm:w-96" />
             </details>
           </div>
           {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
@@ -817,14 +817,14 @@ export default function Home() {
 
         {/* 生成结果区 */}
         {(taskId || generating) && (
-          <div className="mt-4 rounded-3xl border border-[#303034] bg-[#171719] p-4 shadow-2xl sm:p-5">
+          <div className="mt-4 rounded-3xl border border-[#22304D] bg-[#0E1626] p-4 shadow-2xl sm:p-5">
             {status !== "completed" && (
               <div>
-                <p className="text-sm text-neutral-200">{statusText}</p>
-                <div className="mt-3 h-3 overflow-hidden rounded-full bg-neutral-800" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
-                  <div className="h-full bg-[#FFAA0A] transition-all" style={{ width: `${progress}%` }} />
+                <p className="text-sm text-slate-200">{statusText}</p>
+                <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-800" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+                  <div className="h-full bg-[#2563EB] transition-all" style={{ width: `${progress}%` }} />
                 </div>
-                {taskId && <p className="mt-2 text-xs text-[#85858B]">任务号：{taskId}{count > 1 ? ` · 共提交 ${count} 条，其余在下方记录查看` : ""} · 真实生成通常 1-3 分钟，请勿关闭页面</p>}
+                {taskId && <p className="mt-2 text-xs text-[#8FA3C0]">任务号：{taskId}{count > 1 ? ` · 共提交 ${count} 条，其余在下方记录查看` : ""} · 真实生成通常 1-3 分钟，请勿关闭页面</p>}
               </div>
             )}
             {status === "completed" && videoUrl && (
@@ -833,7 +833,7 @@ export default function Home() {
                 <video src={videoUrl} controls loop playsInline className={`mx-auto w-full rounded-xl bg-black object-contain ${aspect === "9:16" ? "aspect-[9/16] max-w-60" : aspect === "3:4" ? "aspect-[3/4] max-w-80" : aspect === "1:1" ? "aspect-square max-w-96" : aspect === "4:3" ? "aspect-[4/3]" : aspect === "21:9" ? "aspect-[21/9]" : "aspect-video"}`} />
                 <a href={videoUrl} download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`} className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400">下载视频</a>
                 {mode === "mock" && (
-                  <p className="mt-3 text-xs leading-relaxed text-amber-300">示例视频提示：这段是公开示例视频，不是 AI 生成结果。</p>
+                  <p className="mt-3 text-xs leading-relaxed text-blue-300">示例视频提示：这段是公开示例视频，不是 AI 生成结果。</p>
                 )}
               </div>
             )}
@@ -845,9 +845,9 @@ export default function Home() {
       <section className="mx-auto max-w-[1120px] px-4 py-10 md:px-6 lg:px-8">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-lg font-semibold">创作精选 · 热门提示词</h2>
-          <p className="max-w-2xl text-xs leading-5 text-[#85858B]">
-            提示词来源 <a href={HOT_PROMPTS_SOURCE.url} target="_blank" rel="noreferrer" className="text-[#FFAA0A] hover:underline">GitHub {HOT_PROMPTS_SOURCE.name}</a>
-            （整理材料 CC BY 4.0，署名 <a href="https://apimodels.app" target="_blank" rel="noreferrer" className="text-[#FFAA0A] hover:underline">{HOT_PROMPTS_SOURCE.credit}</a>）；
+          <p className="max-w-2xl text-xs leading-5 text-[#8FA3C0]">
+            提示词来源 <a href={HOT_PROMPTS_SOURCE.url} target="_blank" rel="noreferrer" className="text-[#2563EB] hover:underline">GitHub {HOT_PROMPTS_SOURCE.name}</a>
+            （整理材料 CC BY 4.0，署名 <a href="https://apimodels.app" target="_blank" rel="noreferrer" className="text-[#2563EB] hover:underline">{HOT_PROMPTS_SOURCE.credit}</a>）；
             每条提示词与封面版权归原作者，本站仅作演示索引，商用请先点「原帖」核对并联系原作者 · 点卡片填入生成面板
           </p>
         </div>
@@ -856,26 +856,26 @@ export default function Home() {
             <article key={`${item.rank}-${item.code}`} role="button" tabIndex={0} title="点击填入生成面板"
               onClick={() => applyHotPrompt(item)}
               onKeyDown={(e) => { if (e.key === "Enter") applyHotPrompt(item); }}
-              className="w-40 shrink-0 cursor-pointer snap-start overflow-hidden rounded-2xl border border-[#303034] bg-[#171719] transition hover:border-[#FFAA0A]/60 sm:w-auto">
+              className="w-40 shrink-0 cursor-pointer snap-start overflow-hidden rounded-2xl border border-[#22304D] bg-[#0E1626] transition hover:border-[#2563EB]/60 sm:w-auto">
               <div className="relative">
                 {item.posterUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={item.posterUrl} alt={item.title} loading="lazy" decoding="async" className="aspect-[4/5] w-full object-cover" />
                 ) : (
-                  <div className="flex aspect-[4/5] w-full items-center justify-center bg-neutral-800 text-3xl">🎬</div>
+                  <div className="flex aspect-[4/5] w-full items-center justify-center bg-slate-800 text-3xl">🎬</div>
                 )}
-                <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-xs font-bold text-amber-300">#{item.rank}</span>
-                <span className="absolute bottom-2 right-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-neutral-200">{item.duration}秒 · {item.aspect}</span>
+                <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-xs font-bold text-blue-300">#{item.rank}</span>
+                <span className="absolute bottom-2 right-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-slate-200">{item.duration}秒 · {item.aspect}</span>
               </div>
               <div className="space-y-1 p-3">
                 <h3 className="line-clamp-2 min-h-10 text-sm font-medium leading-5">{item.title}</h3>
-                <p className="text-xs text-[#a7a7ad]">{item.category} · {item.code}</p>
-                <p className="flex items-center justify-between text-xs text-[#85858B]">
+                <p className="text-xs text-[#A9BCD6]">{item.category} · {item.code}</p>
+                <p className="flex items-center justify-between text-xs text-[#8FA3C0]">
                   <span className="truncate">作者 {item.author || "未知"}</span>
                   <span>{item.uses.toLocaleString()} 次使用</span>
                 </p>
                 {item.sourceUrl && (
-                  <a href={item.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex min-h-11 items-center text-sm text-[#FFAA0A] hover:underline">原帖 ↗</a>
+                  <a href={item.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex min-h-11 items-center text-sm text-[#2563EB] hover:underline">原帖 ↗</a>
                 )}
               </div>
             </article>
@@ -885,22 +885,22 @@ export default function Home() {
 
       {/* 历史记录 */}
       <section className="mx-auto max-w-[1120px] px-4 pb-10 md:px-6 lg:px-8">
-        <div className="rounded-3xl border border-[#303034] bg-[#171719] p-5">
+        <div className="rounded-3xl border border-[#22304D] bg-[#0E1626] p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 id="my-projects" className="scroll-mt-20 text-lg font-semibold">{user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
             {!user && history.length > 0 && (
-              <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }} className="text-xs text-[#a7a7ad] hover:text-red-300">清空记录</button>
+              <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }} className="text-xs text-[#A9BCD6] hover:text-red-300">清空记录</button>
             )}
           </div>
           {history.length === 0 ? (
-            <p className="text-sm text-[#a7a7ad]">{user ? "暂无云端记录，生成完成后保存在这里，换设备登录也能看。" : "暂无记录。登录账号后记录保存在云端，换设备也能看。"}</p>
+            <p className="text-sm text-[#A9BCD6]">{user ? "暂无云端记录，生成完成后保存在这里，换设备登录也能看。" : "暂无记录。登录账号后记录保存在云端，换设备也能看。"}</p>
           ) : (
             <ul className="space-y-3">
               {history.map((item) => (
                 <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-black/30 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm">{item.prompt}</p>
-                    <p className="mt-1 text-xs text-[#85858B]">
+                    <p className="mt-1 text-xs text-[#8FA3C0]">
                       {item.duration} 秒 · {item.aspect} · {item.mode === "mock" ? "演示" : item.mode}
                       {item.expiresAt && <span>下载到期 {new Date(item.expiresAt*1000).toLocaleString("zh-CN")} {!item.videoUrl && "（已过期）"} · </span>}
                       {item.status==="unknown"?"待核查":item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} · {new Date(item.createdAt).toLocaleString("zh-CN")}
@@ -919,13 +919,13 @@ export default function Home() {
             </ul>
           )}
           <details className="mt-5">
-            <summary className="cursor-pointer text-sm text-neutral-300">怎么写效果更好</summary>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-[#a7a7ad]">
+            <summary className="cursor-pointer text-sm text-slate-300">怎么写效果更好</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-[#A9BCD6]">
               {PROMPT_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
             </ul>
           </details>
         </div>
-        <footer className="mt-6 text-center text-xs leading-relaxed text-neutral-600">
+        <footer className="mt-6 text-center text-xs leading-relaxed text-slate-600">
           Seedance 2.5 720P · 90积分/次 · 1080P 126 · 2K 144 · 4K 180积分/次 · 1 元 = 10 积分 · 未接在线支付
         </footer>
       </section>

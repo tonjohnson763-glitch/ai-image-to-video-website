@@ -21,9 +21,9 @@ function VerifyInner() {
     } catch { setState("error"); setMsg("网络出错，请重试"); }
   }
   return (
-    <main className="mx-auto max-w-md px-4 py-16 text-neutral-100">
+    <main className="mx-auto max-w-md px-4 py-16 text-slate-100">
       <h1 className="text-xl font-bold">验证邮箱</h1>
-      <p className="mt-3 text-sm leading-6 text-neutral-400">
+      <p className="mt-3 text-sm leading-6 text-slate-400">
         点击下方按钮完成验证（链接 24 小时内有效，只能用一次）。
       </p>
       {state === "done" ? (
@@ -33,7 +33,7 @@ function VerifyInner() {
       ) : (
         <>
           <button type="button" onClick={submit} disabled={state === "busy" || !token}
-            className="mt-6 min-h-11 w-full rounded-xl bg-[#FFAA0A] py-3 text-sm font-semibold text-black disabled:bg-neutral-700 disabled:text-neutral-400">
+            className="mt-6 min-h-11 w-full rounded-xl bg-[#2563EB] py-3 text-sm font-semibold text-white disabled:bg-slate-700 disabled:text-slate-400">
             {state === "busy" ? "验证中…" : "确认验证邮箱"}
           </button>
           {msg && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{msg}</p>}
@@ -44,5 +44,5 @@ function VerifyInner() {
 }
 
 export default function VerifyPage() {
-  return <Suspense fallback={<main className="p-16 text-neutral-300">加载中…</main>}><VerifyInner /></Suspense>;
+  return <Suspense fallback={<main className="p-16 text-slate-300">加载中…</main>}><VerifyInner /></Suspense>;
 }
