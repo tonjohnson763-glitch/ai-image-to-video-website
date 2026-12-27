@@ -12,11 +12,14 @@
 //   never followed.
 export const XPIVOT_MODEL_ID = "xpivot-seedance-480";
 export const XPIVOT_MINI_MODEL_ID = "xpivot-seedance-mini-480";
+export const XPIVOT25_480_MODEL_ID = "xpivot-seedance25-480";
+export const XPIVOT25_720_MODEL_ID = "xpivot-seedance25-720";
 export const XPIVOT_MODELS = {
   [XPIVOT_MINI_MODEL_ID]: {
     modelId: XPIVOT_MINI_MODEL_ID,
     priceModel: "xpivot-seedance-mini",
     upstreamModelId: "seedance2.0-mini-sx-480p",
+    resolution: "480P", credits: 75, billingType: "per_second", unitCostUsdCents: 0,
     rateFenPerSecond: 6, // ¥0.06/s
     estimatedModelCostFen: 30, // ¥0.30 per 5s
     reservedCostFen: 36, // +20% overhead
@@ -25,9 +28,32 @@ export const XPIVOT_MODELS = {
     modelId: XPIVOT_MODEL_ID,
     priceModel: "xpivot-seedance",
     upstreamModelId: "seedance2.0-sx-480p",
+    resolution: "480P", credits: 75, billingType: "per_second", unitCostUsdCents: 0,
     rateFenPerSecond: 12, // ¥0.12/s
     estimatedModelCostFen: 60, // ¥0.60 per 5s
     reservedCostFen: 72, // +20% overhead
+  },
+  // Seedance 2.5 per-request (verified 2026-12-27: 480P $2.5, 720P $5,
+  // charged to USD balance x1). Conservative FX 1 USD = ¥7.5, +20% reserve,
+  // sale 450/900 credits. Initial state: price rows enabled=0, independent
+  // XPIVOT25 switches off, budget 0 — no real call possible by default.
+  [XPIVOT25_480_MODEL_ID]: {
+    modelId: XPIVOT25_480_MODEL_ID,
+    priceModel: "xpivot-seedance25-480",
+    upstreamModelId: "seedance-2.5-480p",
+    resolution: "480P", credits: 450, billingType: "per_request", unitCostUsdCents: 250,
+    rateFenPerSecond: 0,
+    estimatedModelCostFen: 1875,
+    reservedCostFen: 2250,
+  },
+  [XPIVOT25_720_MODEL_ID]: {
+    modelId: XPIVOT25_720_MODEL_ID,
+    priceModel: "xpivot-seedance25-720",
+    upstreamModelId: "seedance-2.5-720p",
+    resolution: "720P", credits: 900, billingType: "per_request", unitCostUsdCents: 500,
+    rateFenPerSecond: 0,
+    estimatedModelCostFen: 3750,
+    reservedCostFen: 4500,
   },
 } as const;
 export type XpivotModelId = keyof typeof XPIVOT_MODELS;
@@ -47,7 +73,7 @@ export function xpivotUpstreamModel(priceModel?: string | null): string {
   for (const m of Object.values(XPIVOT_MODELS))
     if (m.priceModel === priceModel || m.modelId === priceModel)
       return m.upstreamModelId;
-  return XPIVOT_MODELS[XPIVOT_MODEL_ID].upstreamModelId;
+  throw Error("unknown xpivot model"); // never fall back to another model
 }
 export function xpivotBaseUrl(): string | null {
   const raw = (process.env.XPIVOT_BASE_URL || "https://www.xpivot.top/v1").trim();
@@ -78,7 +104,38 @@ export function xpivotTransportEnabled() {
 export function xpivotRealEnabled() {
   return xpivotTransportEnabled() && xpivotAdmissionOpen();
 }
-export function xpivotUnavailable(): string | null {
+export function isXpivot25(priceModel?: string | null) {
+  return priceModel === "xpivot-seedance25-480" || priceModel === "xpivot-seedance25-720"
+    || priceModel === XPIVOT25_480_MODEL_ID || priceModel === XPIVOT25_720_MODEL_ID;
+}
+// Independent 2.5 gate: both switches + positive budget required for real
+// calls. Defaults (unset) = closed, budget 0.
+export function xpivot25BudgetFen() {
+  const n = Number(process.env.XPIVOT25_BUDGET_FEN || 0);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+// One request per round by default; raising it is a deliberate config act.
+export function xpivot25MaxRequests() {
+  const n = Number(process.env.XPIVOT25_MAX_REQUESTS || 1);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+// Independent token: 2.5 never uses XPIVOT_API_KEY and vice versa, so a
+// limited 2.5 token caps exposure even if 2.0 switches are on.
+export function xpivot25TransportEnabled() {
+  return process.env.XPIVOT25_ENABLED === "true"
+    && Boolean(process.env.XPIVOT25_API_KEY?.trim()) && xpivotBaseUrl() !== null;
+}
+export function xpivot25AdmissionOpen() {
+  return process.env.XPIVOT25_ADMISSION === "open";
+}
+export function xpivot25RealEnabled() {
+  return xpivot25TransportEnabled() && xpivot25AdmissionOpen()
+    && xpivot25BudgetFen() > 0 && xpivot25MaxRequests() > 0;
+}
+export function xpivotUnavailable(priceModel?: string | null): string | null {
+  // 2.5 gate is fully independent of the 2.0 switches/token (and vice versa).
+  if (isXpivot25(priceModel))
+    return xpivotMockEnabled() || xpivot25RealEnabled() ? null : "XPIVOT25_DISABLED";
   if (xpivotMockEnabled() || xpivotRealEnabled()) return null;
   if (process.env.XPIVOT_ENABLED !== "true") return "XPIVOT_DISABLED";
   if (!process.env.XPIVOT_API_KEY?.trim()) return "XPIVOT_NOT_CONFIGURED";
@@ -93,24 +150,34 @@ export interface VideoProviderAdapter {
     resolution: string;
     duration: number;
     priceModel?: string;
+    // Frozen order snapshot: submit must use this exact upstream id, never
+    // re-derive it from current price/config at process time.
+    upstreamModelId?: string;
     imageUrl?: string;
     audioUrl?: string;
   }): Promise<string>;
-  query(providerId: string): Promise<
+  query(providerId: string, priceModel?: string): Promise<
     | { status: "processing" }
     | { status: "failed" }
     | { status: "unknown" }
     | { status: "completed"; videoUrl: string }
   >;
-  download(videoUrl: string): Promise<Uint8Array>;
+  download(videoUrl: string, priceModel?: string): Promise<Uint8Array>;
 }
 
+function validateSpec(input: { resolution: string; duration: number; priceModel?: string }) {
+  const m = Object.values(XPIVOT_MODELS).find(
+    (x) => x.priceModel === input.priceModel || x.modelId === input.priceModel);
+  if (input.priceModel && !m) throw Error("unknown xpivot model");
+  const res = m?.resolution ?? "480P";
+  if (input.resolution !== res || input.duration !== 5) throw Error("invalid spec");
+  return m;
+}
 const mockVideo = new TextEncoder().encode("0000ftypisom");
 export const mockXpivotAdapter: VideoProviderAdapter = {
   async submit(input) {
     if (!xpivotMockEnabled()) throw Error("disabled");
-    if (input.resolution !== "480P" || input.duration !== 5)
-      throw Error("invalid spec");
+    validateSpec(input);
     if (!input.imageBase64 || !input.prompt) throw Error("invalid input");
     return "mock-xpivot-" + crypto.randomUUID();
   },
@@ -126,11 +193,16 @@ export const mockXpivotAdapter: VideoProviderAdapter = {
   },
 };
 
-function authHeaders() {
+function authHeaders(priceModel?: string) {
+  const key = isXpivot25(priceModel)
+    ? process.env.XPIVOT25_API_KEY : process.env.XPIVOT_API_KEY;
   return {
-    Authorization: `Bearer ${process.env.XPIVOT_API_KEY!.trim()}`,
+    Authorization: `Bearer ${key!.trim()}`,
     "Content-Type": "application/json",
   };
+}
+function transportFor(priceModel?: string) {
+  return isXpivot25(priceModel) ? xpivot25TransportEnabled() : xpivotTransportEnabled();
 }
 export function xpivotDownloadUrl(raw: string): URL {
   const url = new URL(raw);
@@ -149,15 +221,15 @@ export function xpivotDownloadUrl(raw: string): URL {
 }
 export const realXpivotAdapter: VideoProviderAdapter = {
   async submit(input) {
-    if (!xpivotRealEnabled()) throw Error("disabled");
-    if (input.resolution !== "480P" || input.duration !== 5)
-      throw Error("invalid spec");
+    if (isXpivot25(input.priceModel) ? !xpivot25RealEnabled() : !xpivotRealEnabled())
+      throw Error("disabled");
+    validateSpec(input);
     if (!input.imageBase64 || !input.prompt) throw Error("invalid input");
     const res = await fetch(`${xpivotBaseUrl()}/video/generations`, {
       method: "POST",
-      headers: authHeaders(),
+      headers: authHeaders(input.priceModel),
       body: JSON.stringify({
-        model: xpivotUpstreamModel(input.priceModel),
+        model: input.upstreamModelId?.trim() || xpivotUpstreamModel(input.priceModel),
         prompt: input.prompt,
         // First frame: top-level `url` (public URL when available, else
         // the data URI built from the uploaded image) plus legacy `image`.
@@ -174,11 +246,11 @@ export const realXpivotAdapter: VideoProviderAdapter = {
     if (typeof id !== "string" || !id) throw Error("submit failed");
     return id;
   },
-  async query(providerId) {
-    if (!xpivotTransportEnabled()) throw Error("disabled");
+  async query(providerId, priceModel) {
+    if (!transportFor(priceModel)) throw Error("disabled");
     const res = await fetch(
       `${xpivotBaseUrl()}/video/generations/${encodeURIComponent(providerId)}`,
-      { headers: authHeaders(), signal: AbortSignal.timeout(60000) },
+      { headers: authHeaders(priceModel), signal: AbortSignal.timeout(60000) },
     );
     if (res.status === 404) return { status: "unknown" };
     if (!res.ok) throw Error("query failed");
@@ -198,8 +270,8 @@ export const realXpivotAdapter: VideoProviderAdapter = {
     }
     return { status: "unknown" };
   },
-  async download(videoUrl) {
-    if (!xpivotTransportEnabled()) throw Error("disabled");
+  async download(videoUrl, priceModel) {
+    if (!transportFor(priceModel)) throw Error("disabled");
     const url = xpivotDownloadUrl(videoUrl);
     const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
     if (res.status === 401 || res.status === 403 || res.status === 410) throw Error("expired");

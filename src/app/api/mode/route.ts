@@ -6,7 +6,7 @@ import { routeModel } from "@/lib/provider-router";
 import { generationEnabled, isBailianConfigured } from "@/lib/bailian";
 import { hasDatabase } from "@/lib/db";
 import { isMjConfigured } from "@/lib/mj";
-import { xpivotRealEnabled } from "@/lib/xpivot";
+import { xpivotRealEnabled, xpivot25RealEnabled, isXpivot25 } from "@/lib/xpivot";
 import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
@@ -55,7 +55,7 @@ async function handleGET(req: Request) {
     );
     const base = access && schemaReady && Boolean(bindings()) && row?.enabled === 1;
     const enabled = route.provider === "xpivot"
-      ? base && xpivotRealEnabled() && !xpivotPaused
+      ? base && (isXpivot25(route.priceModel) ? xpivot25RealEnabled() : xpivotRealEnabled()) && !xpivotPaused
       : base && generationEnabled() && isBailianConfigured() && Boolean(storage()) &&
         Boolean(env.WAN_QUEUE) && !wanPaused;
     return { ...model, credits5s: row?.credits ?? model.credits5s, enabled };

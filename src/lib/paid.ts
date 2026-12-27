@@ -8,7 +8,7 @@ import {
   submitBailianWan,
   validSpec,
 } from "./bailian";
-import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled } from "./xpivot";
+import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled, isXpivot25, xpivot25AdmissionOpen, xpivot25BudgetFen, xpivot25MaxRequests, xpivot25TransportEnabled, XPIVOT_MODELS } from "./xpivot";
 
 export interface Bindings {
   DB: {
@@ -41,6 +41,7 @@ type Job = {
   provider_id: string;
   provider?: string;
   model_id?: string;
+  upstream_model_id?: string;
   fingerprint: string;
   resolution: string;
   credits: number;
@@ -78,8 +79,10 @@ export async function order(
     { provider: "happywan", priceModel: "happywan" },
 ) {
   if (route.provider === "happywan" && !appOrigin()) throw Error("origin");
-  if (route.provider === "xpivot" && input.resolution !== "480P")
-    throw Error("invalid");
+  if (route.provider === "xpivot") {
+    const m = Object.values(XPIVOT_MODELS).find((x) => x.priceModel === route.priceModel);
+    if (!m || input.resolution !== m.resolution) throw Error("invalid");
+  }
   if (!validSpec(input.resolution, input.duration) || !/^[-\w]{16,100}$/.test(key))
     throw Error("invalid");
   const data = JSON.stringify(input);
@@ -95,14 +98,36 @@ export async function order(
       .bind(user, key)
       .first<Job>();
   let job = await find();
+  if (!job && isXpivot25(route.priceModel) && !xpivotMockEnabled()) {
+    // Cumulative round budget: prior 2.5 jobs today (any state) count
+    // against XPIVOT25_BUDGET_FEN and the per-round request cap, so
+    // sequential completion cannot bypass the authorized total.
+    const m = Object.values(XPIVOT_MODELS).find((x) => x.priceModel === route.priceModel)!;
+    const agg = await env.DB.prepare(
+      `SELECT count(*) n, coalesce(sum(max(reserved_cost_fen,coalesce(actual_cost_fen,reserved_cost_fen))),0) spent
+       FROM wan_jobs WHERE day=date('now','+8 hours')
+       AND model_id IN ('xpivot-seedance25-480','xpivot-seedance25-720')`,
+    ).bind().first<{ n: number; spent: number }>();
+    if (!agg || agg.n >= xpivot25MaxRequests()
+      || agg.spent + m.reservedCostFen > xpivot25BudgetFen())
+      throw Error("budget");
+    // Persistent round slot (DB, survives env/day changes); trigger claims
+    // it atomically, this is only an early fail-closed check.
+    const round = await env.DB.prepare(
+      "SELECT max_requests,consumed FROM xpivot25_round WHERE id=1",
+    ).bind().first<{ max_requests: number; consumed: number }>().catch(() => null);
+    if (!round || round.consumed >= round.max_requests) throw Error("budget");
+  }
   if (!job) {
     try {
       job = await env.DB.prepare(
         `INSERT INTO wan_jobs
         (id,user_id,request_key,fingerprint,resolution,duration,credits,input_rate_fen,output_rate_fen,
-        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version,provider,model_id)
+        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version,provider,model_id,
+        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id)
         SELECT ?,?,?,?,resolution,duration,credits,input_rate_fen,output_rate_fen,
-        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,estimated_cost_fen,overhead_bps,price_version,?,model FROM wan_quotes
+        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,estimated_cost_fen,overhead_bps,price_version,?,model,
+        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id FROM wan_quotes
         WHERE model=? AND resolution=? AND duration=5 AND (? IS NULL OR credits=?)
         ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
       )
@@ -189,13 +214,15 @@ async function transfer(env: Bindings, id: string, url: string, preloaded?: Uint
 // refunded, never sent real.
 async function processXpivotJob(env: Bindings, job: Job) {
   const db = env.DB, id = job.id;
-  if (!xpivotMockEnabled() && !xpivotTransportEnabled()) {
+  const is25 = isXpivot25(job.model_id);
+  if (!xpivotMockEnabled() && !(is25 ? xpivot25TransportEnabled() : xpivotTransportEnabled())) {
     if (job.state === "queued") return rejectQueued(env, id);
     return review(env, id, "xpivot_disabled", job.state);
   }
   // Admission closed: never submit a queued job, but polling/copying jobs
   // already submitted upstream continue to query/download/settle below.
-  if (job.state === "queued" && !xpivotMockEnabled() && !xpivotAdmissionOpen())
+  if (job.state === "queued" && !xpivotMockEnabled()
+    && !(is25 ? xpivot25AdmissionOpen() : xpivotAdmissionOpen()))
     return rejectQueued(env, id);
   const adapter = xpivotAdapter();
   if (job.state === "queued") {
@@ -214,7 +241,8 @@ async function processXpivotJob(env: Bindings, job: Job) {
     if (!claimed) return rejectQueued(env, id);
     let providerId: string;
     try {
-      providerId = await adapter.submit({ ...input, duration: 5, priceModel: job.model_id });
+      providerId = await adapter.submit({ ...input, duration: 5, priceModel: job.model_id,
+        upstreamModelId: job.upstream_model_id });
     } catch {
       return review(env, id, "submit_uncertain", "sending");
     }
@@ -242,7 +270,7 @@ async function processXpivotJob(env: Bindings, job: Job) {
     if (!due) return;
     let result;
     try {
-      result = await adapter.query(job.provider_id);
+      result = await adapter.query(job.provider_id, job.model_id);
     } catch {
       return review(env, id, "query_uncertain", job.state);
     }
@@ -267,7 +295,7 @@ async function processXpivotJob(env: Bindings, job: Job) {
           .first();
         if (!claimed) return;
       }
-      return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl));
+      return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl, job.model_id));
     }
     return;
   } else return;

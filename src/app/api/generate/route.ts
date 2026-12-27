@@ -39,7 +39,7 @@ async function handlePOST(req: NextRequest) {
     const modelDef = VIDEO_MODELS.find((m) => m.id === modelId);
     if (!modelDef) return NextResponse.json({ error: "未知模型" }, { status: 400 });
 
-    const fixed = modelId === "happywan-720" ? "720P" : "480P";
+    const fixed = routeModel(modelId)?.resolution ?? (modelId === "happywan-720" ? "720P" : "480P");
     const resolution = String(form.get("resolution") ?? fixed);
     if (["model", "resolution", "duration", "mode"].some((key) => form.getAll(key).length > 1))
       return NextResponse.json({ error: "重复参数" }, { status: 400 });
@@ -100,7 +100,7 @@ async function handlePOST(req: NextRequest) {
     // demo is requested) it is explicitly unavailable, creates no task
     // and deducts no credits.
     if (modelDef.provider === "xpivot") {
-      const code = xpivotUnavailable() ?? (intent === "demo" ? "XPIVOT_UNAVAILABLE" : null);
+      const code = xpivotUnavailable(modelId) ?? (intent === "demo" ? "XPIVOT_UNAVAILABLE" : null);
       if (code)
         return NextResponse.json(
           { code, error: "玄枢接入中，暂不可生成，未扣积分" },
@@ -136,7 +136,7 @@ async function handlePOST(req: NextRequest) {
       const route = routeModel(modelId)!;
       const code =
         mode === "xpivot"
-          ? (xpivotUnavailable() ??
+          ? (xpivotUnavailable(route.priceModel) ??
             (!bindings()
               ? "STORAGE_NOT_CONFIGURED"
               : !(await modelAdmissionReady(bindings()!.DB, route.provider, route.priceModel, route.resolution).catch(() => false))
