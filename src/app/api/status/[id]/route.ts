@@ -83,7 +83,7 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({
       id,
       mode: job.provider === "xpivot" ? "xpivot" : "bailian",
-      model: job.provider === "xpivot" ? (job.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : job.model_id === "xpivot-seedance25-480" || job.model_id === "xpivot-seedance25-720" ? job.model_id : "xpivot-seedance-480") : job.resolution === "720P" ? "happywan-720" : "happywan480",
+      model: job.provider === "xpivot" ? (job.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : job.model_id?.startsWith("xpivot-seedance25-") ? job.model_id : "xpivot-seedance-480") : job.resolution === "720P" ? "happywan-720" : "happywan480",
       duration: 5,
       status:
         job.state === "unknown"

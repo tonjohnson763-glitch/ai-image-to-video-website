@@ -46,7 +46,7 @@ export function generationEnabled() {
   return transportEnabled() && !!appOrigin() && process.env.WAN_ADMISSION === "open";
 }
 export function validSpec(resolution: unknown, duration: unknown) {
-  return (resolution === "480P" || resolution === "720P") && duration === 5;
+  return ["480P","720P","1080P","2K","4K"].includes(resolution as string) && duration === 5;
 }
 async function request(path: string, body?: unknown) {
   if (!transportEnabled()) throw Error("disabled");

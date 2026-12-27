@@ -6,7 +6,7 @@ export interface ModelRoute {
   modelId: string;
   provider: "happywan" | "xpivot";
   priceModel: string;
-  resolution: "480P" | "720P";
+  resolution: "480P" | "720P" | "1080P" | "2K" | "4K";
   duration: 5;
   credits: number;
 }
@@ -21,7 +21,7 @@ export const MODEL_ROUTES: Record<string, ModelRoute> = {
   },
   ...Object.fromEntries(Object.values(XPIVOT_MODELS).map((m) => [m.modelId, {
     modelId: m.modelId, provider: "xpivot" as const,
-    priceModel: m.priceModel, resolution: m.resolution as "480P" | "720P", duration: 5 as const,
+    priceModel: m.priceModel, resolution: m.resolution as ModelRoute["resolution"], duration: 5 as const,
     credits: m.credits,
   }])),
 };

@@ -401,8 +401,8 @@ export default function Home() {
           <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${mode === "mock" ? "bg-[#FFAA0A]/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}>
             {selectedEnabled
               ? `真实模式 · ${selectedModel?.name} · ${quote(modelId, 5)}积分/次`
-              : modelId === "xpivot-seedance25-720"
-                ? `${selectedModel?.name} · ${xpivot25KeyConfigured ? "已接密钥" : "未接密钥"} · 生成开关关闭 · 90积分/次`
+              : modelId.startsWith("xpivot-seedance25-")
+                ? `${selectedModel?.name} · ${xpivot25KeyConfigured ? "已接密钥" : "未接密钥"} · 生成开关关闭 · ${quote(modelId, 5)}积分/次`
                 : `${selectedModel?.name} · 未开放 · ${quote(modelId, 5)}积分/次`}
           </span>
           <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-neutral-200 md:inline-flex">
@@ -528,7 +528,7 @@ export default function Home() {
             {VIDEO_MODELS.map((m) => (
               <button key={m.id} type="button" onClick={() => {setModelId(m.id); if(m.provider==="wan"||m.provider==="xpivot") setDuration(5);}}
                 className={`min-h-11 shrink-0 rounded-full border px-3.5 py-2 text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] font-semibold text-amber-100" : "border-[#303034] bg-white/5 text-[#85858B] hover:border-white/30 hover:text-neutral-200"}`}>
-                {m.name}{m.badge ? ` · ${m.badge}` : ""}{modelEnabled[m.id] ? " · 已开放" : m.id === "xpivot-seedance25-720" ? ` · ${xpivot25KeyConfigured ? "已接密钥·待开启" : "待接密钥"}` : " · 未开放"} · {quote(m.id, 5)}积分/次
+                {m.name}{m.badge ? ` · ${m.badge}` : ""}{modelEnabled[m.id] ? " · 已开放" : m.id.startsWith("xpivot-seedance25-") ? ` · ${xpivot25KeyConfigured ? "已接密钥·待开启" : "待接密钥"}` : " · 未开放"} · {quote(m.id, 5)}积分/次
               </button>
             ))}
           </div>

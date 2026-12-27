@@ -11,7 +11,7 @@ const { routeModel } = await import("../src/lib/provider-router.ts");
 
 function db() {
   const d = new DatabaseSync(":memory:");
-  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price","0016_redeem90_cny"])
+  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price","0016_redeem90_cny","0017_seedance25_tiers"])
     d.exec(readFileSync("migrations/" + f + ".sql", "utf8"));
   return d;
 }
@@ -22,6 +22,9 @@ test("2.5 routes: per-request credits/resolution, unknown rejected", () => {
     priceModel: "xpivot-seedance25-480", resolution: "480P", duration: 5, credits: 450 });
   assert.equal(routeModel("xpivot-seedance25-720").credits, 90);
   assert.equal(routeModel("xpivot-seedance25-720").resolution, "720P");
+  assert.deepEqual([routeModel("xpivot-seedance25-1080").credits,routeModel("xpivot-seedance25-1080").resolution],[126,"1080P"]);
+  assert.deepEqual([routeModel("xpivot-seedance25-2k").credits,routeModel("xpivot-seedance25-2k").resolution],[144,"2K"]);
+  assert.deepEqual([routeModel("xpivot-seedance25-4k").credits,routeModel("xpivot-seedance25-4k").resolution],[180,"4K"]);
   assert.equal(routeModel("seedance-2.5"), null);
   assert.equal(xp.xpivotUpstreamModel("xpivot-seedance25-720"), "seedance-2.5-720p");
   assert.throws(() => xp.xpivotUpstreamModel("nope"), /unknown/);
@@ -36,7 +39,7 @@ test("2.5 closed by default: switches off, budget 0, rows disabled", () => {
   const d = db();
   const rows = d.prepare("SELECT model,enabled,billing_type,unit_cost_minor FROM model_prices WHERE model LIKE 'xpivot-seedance25%' ORDER BY model").all();
   assert.deepEqual(rows.map(r => [r.model, r.enabled, r.billing_type, r.unit_cost_minor]),
-    [["xpivot-seedance25-480",0,"per_request",250],["xpivot-seedance25-720",0,"per_request",500]]);
+    [["xpivot-seedance25-1080",0,"per_request",700],["xpivot-seedance25-2k",0,"per_request",800],["xpivot-seedance25-480",0,"per_request",250],["xpivot-seedance25-4k",0,"per_request",1000],["xpivot-seedance25-720",0,"per_request",500]]);
   assert.equal(d.prepare("SELECT count(*) n FROM wan_quotes WHERE model LIKE 'xpivot-seedance25%'").get().n, 0);
   const r720 = d.prepare("SELECT credits,fx_rate_bps,price_version FROM model_prices WHERE model='xpivot-seedance25-720'").get();
   assert.deepEqual([r720.credits, r720.fx_rate_bps, r720.price_version], [90, 10000, 2]);
@@ -50,7 +53,7 @@ test("2.5 quote math: per-request not per-second, reserve +20%", () => {
   d.exec("UPDATE model_prices SET enabled=1 WHERE model LIKE 'xpivot-seedance25%'");
   const q = d.prepare("SELECT model,credits,estimated_model_cost_fen,estimated_cost_fen FROM wan_quotes WHERE model LIKE 'xpivot-seedance25%' ORDER BY model").all();
   assert.deepEqual(q.map(r => [r.credits, r.estimated_model_cost_fen, r.estimated_cost_fen]),
-    [[450,1875,2250],[90,500,600]]);
+    [[126,700,840],[144,800,960],[450,1875,2250],[180,1000,1200],[90,500,600]]);
   d.close();
 });
 
