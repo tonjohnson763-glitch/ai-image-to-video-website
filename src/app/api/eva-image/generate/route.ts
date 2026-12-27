@@ -1,0 +1,26 @@
+import { privateApi } from "@/lib/private-api";
+import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser, requireVerified } from "@/lib/auth";
+import { paidAccessAllowed } from "@/lib/paid-access";
+import { moderatePrompt } from "@/lib/moderation";
+import { evaImageGenerate, evaImageModel, evaImageQuoteCredits, evaImageRealEnabled } from "@/lib/eva-llm";
+export const dynamic = "force-dynamic";
+const ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"];
+async function handlePOST(req: NextRequest) {
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const model = String(body.model ?? "");
+  const prompt = String(body.prompt ?? "").trim();
+  const aspect = ASPECTS.includes(String(body.aspect_ratio)) ? String(body.aspect_ratio) : "1:1";
+  if (!evaImageModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
+  if (!prompt || prompt.length > 1000) return NextResponse.json({ error: "提示词为空或过长" }, { status: 400 });
+  if (!evaImageRealEnabled()) return NextResponse.json({ error: "EVA生图开关关闭，待接密钥开启", code: "EVA_IMAGE_DISABLED", credits: evaImageQuoteCredits(model) }, { status: 503 });
+  const user = await getCurrentUser(req).catch(() => null);
+  const gate = requireVerified(user);
+  if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
+  if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
+  const mod = moderatePrompt(prompt);
+  if (mod.blocked) return NextResponse.json({ error: mod.message, code: "moderation_blocked" }, { status: 400 });
+  try { return NextResponse.json({ result: await evaImageGenerate(model, prompt, aspect) }); }
+  catch { return NextResponse.json({ error: "上游调用失败" }, { status: 502 }); }
+}
+export const POST = privateApi(handlePOST);

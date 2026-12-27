@@ -15,7 +15,7 @@ import {
   PROMPT_PRESETS,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "@/lib/models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -121,6 +121,10 @@ export default function Home() {
   const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const [evaFamily, setEvaFamily] = useState("全部");
   const [resolution, setResolution] = useState("720P");
+  const [assistantModel, setAssistantModel] = useState(EVA_LLM_CATALOG[0]?.id ?? "");
+  const [assistantText, setAssistantText] = useState("");
+  const [assistantReply, setAssistantReply] = useState("");
+  const [evaImageModel, setEvaImageModel] = useState(EVA_IMAGE_CATALOG[0]?.id ?? "");
   const selectedEnabled = modelEnabled[modelId] ?? false;
   const mode = selectedEnabled ? selectedProvider : "mock";
   const [prices,setPrices] = useState<Record<string,number>>({});
@@ -623,6 +627,25 @@ export default function Home() {
             <p className="hidden text-xs text-[#85858B] sm:block">{((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"1 元 = 10 积分":"本次消耗 1 次免费次数 · 返回示例视频"}</p>
           </div>
           {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
+        </div>
+      </section>
+
+      {/* EVA 语言助手 + 生图 + 语言模型（开关关闭） */}
+      <section className="mx-auto max-w-[1120px] px-4 pt-10 md:px-6 lg:px-8">
+        <div className="rounded-3xl border border-[#303034] bg-[#171719] p-5">
+          <h2 className="text-lg font-semibold">语言助手项目（EVA 语言模型 · 39 个）</h2>
+          <p className="mt-1 text-xs text-[#85858B]">售价进货×1.8 · 开关关闭 · 待填 EVA_LLM_API_KEY 开启，不扣积分</p>
+          <select value={assistantModel} onChange={(e)=>setAssistantModel(e.target.value)} className="mt-3 min-h-11 w-full rounded-xl border border-[#303034] bg-black/40 px-3 text-sm">
+            {EVA_LLM_CATALOG.map((m)=>(<option key={m.id} value={m.id}>{m.name} · {m.priceText}</option>))}
+          </select>
+          <textarea value={assistantText} onChange={(e)=>setAssistantText(e.target.value)} rows={3} placeholder="输入问题，例如：帮我把这段视频提示词优化成首尾帧描述" className="mt-3 w-full resize-none rounded-2xl border border-[#303034] bg-black/40 p-3 text-sm outline-none focus:border-[#FFAA0A]" />
+          <button type="button" className="mt-3 min-h-11 rounded-full bg-neutral-700 px-6 text-sm font-semibold text-[#a7a7ad]" onClick={async()=>{const r=await fetch("/api/eva-assistant/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:assistantModel,message:assistantText})});const d=await r.json().catch(()=>({}));setAssistantReply(d.text??d.error??"开关关闭");}}>发送 · 开关关闭</button>
+          {assistantReply && <p className="mt-3 whitespace-pre-wrap text-sm text-neutral-200">{assistantReply}</p>}
+          <h3 className="mt-6 text-base font-semibold">EVA 生图项目（27 个）</h3>
+          <p className="mt-1 text-xs text-[#85858B]">售价进货×1.8 · 开关关闭 · 待填 EVA_IMAGE_API_KEY 开启</p>
+          <div className="mt-2 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+            {EVA_IMAGE_CATALOG.map((m)=>(<button key={m.id} type="button" onClick={()=>setEvaImageModel(m.id)} className={`min-h-11 rounded-2xl border px-3 py-2 text-left text-sm ${evaImageModel===m.id?"border-[#FFAA0A] bg-[#3a2a08] text-amber-100":"border-[#303034] bg-white/5 text-neutral-300"}`}><span className="font-medium">{m.name}</span><span className="block text-xs text-[#85858B]">进货{m.priceText} · 未开放</span></button>))}
+          </div>
         </div>
       </section>
 
