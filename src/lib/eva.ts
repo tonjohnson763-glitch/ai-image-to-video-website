@@ -1,3 +1,4 @@
+import { upstreamHttpError } from "./upstream-error";
 // EVA API (api.eveapis.com) adapter — Jordan's key is in the
 // "视频按秒" group (54 models, see eva-catalog.ts). Real calls OFF by
 // default, mirroring the XuanShu gates:
@@ -111,10 +112,10 @@ export const evaAdapter = {
       }),
       redirect: "manual", signal: AbortSignal.timeout(60000),
     });
-    if (!res.ok) throw Error("submit failed");
+    if (!res.ok) throw await upstreamHttpError("submit", res);
     const data = (await res.json()) as Record<string, unknown>;
     const id = data.task_id ?? data.id;
-    if (typeof id !== "string" || !id) throw Error("submit failed");
+    if (typeof id !== "string" || !id) throw Error(`submit_no_id:keys=${Object.keys(data).slice(0, 12).join(",")}`);
     return id;
   },
   async query(providerId: string) {
@@ -128,7 +129,7 @@ export const evaAdapter = {
       redirect: "manual", signal: AbortSignal.timeout(60000),
     });
     if (res.status === 404) return { status: "unknown" as const };
-    if (!res.ok) throw Error("query failed");
+    if (!res.ok) throw await upstreamHttpError("query", res);
     const data = (await res.json()) as Record<string, unknown>;
     const status = String(data.status ?? "").toLowerCase();
     if (["queued", "pending", "processing", "running", "in_progress"].includes(status))
@@ -240,10 +241,10 @@ export const evaRequestAdapter = {
       }),
       redirect: "manual", signal: AbortSignal.timeout(60000),
     });
-    if (!res.ok) throw Error("submit failed");
+    if (!res.ok) throw await upstreamHttpError("submit", res);
     const data = (await res.json()) as Record<string, unknown>;
     const id = data.task_id ?? data.id;
-    if (typeof id !== "string" || !id) throw Error("submit failed");
+    if (typeof id !== "string" || !id) throw Error(`submit_no_id:keys=${Object.keys(data).slice(0, 12).join(",")}`);
     return id;
   },
   async query(providerId: string) {
@@ -257,7 +258,7 @@ export const evaRequestAdapter = {
       redirect: "manual", signal: AbortSignal.timeout(60000),
     });
     if (res.status === 404) return { status: "unknown" as const };
-    if (!res.ok) throw Error("query failed");
+    if (!res.ok) throw await upstreamHttpError("query", res);
     const data = (await res.json()) as Record<string, unknown>;
     const status = String(data.status ?? "").toLowerCase();
     if (["queued", "pending", "processing", "running", "in_progress"].includes(status))

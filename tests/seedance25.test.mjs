@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 registerHooks({ resolve(name, ctx, next) {
-  return next(["./xpivot", "./provider-router", "./bailian", "./paid", "./eva", "./eva-catalog", "./eva-request-catalog"].includes(name) ? name + ".ts" : name, ctx);
+  return next(["./xpivot", "./provider-router", "./bailian", "./paid", "./eva", "./eva-catalog", "./eva-request-catalog", "./upstream-error"].includes(name) ? name + ".ts" : name, ctx);
 }});
 const xp = await import("../src/lib/xpivot.ts");
 const { routeModel } = await import("../src/lib/provider-router.ts");

@@ -58,7 +58,7 @@ const STYLE_PRESETS = [
   { name: "MV 氛围", suffix: "，音乐 MV 氛围，节奏感剪辑，氛围光影" },
 ];
 
-type TaskStatus = "queued" | "processing" | "completed" | "failed";
+type TaskStatus = "queued" | "processing" | "completed" | "failed" | "unknown";
 
 interface HistoryItem {
   id: string;
@@ -325,7 +325,7 @@ export default function Home() {
         if((taskId.startsWith("hw-")||taskId.startsWith("xp-")) && (data.status==="completed" || data.status==="failed"))
           void fetch("/api/auth/me").then(r=>r.json()).then(d=>handleAuthChange(d.user)).catch(()=>{});
         if(data.status==="unknown"){
-          setGenerating(false);setError("任务待核查，积分仍冻结，请勿重复提交");return;
+          setStatus("unknown");setGenerating(false);setError("提交异常待核账，积分仍冻结，请勿重复提交");return;
         }
         if (data.status) setStatus(data.status);
         if (typeof data.progress === "number") setProgress(data.progress);
@@ -456,6 +456,7 @@ export default function Home() {
     : status === "queued" ? "已排队，等待生成…"
     : status === "processing" ? `生成中… ${progress}%`
     : status === "completed" ? "生成完成"
+    : status === "unknown" ? "提交异常待核账，积分仍冻结，请勿重复提交"
     : status === "failed" ? "生成失败，参数已保留，可重新生成"
     : !imageFile ? "请先上传图片" : "已就绪，点生成开始";
 

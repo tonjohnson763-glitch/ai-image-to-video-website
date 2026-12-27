@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 registerHooks({ resolve(name, ctx, next) {
-  return next(["./eva-catalog", "./eva-request-catalog", "./eva-llm-catalog", "./models"].includes(name) ? name + ".ts" : name, ctx);
+  return next(["./eva-catalog", "./eva-request-catalog", "./eva-llm-catalog", "./models", "./upstream-error"].includes(name) ? name + ".ts" : name, ctx);
 }});
 const eva = await import("../src/lib/eva.ts");
 const models = await import("../src/lib/models.ts");
