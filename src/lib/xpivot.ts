@@ -15,6 +15,7 @@
 //   schemes, ports, paths or IP literals make the whole config invalid
 //   and downloads are rejected. Private / loopback / IP-literal hosts
 //   and non-standard ports always rejected, redirects never followed.
+import { upstreamHttpError } from "./upstream-error";
 export const XPIVOT_MODEL_ID = "xpivot-seedance-480";
 export const XPIVOT_MINI_MODEL_ID = "xpivot-seedance-mini-480";
 export const XPIVOT25_480_MODEL_ID = "xpivot-seedance25-480";
@@ -295,10 +296,11 @@ export const realXpivotAdapter: VideoProviderAdapter = {
       redirect: "manual", // never follow redirects with the Bearer key
       signal: AbortSignal.timeout(60000),
     });
-    if (!res.ok) throw Error("submit failed");
+    if (!res.ok) throw await upstreamHttpError("submit", res);
     const data = (await res.json()) as Record<string, unknown>;
     const id = data.task_id ?? data.id;
-    if (typeof id !== "string" || !id) throw Error("submit failed");
+    if (typeof id !== "string" || !id)
+      throw Error(`submit_no_id:keys=${Object.keys(data).slice(0, 12).join(",")}`);
     return id;
   },
   async query(providerId, priceModel) {
@@ -309,7 +311,7 @@ export const realXpivotAdapter: VideoProviderAdapter = {
         signal: AbortSignal.timeout(60000) },
     );
     if (res.status === 404) return { status: "unknown" };
-    if (!res.ok) throw Error("query failed");
+    if (!res.ok) throw await upstreamHttpError("query", res);
     const data = (await res.json()) as Record<string, unknown>;
     const status = String(data.status ?? "").toLowerCase();
     if (["queued", "pending", "processing", "running", "in_progress"].includes(status))

@@ -9,6 +9,7 @@ import {
   validSpec,
 } from "./bailian";
 import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled, isXpivot25, xpivot25AdmissionOpen, xpivot25BudgetFen, xpivot25MaxRequests, xpivot25TransportEnabled, XPIVOT_MODELS } from "./xpivot";
+import { uncertainReason } from "./upstream-error";
 import { evaAdapter, evaRequestAdapter, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuoteCredits, evaRequestQuoteCredits, isEvaRequestModel } from "./eva";
 
 export interface Bindings {
@@ -303,8 +304,10 @@ async function processXpivotJob(env: Bindings, job: Job) {
     try {
       providerId = await adapter.submit({ ...input, priceModel: job.model_id,
         upstreamModelId: job.upstream_model_id });
-    } catch {
-      return review(env, id, "submit_uncertain", "sending");
+    } catch (error) {
+      const reason = uncertainReason("submit_uncertain", error);
+      console.error(JSON.stringify({ event: "xpivot_submit_uncertain", jobId: id, modelId: job.model_id, reason }));
+      return review(env, id, reason, "sending");
     }
     try {
       await db
@@ -331,8 +334,10 @@ async function processXpivotJob(env: Bindings, job: Job) {
     let result;
     try {
       result = await adapter.query(job.provider_id, job.model_id);
-    } catch {
-      return review(env, id, "query_uncertain", job.state);
+    } catch (error) {
+      const reason = uncertainReason("query_uncertain", error);
+      console.error(JSON.stringify({ event: "xpivot_query_uncertain", jobId: id, modelId: job.model_id, reason }));
+      return review(env, id, reason, job.state);
     }
     if (result.status === "unknown") return review(env, id, "provider_unknown", job.state);
     if (result.status === "failed") {
@@ -378,8 +383,10 @@ async function processEvaJob(env: Bindings, job: Job) {
     let providerId: string;
     try {
       providerId = await adapter.submit({ ...input, modelId: job.model_id! });
-    } catch {
-      return review(env, id, "submit_uncertain", "sending");
+    } catch (error) {
+      const reason = uncertainReason("submit_uncertain", error);
+      console.error(JSON.stringify({ event: "eva_submit_uncertain", jobId: id, modelId: job.model_id, reason }));
+      return review(env, id, reason, "sending");
     }
     await db.prepare(
       `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
@@ -391,7 +398,11 @@ async function processEvaJob(env: Bindings, job: Job) {
     if (!due) return;
     let result;
     try { result = await adapter.query(job.provider_id); }
-    catch { return review(env, id, "query_uncertain", job.state); }
+    catch (error) {
+      const reason = uncertainReason("query_uncertain", error);
+      console.error(JSON.stringify({ event: "eva_query_uncertain", jobId: id, modelId: job.model_id, reason }));
+      return review(env, id, reason, job.state);
+    }
     if (result.status === "unknown") return review(env, id, "provider_unknown", job.state);
     if (result.status === "failed") {
       await db.prepare(
@@ -446,8 +457,10 @@ export async function processJob(env: Bindings, id: string) {
         resolution: job.resolution,
         duration: 5,
       });
-    } catch {
-      return review(env, id, "submit_uncertain", "sending");
+    } catch (error) {
+      const reason = uncertainReason("submit_uncertain", error);
+      console.error(JSON.stringify({ event: "happywan_submit_uncertain", jobId: id, reason }));
+      return review(env, id, reason, "sending");
     }
     try {
       await db
