@@ -88,7 +88,7 @@ export function defaultResolution(modelId:string): string {
   if (m.resolution) return m.resolution;
   return m.resolutions?.includes("720P")? "720P": (m.resolutions?.[0]??"720P");
 }
-// EVA API 视频按秒分组 54 个模型项目（2026-12-27 核实）。售价=进货
+// EVA API 视频按秒分组 53 个模型项目（2026-12-27 核实）。售价=进货
 // ¥/秒×1.8（1元=10积分）；credits5s 为默认分辨率 5 秒参考价。
 // 生成开关默认关闭（enabled 由 /api/mode 判定），未接密钥不扣积分。
 export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
@@ -121,7 +121,7 @@ export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
   };
 });
 export const ALL_VIDEO_MODELS: VideoModel[] = [...VIDEO_MODELS, ...EVA_MODELS, ...EVA_REQUEST_MODELS];
-// VIDEO02 计费分类：按秒生成（EVA 按秒 54）/ 按次生成（玄枢·HappyWan
+// VIDEO02 计费分类：按秒生成（EVA 按秒 53）/ 按次生成（玄枢·HappyWan
 // 8 + EVA 按次 42）。VIDEO_MODELS 未标 billing 的均为按次。
 export type BillingMode = "second" | "request";
 export function billingModeOf(modelId: string): BillingMode {

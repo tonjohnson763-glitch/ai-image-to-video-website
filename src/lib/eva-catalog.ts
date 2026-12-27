@@ -391,17 +391,6 @@ export const EVA_CATALOG: EvaModel[] = [
   }
  },
  {
-  "id": "eva-muse-video-2-0",
-  "upstream": "muse-video-2.0",
-  "name": "Muse 2.0",
-  "family": "Muse",
-  "minDuration": 4,
-  "maxDurationSec": 30,
-  "rates": {
-   "720P": 0.06
-  }
- },
- {
   "id": "eva-h3-full",
   "upstream": "H3满血版",
   "name": "MiniMax H3 满血",

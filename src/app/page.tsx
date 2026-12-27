@@ -602,7 +602,7 @@ export default function Home() {
                 <button type="button" onClick={() => setOpenPanel(null)} aria-label="关闭模型选择" className="min-h-11 px-2 text-slate-400 hover:text-white">✕</button>
               </div>
               <p className="mt-2 text-xs text-[#8FA3C0]">
-                {billingMode === "second" ? "EVA API 视频项目（按秒 · 54 个）" : "EVA API 视频项目（按次 · 42 个）"} · 售价积分已标注 · 1 元 = 10 积分
+                {billingMode === "second" ? "EVA API 视频项目（按秒 · 53 个）" : "EVA API 视频项目（按次 · 42 个）"} · 售价积分已标注 · 1 元 = 10 积分
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {familyOptions.map((f) => (
