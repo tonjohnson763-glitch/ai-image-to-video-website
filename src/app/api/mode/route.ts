@@ -1,7 +1,7 @@
 import { privateApi } from "@/lib/private-api";
 import { NextResponse } from "next/server";
 import { bindings, paidSchemaReady, resources, storage } from "@/lib/paid-env";
-import { VIDEO_MODELS, IMAGE_MODELS } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, IMAGE_MODELS } from "@/lib/models";
 import { routeModel } from "@/lib/provider-router";
 import { generationEnabled, isBailianConfigured } from "@/lib/bailian";
 import { hasDatabase } from "@/lib/db";
@@ -10,6 +10,7 @@ import { xpivotRealEnabled, xpivot25RealEnabled, xpivot25KeyConfigured, isXpivot
 import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
+import { evaKeyConfigured } from "@/lib/eva";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -75,6 +76,7 @@ async function handleGET(req: Request) {
       wan: wanReadyAny,
       bailian: wanReadyAny,
       xpivot: xpivotReadyAny,
+      eva: false,
       mj: isMjConfigured(),
       // E-5.3: DeepSeek client removed from keylife; keep the field false
       // for old clients. The Cloudflare production Secret is untouched.
@@ -83,6 +85,9 @@ async function handleGET(req: Request) {
     database: await hasDatabase(),
     xpivot25KeyConfigured: xpivot25KeyConfigured(),
     xpivot25GenerationOpen: xpivotReadyAny,
+    evaKeyConfigured: evaKeyConfigured(),
+    evaGenerationOpen: false,
+    evaModels: EVA_MODELS.map((m) => ({ ...m, enabled: false })),
     videoModels,
     imageModels: IMAGE_MODELS,
   });

@@ -15,7 +15,7 @@ import {
   PROMPT_PRESETS,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits } from "@/lib/models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -118,7 +118,9 @@ export default function Home() {
   // the standard model). Real paid models display only when enabled.
   const [modelEnabled, setModelEnabled] = useState<Record<string,boolean>>({});
   const [xpivot25KeyConfigured, setXpivot25KeyConfigured] = useState(false);
-  const selectedProvider = VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
+  const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
+  const [evaFamily, setEvaFamily] = useState("全部");
+  const [resolution, setResolution] = useState("720P");
   const selectedEnabled = modelEnabled[modelId] ?? false;
   const mode = selectedEnabled ? selectedProvider : "mock";
   const [prices,setPrices] = useState<Record<string,number>>({});
@@ -315,7 +317,7 @@ export default function Home() {
       setError("请填写画面描述（提示词）");
       return;
     }
-    const paidProvider = selectedProvider === "wan" || selectedProvider === "xpivot";
+    const paidProvider = selectedProvider === "wan" || selectedProvider === "xpivot" || selectedProvider === "eva";
     // Server (/api/mode) decides real paid availability for this user.
     const paidMode = paidProvider && selectedEnabled;
     if (paidProvider && !paidMode) {
@@ -343,6 +345,7 @@ export default function Home() {
     form.append("duration", String(duration));
     form.append("aspect", aspect);
     form.append("model", modelId);
+    if (selectedProvider === "eva") form.append("resolution", resolution);
     form.append("mode", generateMode(selectedProvider, selectedEnabled));
     form.append("expectedCredits", String(paidMode?quote(modelId,5):0));
 
@@ -384,7 +387,7 @@ export default function Home() {
     : !imageFile ? "请先上传图片" : "已就绪，点生成开始";
   const stepIndex = status === "completed" ? 3 : generating ? 2 : imageFile ? 1 : 0;
 
-  const selectedModel = VIDEO_MODELS.find((m) => m.id === modelId);
+  const selectedModel = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
 
   return (
     <main className="min-h-screen bg-[#0B0B0D] text-neutral-100">
@@ -532,6 +535,25 @@ export default function Home() {
               </button>
             ))}
           </div>
+          <div className="mt-3 border-t border-[#303034] pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-neutral-200">EVA API 视频项目（按秒 · 54 个）</span>
+              {["全部","Seedance","Muse","海螺H3","HappyWan/Wan","其他"].map((f) => (
+                <button key={f} type="button" onClick={() => setEvaFamily(f)}
+                  className={`min-h-11 rounded-full px-3 py-2 text-sm ${evaFamily === f ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{f}</button>
+              ))}
+              <span className="text-xs text-[#85858B]">生成开关关闭 · 待接密钥开启</span>
+            </div>
+            <div className="mt-2 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+              {EVA_MODELS.filter((m) => evaFamily === "全部" || m.family === evaFamily).map((m) => (
+                <button key={m.id} type="button" onClick={() => { setModelId(m.id); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); setResolution(m.resolutions?.includes("720P") ? "720P" : (m.resolutions?.[0] ?? "720P")); if (!m.aspects.includes(aspect)) setAspect("9:16"); }}
+                  className={`min-h-11 rounded-2xl border px-3 py-2 text-left text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] text-amber-100" : "border-[#303034] bg-white/5 text-neutral-300 hover:border-white/30"}`}>
+                  <span className="font-medium">{m.name}</span>
+                  <span className="block text-xs text-[#85858B]">{m.resolutions?.join("/")} · {m.maxDuration} · {m.creditsPerSecond}积分/秒 · 未开放</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"先冻结积分，成功扣除，异常待核查":"生成开关关闭，不扣积分"}</p>
 
           <textarea
@@ -561,17 +583,21 @@ export default function Home() {
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {(selectedModel?.maxDurationSec ?? 5) > 5 ? (<>
               <span className="text-sm text-neutral-300">时长 <b className="text-amber-200">{duration} 秒</b></span>
-              <input type="range" min={4} max={30} step={1} value={duration} aria-label="视频时长（秒）"
+              <input type="range" min={selectedModel?.minDuration ?? 4} max={selectedModel?.maxDurationSec ?? 30} step={1} value={duration} aria-label="视频时长（秒）"
                 onChange={(e) => setDuration(Number(e.target.value))}
                 className="h-11 w-44 accent-[#FFAA0A]" />
-              {DURATION_PRESETS.map((d) => (
+              {DURATION_PRESETS.filter((d) => d >= (selectedModel?.minDuration ?? 4) && d <= (selectedModel?.maxDurationSec ?? 30)).map((d) => (
                 <button key={d} type="button" onClick={() => setDuration(d)}
                   className={`min-h-11 rounded-full px-3.5 py-2 text-sm ${duration === d ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{d} 秒</button>
               ))}
-              <span className="text-xs text-[#85858B]">4–30 秒任意整数 · 按次计费，时长不加价</span>
+              <span className="text-xs text-[#85858B]">{selectedProvider === "eva" ? `${selectedModel?.minDuration}–${selectedModel?.maxDurationSec} 秒 · 按秒计费 · 本次约 ${quote(modelId, duration)} 积分` : "4–30 秒任意整数 · 按次计费，时长不加价"}</span>
             </>) : (
               <span className="min-h-11 rounded-full bg-[#FFAA0A] px-4 py-2.5 text-sm font-semibold text-black">固定 5 秒</span>
             )}
+            {selectedProvider === "eva" && (selectedModel?.resolutions ?? []).map((r) => (
+              <button key={r} type="button" onClick={() => setResolution(r)}
+                className={`min-h-11 rounded-full px-4 py-2 text-sm ${resolution === r ? "bg-emerald-500 text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{r}</button>
+            ))}
             {(selectedModel?.aspects ?? ["9:16", "16:9"]).map((a) => (
               <button key={a} type="button" onClick={() => setAspect(a)}
                 className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-[#FFAA0A] text-black font-semibold" : "bg-white/5 text-neutral-300 hover:bg-white/10"}`}>{a === "adaptive" ? ASPECT_LABELS[a] : `${a} ${ASPECT_LABELS[a] ?? ""}`}</button>
