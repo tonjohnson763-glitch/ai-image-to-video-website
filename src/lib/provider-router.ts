@@ -21,8 +21,8 @@ export const MODEL_ROUTES: Record<string, ModelRoute> = {
   },
   ...Object.fromEntries(Object.values(XPIVOT_MODELS).map((m) => [m.modelId, {
     modelId: m.modelId, provider: "xpivot" as const,
-    priceModel: m.priceModel, resolution: "480P" as const, duration: 5 as const,
-    credits: 75,
+    priceModel: m.priceModel, resolution: m.resolution as "480P" | "720P", duration: 5 as const,
+    credits: m.credits,
   }])),
 };
 export function routeModel(modelId: string): ModelRoute | null {

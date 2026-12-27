@@ -46,7 +46,7 @@ async function handleGET(req: NextRequest) {
             : null,
         duration: 5,
         mode: t.provider === "xpivot" ? "XuanShu" : "HappyWan",
-        model: t.provider === "xpivot" ? (t.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : "xpivot-seedance-480") : t.resolution === "720P" ? "happywan-720" : "happywan480",
+        model: t.provider === "xpivot" ? (t.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : t.model_id === "xpivot-seedance25-480" || t.model_id === "xpivot-seedance25-720" ? t.model_id : "xpivot-seedance-480") : t.resolution === "720P" ? "happywan-720" : "happywan480",
         prompt: t.resolution,
         status: t.state,
       })),
