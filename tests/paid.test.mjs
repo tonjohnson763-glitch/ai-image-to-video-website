@@ -44,6 +44,7 @@ function setup(t) {
     "0013_xpivot_models",
     "0014_seedance25_per_request",
     "0015_seedance25_720_price",
+    "0016_redeem90_cny",
   ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
@@ -102,6 +103,13 @@ test("one redemption, replay and immutable ledger", async (t) => {
   assert.deepEqual(balances(), [575, 0]);
   assert.throws(() => db.exec("DELETE FROM credit_ledger"), /immutable/);
   assert.throws(() => db.exec("UPDATE credit_ledger SET amount=1"), /immutable/);
+});
+test("90-credit code redeems once (E-7.11)", async (t) => {
+  const { env, db, balances } = setup(t);
+  db.prepare("INSERT INTO redemption_codes(id,code_hash,credits,created_at) VALUES('v90',?,90,'')").run(await digest("voucher90"));
+  assert.ok(await redeem(env.DB, "a", "voucher90"));
+  await redeem(env.DB, "a", "voucher90"); // replay must not credit again
+  assert.deepEqual(balances(), [590, 0]);
 });
 test("ledger failure rolls back code and balance", async (t) => {
   const { env, db, balances } = setup(t);
@@ -1655,6 +1663,28 @@ test("xpivot real adapter: create/query/failure/download host validation (stubbe
   delete process.env.XPIVOT_DOWNLOAD_HOSTS;
   const bytes = await xpivot.realXpivotAdapter.download("https://www.xpivot.top/v.mp4");
   assert.equal(bytes.length, 12);
+  // S-1 P0 domain allowlist: base URL must be the exact official endpoint.
+  assert.equal(xpivot.xpivotBaseUrl(), "https://www.xpivot.top/v1");
+  for (const bad of ["https://evil.example.com/v1", "https://www.xpivot.top:8443/v1",
+    "https://www.xpivot.top/v1/extra", "https://www.xpivot.top/v1?x=1",
+    "https://user:pass@www.xpivot.top/v1", "http://www.xpivot.top/v1",
+    "https://sub.xpivot.top/v1"]) {
+    process.env.XPIVOT_BASE_URL = bad;
+    assert.equal(xpivot.xpivotBaseUrl(), null, bad);
+    assert.equal(xpivot.xpivotTransportEnabled(), false, bad);
+  }
+  process.env.XPIVOT_BASE_URL = "https://xpivot.top/v1/";
+  assert.equal(xpivot.xpivotBaseUrl(), "https://xpivot.top/v1");
+  delete process.env.XPIVOT_BASE_URL;
+  // Non-standard download port and malformed allowlist entries rejected.
+  await assert.rejects(xpivot.realXpivotAdapter.download("https://www.xpivot.top:8443/v.mp4"), /host/);
+  for (const badHosts of ["*.example.com", "https://allowed.example.com",
+    "allowed.example.com:8443", "allowed.example.com/path", "127.0.0.1"]) {
+    process.env.XPIVOT_DOWNLOAD_HOSTS = badHosts;
+    await assert.rejects(
+      xpivot.realXpivotAdapter.download("https://allowed.example.com/v.mp4"), /host/, badHosts);
+  }
+  delete process.env.XPIVOT_DOWNLOAD_HOSTS;
   // Both public models route at 75 credits.
   assert.equal(routeModel("xpivot-seedance-mini-480").priceModel, "xpivot-seedance-mini");
   assert.equal(routeModel("xpivot-seedance-mini-480").credits, 75);

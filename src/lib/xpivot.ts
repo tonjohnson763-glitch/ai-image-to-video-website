@@ -3,13 +3,18 @@
 // confirmed by Jordan. Real calls stay OFF by default:
 // - XPIVOT_ENABLED must be exactly "true" AND XPIVOT_ADMISSION exactly
 //   "open" AND XPIVOT_API_KEY present (key alone never enables).
-// - XPIVOT_BASE_URL optional, defaults to https://www.xpivot.top/v1.
+// - XPIVOT_BASE_URL optional; if set it must be exactly
+//   https://www.xpivot.top/v1 or https://xpivot.top/v1 (S-1 P0: the
+//   Bearer key and first-frame image must never be sent to a
+//   config-redirected host/port/path; anything else disables transport).
 // - XPIVOT_MOCK=1 offline mock, honoured only under NODE_ENV=test.
-// - XPIVOT_DOWNLOAD_HOSTS optional comma-separated allowlist for result
-//   video hosts; default is only www.xpivot.top / xpivot.top (no broad
-//   wildcards such as *.aliyuncs.com). Setting it replaces the default.
-//   Private / loopback / IP-literal hosts always rejected, redirects
-//   never followed.
+// - XPIVOT_DOWNLOAD_HOSTS optional comma-separated exact hostnames for
+//   result video hosts; default is only www.xpivot.top / xpivot.top (no
+//   broad wildcards such as *.aliyuncs.com). Setting it replaces the
+//   default, but every entry must be a bare public hostname — wildcards,
+//   schemes, ports, paths or IP literals make the whole config invalid
+//   and downloads are rejected. Private / loopback / IP-literal hosts
+//   and non-standard ports always rejected, redirects never followed.
 export const XPIVOT_MODEL_ID = "xpivot-seedance-480";
 export const XPIVOT_MINI_MODEL_ID = "xpivot-seedance-mini-480";
 export const XPIVOT25_480_MODEL_ID = "xpivot-seedance25-480";
@@ -78,15 +83,13 @@ export function xpivotUpstreamModel(priceModel?: string | null): string {
       return m.upstreamModelId;
   throw Error("unknown xpivot model"); // never fall back to another model
 }
+const XPIVOT_BASE_URLS = ["https://www.xpivot.top/v1", "https://xpivot.top/v1"];
 export function xpivotBaseUrl(): string | null {
-  const raw = (process.env.XPIVOT_BASE_URL || "https://www.xpivot.top/v1").trim();
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== "https:" || url.username || url.password) return null;
-    return raw.replace(/\/+$/, "");
-  } catch {
-    return null;
-  }
+  const raw = (process.env.XPIVOT_BASE_URL || XPIVOT_BASE_URLS[0]).trim()
+    .replace(/\/+$/, "");
+  // Exact official endpoint only: no other host, port, path, query,
+  // fragment or credentials (S-1 P0 domain allowlist).
+  return XPIVOT_BASE_URLS.includes(raw) ? raw : null;
 }
 export function xpivotMockEnabled() {
   return process.env.NODE_ENV === "test" && process.env.XPIVOT_MOCK === "1";
@@ -207,17 +210,23 @@ function authHeaders(priceModel?: string) {
 function transportFor(priceModel?: string) {
   return isXpivot25(priceModel) ? xpivot25TransportEnabled() : xpivotTransportEnabled();
 }
+function isPublicHostname(host: string): boolean {
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host)
+    && host !== "localhost" && !host.endsWith(".local")
+    && !host.endsWith(".invalid") && !/^\d+\.\d+\.\d+\.\d+$/.test(host);
+}
 export function xpivotDownloadUrl(raw: string): URL {
   const url = new URL(raw);
   const host = url.hostname.toLowerCase();
   const configured = (process.env.XPIVOT_DOWNLOAD_HOSTS || "")
     .split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  // Any malformed entry (wildcard/scheme/port/path/IP) invalidates the
+  // whole configured allowlist — config errors reject, never widen.
+  if (configured.some((h) => !isPublicHostname(h))) throw Error("host");
   const allow = configured.length > 0 ? configured : ["www.xpivot.top", "xpivot.top"];
   if (
-    url.protocol !== "https:" || url.username || url.password ||
-    host === "localhost" || host.endsWith(".local") || host.endsWith(".invalid") ||
-    /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":") ||
-    !allow.includes(host)
+    url.protocol !== "https:" || url.username || url.password || url.port ||
+    !isPublicHostname(host) || !allow.includes(host)
   )
     throw Error("host");
   return url;
@@ -241,6 +250,7 @@ export const realXpivotAdapter: VideoProviderAdapter = {
         ...(input.audioUrl ? { audio_url: input.audioUrl } : {}),
         duration: 5,
       }),
+      redirect: "manual", // never follow redirects with the Bearer key
       signal: AbortSignal.timeout(60000),
     });
     if (!res.ok) throw Error("submit failed");
@@ -253,7 +263,8 @@ export const realXpivotAdapter: VideoProviderAdapter = {
     if (!transportFor(priceModel)) throw Error("disabled");
     const res = await fetch(
       `${xpivotBaseUrl()}/video/generations/${encodeURIComponent(providerId)}`,
-      { headers: authHeaders(priceModel), signal: AbortSignal.timeout(60000) },
+      { headers: authHeaders(priceModel), redirect: "manual",
+        signal: AbortSignal.timeout(60000) },
     );
     if (res.status === 404) return { status: "unknown" };
     if (!res.ok) throw Error("query failed");

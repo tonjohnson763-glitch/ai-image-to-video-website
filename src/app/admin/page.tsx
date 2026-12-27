@@ -282,7 +282,7 @@ export default function AdminPage() {
         <div className="mt-4">
           <div className="flex flex-wrap items-center gap-2 rounded-xl bg-neutral-900 p-4 text-sm">
             <span>生成兑换码，积分</span>
-            <select value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="min-h-11 w-24 rounded bg-neutral-800 p-2 text-base">{[75,150,300,750].map(v=><option key={v}>{v}</option>)}</select>
+            <select value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="min-h-11 w-24 rounded bg-neutral-800 p-2 text-base">{[75,90,150,300,750].map(v=><option key={v}>{v}</option>)}</select>
             <button className="min-h-11 rounded bg-blue-600 px-4 py-2 font-bold" onClick={async () => {
               if (!guard("生成兑换码")) return;
               const r = await act({ action: "code-create", credits: Number(codeCredits) });

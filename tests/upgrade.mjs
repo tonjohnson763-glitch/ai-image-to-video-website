@@ -43,6 +43,9 @@ apply(10);
 apply(11);
 apply(12);
 apply(13);
+apply(14);
+apply(15);
+apply(16);
 assert.match(cli("migrations", "apply", "DB"), /No migrations to apply/);
 const result =
   execute(`SELECT c.*,j.state,j.reserved_cost_fen,j.actual_cost_fen,u.auth_version,u.email_verified_at,

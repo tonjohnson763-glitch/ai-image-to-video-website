@@ -11,7 +11,7 @@ const { routeModel } = await import("../src/lib/provider-router.ts");
 
 function db() {
   const d = new DatabaseSync(":memory:");
-  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price"])
+  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price","0016_redeem90_cny"])
     d.exec(readFileSync("migrations/" + f + ".sql", "utf8"));
   return d;
 }
@@ -105,7 +105,7 @@ test("2.5 720 cumulative budget + one-per-round + snapshot (0015 price)", async 
   const j = await order(env, "a", "key-25-0000000001", inp("720P"), 90,
     { provider: "xpivot", priceModel: "xpivot-seedance25-720" });
   assert.equal(j.billing_type, "per_request");
-  assert.equal(j.billing_currency, "USD");
+  assert.equal(j.billing_currency, "CNY");
   assert.equal(j.unit_cost_minor, 500);
   assert.equal(j.fx_rate_bps, 10000);
   assert.equal(j.reserved_cost_fen, 600);
