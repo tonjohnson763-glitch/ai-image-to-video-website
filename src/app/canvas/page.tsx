@@ -141,11 +141,12 @@ const uploadPosRef = useRef<{ x: number; y: number} | null>(null);
 
 const { nodes, edges, viewport} = state;
 const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
-const anyReal = providers.seedance || providers.kling || providers.bailian || providers.mj;
+const anyReal = providers.xpivot || providers.bailian;
+const xpivot25KeyConfigured = Boolean(providers.xpivot25KeyConfigured);
 
 useEffect(() => {
 fetch("/api/mode").then((r) => r.json())
-.then((d: { providers?: Record<string, boolean>}) => setProviders(d.providers?? {}))
+.then((d: { providers?: Record<string, boolean>; xpivot25KeyConfigured?: boolean}) => setProviders({...(d.providers??{}), xpivot25KeyConfigured: Boolean(d.xpivot25KeyConfigured)}))
 .catch(() => {});
 }, []);
 
@@ -513,7 +514,7 @@ aria-label="项目名"
 <button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-neutral-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
 <div className="ml-auto flex items-center gap-2">
 <span className={`hidden rounded-full px-3 py-1 text-xs sm:inline ${anyReal? "bg-emerald-500/20 text-emerald-300": "bg-amber-500/20 text-amber-300"}`}>
-{anyReal? "真实模式": "演示模式 · 未接密钥"}
+{anyReal? "真实模式 · Seedance 2.5 720P · 90积分/次": `Seedance 2.5 720P · ${xpivot25KeyConfigured ? "已接密钥" : "未接密钥"} · 生成开关关闭 · 90积分/次`}
 </span>
 <span className="whitespace-nowrap rounded-full bg-neutral-800 px-3 py-1 text-xs">⚡ <span className="hidden sm:inline">今日免费 </span>{remaining}/{DAILY_LIMIT}</span>
 </div>
@@ -752,7 +753,7 @@ className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-white 
 className="mx-auto max-h-72 w-full rounded-xl bg-black object-contain" />
 <a href={node.data.videoUrl} download={`图生视频-${(node.data.taskId?? node.id).slice(0, 8)}.mp4`}
 className="block rounded-xl bg-emerald-500 py-2.5 text-center text-sm font-semibold text-white hover:bg-emerald-400">下载视频</a>
-{node.data.demo && <p className="text-xs text-amber-300">演示模式：示例视频，非 AI 生成。</p>}
+{node.data.demo && <p className="text-xs text-amber-300">示例视频，非 AI 生成。</p>}
 </>
 ): (
 <p className="text-xs text-neutral-400">连图片节点 + 文本/脚本节点，或直接填提示词生成。</p>
@@ -765,7 +766,7 @@ className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-80
 onChange={(e) => updateNode(node.id, { model: e.target.value})}
 className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none" aria-label="视频模型">
 {VIDEO_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {m.credits5s}⚡/5秒</option>
+<option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/次</option>
 ))}
 </select>
 <div className="flex flex-wrap gap-1.5">
