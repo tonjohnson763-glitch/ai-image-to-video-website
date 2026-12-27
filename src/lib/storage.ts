@@ -145,14 +145,9 @@ export function b2Storage(cfg = b2Config(), fetchFn: typeof fetch = fetch): Obje
       if (!res.ok || !res.body) throw Error("storage_get_" + res.status);
       return { body: res.body, text: () => res.clone().text() };
     },
-    async head(key) {
-      const res = await call("HEAD", key);
-      if (res.status === 404) return null;
-      if (!res.ok) throw Error("storage_head_" + res.status);
-      const length = res.headers.get("content-length");
-      if (!length || !/^\d+$/.test(length)) throw Error("storage_head_length");
-      return { size: Number(length) };
-    },
+    // No B2 head(): HeadObject returned 403 with the least-privilege
+    // bucket-only key (E-5.4, 17/18). No business caller needs it; size
+    // comes from GET bytes or LIST exact match. Do not widen key scope.
     async delete(key) {
       const res = await call("DELETE", key);
       if (!res.ok && res.status !== 404) throw Error("storage_delete_" + res.status);

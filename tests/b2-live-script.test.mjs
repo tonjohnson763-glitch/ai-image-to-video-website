@@ -24,7 +24,8 @@ function fakeStore(opts = {}) {
       const res = new Response(data);
       return { body: res.body, text: () => res.clone().text() };
     },
-    async head(k) { return files.has(k) ? { size: files.get(k).length } : null; },
+    headCalls: 0,
+    async head() { this.headCalls++; throw Error("storage_head_403"); },
     async delete(k) {
       deleted.push(k);
       if (opts.deleteFails?.(k)) throw Error("storage_delete_500");
@@ -67,6 +68,15 @@ test("b2 live runner: MP4 read-back, pagination, cleanup all 16", async () => {
   assert.equal(r.exitCode, 0);
   assert.equal(store.files.size, 0);
   assert.equal(new Set(store.deleted).size, 16);
+  assert.equal(store.headCalls, 0, "core acceptance must not depend on HEAD");
+});
+
+test("b2 live runner: HEAD 403 key still passes via GET/LIST (E-5.4.1)", async () => {
+  const store = fakeStore();
+  const r = await runB2LiveTest({ store, cfg, fetchFn: anon403, ...quiet });
+  assert.equal(r.exitCode, 0);
+  assert.equal(store.headCalls, 0);
+  assert.equal(store.files.size, 0);
 });
 
 test("b2 live runner: corrupted MP4 fails but still cleans up", async () => {

@@ -25,10 +25,10 @@ export async function runB2LiveTest({ store, cfg, fetchFn = fetch, log = console
     for (const [i, key] of jsonKeys.entries())
       await store.put(key, JSON.stringify({ i, probe: "keylife-e5" }));
     await store.put(mp4Key, mp4);
-    assert.deepEqual(await store.head(jsonKeys[0]), { size: (await (await store.get(jsonKeys[0])).text()).length });
+    assert.equal(JSON.parse(await (await store.get(jsonKeys[0])).text()).i, 0);
     assert.equal(JSON.parse(await (await store.get(jsonKeys[14])).text()).i, 14);
-    // MP4 read-back: HEAD size, GET bytes, SHA-256 and ftyp must all match.
-    assert.deepEqual(await store.head(mp4Key), { size: mp4.length });
+    // MP4 read-back: GET bytes, SHA-256 and ftyp must all match. No HEAD:
+    // bucket-only least-privilege key gets 403 on HeadObject (E-5.4).
     const file = await store.get(mp4Key);
     assert.ok(file?.body, "MP4 object missing");
     const back = Buffer.from(await new Response(file.body).arrayBuffer());
@@ -45,6 +45,9 @@ export async function runB2LiveTest({ store, cfg, fetchFn = fetch, log = console
         assert.ok(o.key.startsWith(prefix), o.key);
         assert.ok(!seen.has(o.key), "duplicate " + o.key);
         seen.add(o.key);
+        const expected = o.key === mp4Key ? mp4.length
+          : JSON.stringify({ i: Number(o.key.slice(prefix.length, prefix.length + 2)), probe: "keylife-e5" }).length;
+        assert.equal(o.size, expected, o.key + " size");
       }
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
@@ -64,11 +67,19 @@ export async function runB2LiveTest({ store, cfg, fetchFn = fetch, log = console
       try { await store.delete(key); } catch (e) { cleanupErrors.push(key + ": " + e.message); }
     }
     for (const key of allKeys) {
-      try {
-        await store.delete(key); // repeat delete is a no-op
-        if ((await store.head(key)) !== null) cleanupErrors.push(key + ": still present after delete");
-      } catch (e) { cleanupErrors.push(key + ": verify " + e.message); }
+      try { await store.delete(key); } // repeat delete is a no-op
+      catch (e) { cleanupErrors.push(key + ": verify " + e.message); }
     }
+    try {
+      // Scoped-prefix LIST proves cleanup; never HEAD, never whole bucket.
+      let cursor; const remaining = [];
+      do {
+        const page = await store.list({ limit: 6, cursor, prefix });
+        remaining.push(...page.objects.map((o) => o.key));
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
+      if (remaining.length) cleanupErrors.push("still present after delete: " + remaining.join(","));
+    } catch (e) { cleanupErrors.push("cleanup list verify: " + e.message); }
     if (cleanupErrors.length) {
       failed = true;
       errorLog("B2 live cleanup FAILED:\n" + cleanupErrors.join("\n"));

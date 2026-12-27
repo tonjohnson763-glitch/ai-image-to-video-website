@@ -80,7 +80,7 @@ test("ListObjectsV2 signs three pages with opaque cursors and prefix exactly onc
   assert.equal(calls, 3);
 });
 
-test("single page and object methods match SDK, preserve paths, bodies and 404 semantics", async () => {
+test("single page and object methods match SDK, preserve paths, bodies, 404, no B2 HEAD (403 scenario)", async () => {
   const key = "目录/a b+c%2F!'()*~";
   let data;
   const store = referenceStore((u, { method, body }) => {
@@ -94,7 +94,7 @@ test("single page and object methods match SDK, preserve paths, bodies and 404 s
       return new Response(null);
     }
     if (!data) return new Response(null, { status: 404 });
-    if (method === "HEAD") return new Response(null, { headers: { "content-length": String(data.length) } });
+    if (method === "HEAD") return new Response(null, { status: 403 });
     if (method === "GET") return new Response(data);
     assert.equal(method, "DELETE");
     data = undefined;
@@ -102,10 +102,10 @@ test("single page and object methods match SDK, preserve paths, bodies and 404 s
   });
   assert.equal((await store.list({ limit: 6 })).truncated, false);
   await store.put(key, "abc");
-  assert.deepEqual(await store.head(key), { size: 3 });
+  // E-5.4.1: B2 head() removed (403 with bucket-only key); size via GET/LIST.
+  assert.equal(store.head, undefined);
   assert.equal(await (await store.get(key)).text(), "abc");
   await store.delete(key);
-  assert.equal(await store.head(key), null);
   assert.equal(await store.get(key), null);
   await store.delete(key);
 });
