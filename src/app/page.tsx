@@ -15,7 +15,7 @@ import {
   PROMPT_PRESETS,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits } from "@/lib/models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -117,14 +117,9 @@ export default function Home() {
   // E-5.3: per-model availability from /api/mode (Mini off must not hide
   // the standard model). Real paid models display only when enabled.
   const [modelEnabled, setModelEnabled] = useState<Record<string,boolean>>({});
-  const [xpivot25KeyConfigured, setXpivot25KeyConfigured] = useState(false);
   const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const [evaFamily, setEvaFamily] = useState("全部");
   const [resolution, setResolution] = useState("720P");
-  const [assistantModel, setAssistantModel] = useState(EVA_LLM_CATALOG[0]?.id ?? "");
-  const [assistantText, setAssistantText] = useState("");
-  const [assistantReply, setAssistantReply] = useState("");
-  const [evaImageModel, setEvaImageModel] = useState(EVA_IMAGE_CATALOG[0]?.id ?? "");
   const selectedEnabled = modelEnabled[modelId] ?? false;
   const mode = selectedEnabled ? selectedProvider : "mock";
   const [prices,setPrices] = useState<Record<string,number>>({});
@@ -181,8 +176,7 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/mode")
       .then((r) => r.json())
-      .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; xpivot25KeyConfigured?: boolean }) => {
-        setXpivot25KeyConfigured(Boolean(d.xpivot25KeyConfigured));
+      .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; }) => {
         if (d.videoModels) {
           setPrices(Object.fromEntries(d.videoModels.map(m=>[m.id,m.credits5s])));
           const enabled = Object.fromEntries(d.videoModels.map(m=>[m.id,!!m.enabled]));
@@ -409,7 +403,7 @@ export default function Home() {
             {selectedEnabled
               ? `真实模式 · ${selectedModel?.name} · ${quote(modelId, 5)}积分/次`
               : modelId.startsWith("xpivot-seedance25-")
-                ? `${selectedModel?.name} · ${xpivot25KeyConfigured ? "已接密钥" : "未接密钥"} · 生成开关关闭 · ${quote(modelId, 5)}积分/次`
+                ? `${selectedModel?.name} · 待开启 · 生成开关关闭 · ${quote(modelId, 5)}积分/次`
                 : `${selectedModel?.name} · 未开放 · ${quote(modelId, 5)}积分/次`}
           </span>
           <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-neutral-200 md:inline-flex">
@@ -535,7 +529,7 @@ export default function Home() {
             {VIDEO_MODELS.map((m) => (
               <button key={m.id} type="button" onClick={() => {setModelId(m.id); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); if (!m.aspects.includes(aspect)) setAspect("9:16");}}
                 className={`min-h-11 shrink-0 rounded-full border px-3.5 py-2 text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] font-semibold text-amber-100" : "border-[#303034] bg-white/5 text-[#85858B] hover:border-white/30 hover:text-neutral-200"}`}>
-                {m.name}{m.badge ? ` · ${m.badge}` : ""}{modelEnabled[m.id] ? " · 已开放" : m.id.startsWith("xpivot-seedance25-") ? ` · ${xpivot25KeyConfigured ? "已接密钥·待开启" : "待接密钥"}` : " · 未开放"} · {quote(m.id, 5)}积分/次
+                {m.name}{m.badge ? ` · ${m.badge}` : ""}{modelEnabled[m.id] ? " · 已开放" : m.id.startsWith("xpivot-seedance25-") ? " · 待开启" : " · 未开放"} · {quote(m.id, 5)}积分/次
               </button>
             ))}
           </div>
@@ -553,7 +547,7 @@ export default function Home() {
                 <button key={m.id} type="button" onClick={() => { setModelId(m.id); setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d))); setResolution(m.resolutions?.includes("720P") ? "720P" : (m.resolutions?.[0] ?? "720P")); if (!m.aspects.includes(aspect)) setAspect("9:16"); }}
                   className={`min-h-11 rounded-2xl border px-3 py-2 text-left text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] text-amber-100" : "border-[#303034] bg-white/5 text-neutral-300 hover:border-white/30"}`}>
                   <span className="font-medium">{m.name}</span>
-                  <span className="block text-xs text-[#85858B]">{m.resolutions?.join("/")} · {m.maxDuration} · {m.creditsPerSecond}积分/秒 · 未开放</span>
+                  <span className="block text-xs text-[#85858B]">{m.resolutions?.join("/")} · {m.maxDuration} · 约{m.credits5s}积分/5秒 · 未开放</span>
                 </button>
               ))}
             </div>
@@ -630,24 +624,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* EVA 语言助手 + 生图 + 语言模型（开关关闭） */}
-      <section className="mx-auto max-w-[1120px] px-4 pt-10 md:px-6 lg:px-8">
-        <div className="rounded-3xl border border-[#303034] bg-[#171719] p-5">
-          <h2 className="text-lg font-semibold">语言助手项目（EVA 语言模型 · 39 个）</h2>
-          <p className="mt-1 text-xs text-[#85858B]">售价进货×1.8 · 开关关闭 · 待填 EVA_LLM_API_KEY 开启，不扣积分</p>
-          <select value={assistantModel} onChange={(e)=>setAssistantModel(e.target.value)} className="mt-3 min-h-11 w-full rounded-xl border border-[#303034] bg-black/40 px-3 text-sm">
-            {EVA_LLM_CATALOG.map((m)=>(<option key={m.id} value={m.id}>{m.name} · {m.priceText}</option>))}
-          </select>
-          <textarea value={assistantText} onChange={(e)=>setAssistantText(e.target.value)} rows={3} placeholder="输入问题，例如：帮我把这段视频提示词优化成首尾帧描述" className="mt-3 w-full resize-none rounded-2xl border border-[#303034] bg-black/40 p-3 text-sm outline-none focus:border-[#FFAA0A]" />
-          <button type="button" className="mt-3 min-h-11 rounded-full bg-neutral-700 px-6 text-sm font-semibold text-[#a7a7ad]" onClick={async()=>{const r=await fetch("/api/eva-assistant/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:assistantModel,message:assistantText})});const d=await r.json().catch(()=>({}));setAssistantReply(d.text??d.error??"开关关闭");}}>发送 · 开关关闭</button>
-          {assistantReply && <p className="mt-3 whitespace-pre-wrap text-sm text-neutral-200">{assistantReply}</p>}
-          <h3 className="mt-6 text-base font-semibold">EVA 生图项目（27 个）</h3>
-          <p className="mt-1 text-xs text-[#85858B]">售价进货×1.8 · 开关关闭 · 待填 EVA_IMAGE_API_KEY 开启</p>
-          <div className="mt-2 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
-            {EVA_IMAGE_CATALOG.map((m)=>(<button key={m.id} type="button" onClick={()=>setEvaImageModel(m.id)} className={`min-h-11 rounded-2xl border px-3 py-2 text-left text-sm ${evaImageModel===m.id?"border-[#FFAA0A] bg-[#3a2a08] text-amber-100":"border-[#303034] bg-white/5 text-neutral-300"}`}><span className="font-medium">{m.name}</span><span className="block text-xs text-[#85858B]">进货{m.priceText} · 未开放</span></button>))}
-          </div>
-        </div>
-      </section>
 
       {/* 创作精选：热门提示词网格 */}
       <section className="mx-auto max-w-[1120px] px-4 py-10 md:px-6 lg:px-8">
@@ -695,7 +671,7 @@ export default function Home() {
       <section className="mx-auto max-w-[1120px] px-4 pb-10 md:px-6 lg:px-8">
         <div className="rounded-3xl border border-[#303034] bg-[#171719] p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">{user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
+            <h2 id="my-projects" className="scroll-mt-20 text-lg font-semibold">{user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
             {!user && history.length > 0 && (
               <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }} className="text-xs text-[#a7a7ad] hover:text-red-300">清空记录</button>
             )}
@@ -734,7 +710,7 @@ export default function Home() {
           </details>
         </div>
         <footer className="mt-6 text-center text-xs leading-relaxed text-neutral-600">
-          Seedance 2.5 720P 已接密钥 · 90积分/次 · 生成开关关闭时不扣积分 · 未接在线支付
+          Seedance 2.5 720P · 90积分/次 · 生成开关关闭时不扣积分 · 未接在线支付
         </footer>
       </section>
     </main>
