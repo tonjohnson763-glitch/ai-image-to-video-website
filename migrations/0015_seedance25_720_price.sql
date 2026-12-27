@@ -1,14 +1,14 @@
 -- E-7.10 / 0015: Seedance 2.5 720P price correction (2026-12-27).
 -- Jordan confirmed ¥20 bought 20 platform USD quota => 1 platform USD
 -- = ¥1, so 720P official-transfer is ¥5/request (not US$5 at FX 7.5).
--- 720P: sale 150 credits, estimated cost 500 fen, reserve 600 fen
+-- 720P: sale 90 credits (GPT repriced 2026-12-27, ¥9), estimated cost 500 fen, reserve 600 fen
 -- (+20%), fx_rate_bps 10000, price_version 2, still enabled=0.
 -- 480P is not in the official-transfer group: paused, stays enabled=0,
 -- never substituted with the 480P-GL channel. 0014 is not modified.
 -- Round control defaults to 0 requests; enabling one round is a
 -- deliberate reviewed admin act. No real generation is opened here.
 UPDATE model_prices
- SET credits=150, legacy_reserve_fen=600, output_rate_fen=100,
+ SET credits=90, legacy_reserve_fen=600, output_rate_fen=100,
      fx_rate_bps=10000, price_version=2, enabled=0
  WHERE model='xpivot-seedance25-720' AND resolution='720P' AND duration=5;
 UPDATE model_prices SET enabled=0

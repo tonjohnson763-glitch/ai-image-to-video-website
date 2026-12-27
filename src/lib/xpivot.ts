@@ -35,7 +35,7 @@ export const XPIVOT_MODELS = {
   },
   // Seedance 2.5 per-request. Jordan confirmed 2026-12-27: ¥20 bought
   // 20 platform USD quota, so 1 platform USD = ¥1 (fx 1, migration 0015).
-  // 720P official-transfer: ¥5/request, +20% reserve ¥6, sale 150 credits.
+  // 720P official-transfer: ¥5/request, +20% reserve ¥6, sale 90 credits (GPT repriced 2026-12-27, ¥9).
   // 480P is NOT in the official-transfer group (paused, stays closed;
   // its legacy 7.5-FX figures remain only as a disabled placeholder).
   // Initial state: price rows enabled=0, independent XPIVOT25 switches
@@ -53,7 +53,7 @@ export const XPIVOT_MODELS = {
     modelId: XPIVOT25_720_MODEL_ID,
     priceModel: "xpivot-seedance25-720",
     upstreamModelId: "seedance-2.5-720p",
-    resolution: "720P", credits: 150, billingType: "per_request", unitCostUsdCents: 500,
+    resolution: "720P", credits: 90, billingType: "per_request", unitCostUsdCents: 500,
     rateFenPerSecond: 0,
     estimatedModelCostFen: 500,
     reservedCostFen: 600,
