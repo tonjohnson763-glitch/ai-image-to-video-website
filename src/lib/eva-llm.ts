@@ -32,11 +32,27 @@ export function evaImageBaseUrl(): string | null {
   const raw = (process.env.EVA_IMAGE_BASE_URL || IMAGE_BASE).trim().replace(/\/+$/, "");
   return raw === IMAGE_BASE ? raw : null;
 }
-// Credits: 1 yuan = 10 credits, sale = cost x1.8.
+// Credits: 1 yuan = 10 credits, sale = cost x1.8, integer ceil, min 1.
 export function evaImageQuoteCredits(id: string): number | null {
   const m = evaImageModel(id);
   if (!m || m.yuanPerImage === null) return null;
-  return Math.ceil(m.yuanPerImage * EVA_SALE_MULTIPLIER * 10 * 10) / 10;
+  return Math.max(1, Math.ceil(m.yuanPerImage * EVA_SALE_MULTIPLIER * 10));
+}
+// Public views: sale credits only, never purchase price/margin/secret state.
+export function evaLlmPublicModels() {
+  return EVA_LLM_CATALOG.map((m) => ({
+    id: m.id, name: m.name, family: m.family, enabled: false,
+    priceKnown: m.inputYuanPerM !== null && m.outputYuanPerM !== null,
+    inputCreditsPerM: m.inputYuanPerM === null ? null : Math.max(1, Math.ceil(m.inputYuanPerM * EVA_SALE_MULTIPLIER * 10)),
+    outputCreditsPerM: m.outputYuanPerM === null ? null : Math.max(1, Math.ceil(m.outputYuanPerM * EVA_SALE_MULTIPLIER * 10)),
+  }));
+}
+export function evaImagePublicModels() {
+  return EVA_IMAGE_CATALOG.map((m) => ({
+    id: m.id, name: m.name, family: m.family, enabled: false,
+    priceKnown: m.yuanPerImage !== null,
+    creditsPerImage: evaImageQuoteCredits(m.id),
+  }));
 }
 export async function evaChat(modelId: string, messages: { role: string; content: string }[]) {
   const m = evaLlmModel(modelId);

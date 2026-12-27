@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IMAGE_MODELS } from "@/lib/models";
+import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 
 interface ImgTask {
   id: string; prompt: string; aspect: string; speed: string; action: string;
@@ -24,6 +25,8 @@ function bumpQuota() {
 
 export default function ImagePage() {
   const [speed, setSpeed] = useState<"relax" | "fast">("relax");
+  const [evaId, setEvaId] = useState<string | null>(null);
+  const [family, setFamily] = useState("全部");
   const [prompt, setPrompt] = useState(() =>
     typeof window === "undefined" ? "" :
     (new URLSearchParams(window.location.search).get("prompt") ?? ""));
@@ -74,6 +77,18 @@ export default function ImagePage() {
 
   async function generate() {
     if (!prompt.trim()) { setError("请填写提示词"); return; }
+    if (evaId) {
+      setError(null); setBusy(true); setStatusText("提交中…");
+      try {
+        const r = await fetch("/api/eva-image/generate", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: evaId, prompt: prompt.trim(), aspect_ratio: aspect }),
+        });
+        const d = await r.json().catch(() => ({}));
+        setError(r.ok ? "已提交" : (d.error ?? "生成失败，未扣积分"));
+      } catch { setError("网络出错，请稍后重试"); }
+      setBusy(false); setStatusText(null); return;
+    }
     if (quotaUsed() >= 3) { setError("今日免费次数已用完（每天 3 次），明天再来"); return; }
     setError(null); setBusy(true); setTask(null); setUpscaled(null);
     setStatusText("提交中…");
@@ -108,11 +123,13 @@ export default function ImagePage() {
   }
 
   const model = IMAGE_MODELS.find(m => m.id === `mj-${speed}`) ?? IMAGE_MODELS[0];
+  const evaModel = EVA_IMAGE_PUBLIC.find(m => m.id === evaId) ?? null;
+  const families = ["全部", ...Array.from(new Set(EVA_IMAGE_PUBLIC.map(m => m.family)))];
   return <main className="min-h-screen bg-[#12100d] text-neutral-100"><div className="mx-auto max-w-5xl px-4 py-8 md:px-6 lg:px-8">
     <p className="text-xs tracking-[0.3em] text-amber-400">IMAGE / 生成</p>
     <h1 className="mt-1 text-3xl font-bold">把画面画出来</h1>
     <p className="mt-1 text-sm text-neutral-400">
-      Midjourney V8.2 出图，一次 4 张，挑一张可放大取大图。经第三方接口接入，非 Midjourney 官方服务。
+      Midjourney V8.2 与 EVA 生图模型（27 个）统一在此选择。MJ 一次 4 张可放大；EVA 模型待开启，开关关闭时不扣积分。
       {mjReady === false && <span className="text-amber-300"> 当前为演示模式：返回占位图，不是 AI 生成，充值接入后显示真实图片。</span>}
       {mjReady === true && <span className="text-emerald-300"> 接口已接通。</span>}
     </p>
@@ -120,23 +137,36 @@ export default function ImagePage() {
       <h2 className="mb-3 font-semibold">选择模型</h2>
       <div className="space-y-2">{IMAGE_MODELS.map(m => {
         const s = m.id === "mj-fast" ? "fast" : "relax";
-        return <button key={m.id} type="button" onClick={() => setSpeed(s)}
-          className={`w-full rounded-xl border p-3 text-left ${speed === s ? "border-amber-400 bg-amber-400/10" : "border-white/10 bg-neutral-900"}`}>
+        return <button key={m.id} type="button" onClick={() => { setSpeed(s); setEvaId(null); }}
+          className={`w-full rounded-xl border p-3 text-left ${!evaId && speed === s ? "border-amber-400 bg-amber-400/10" : "border-white/10 bg-neutral-900"}`}>
           <span className="flex justify-between"><span className="font-medium">{m.name}{m.badge ? ` · ${m.badge}` : ""}</span>
           <span className="text-amber-400">{m.credits} ⚡/次</span></span>
           <span className="mt-1 block text-xs text-neutral-400">{m.desc}</span>
         </button>;
       })}</div>
+      <h3 className="mb-2 mt-5 text-sm font-semibold text-neutral-300">EVA 生图模型 · 27 个 · 待开启</h3>
+      <div className="mb-2 flex flex-wrap gap-2">{families.map(f => (
+        <button key={f} type="button" onClick={() => setFamily(f)}
+          className={`min-h-11 rounded-full px-3 py-1.5 text-xs ${family === f ? "bg-amber-500 text-black" : "bg-neutral-800"}`}>{f}</button>))}</div>
+      <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+        {EVA_IMAGE_PUBLIC.filter(m => family === "全部" || m.family === family).map(m => (
+          <button key={m.id} type="button" onClick={() => setEvaId(m.id)}
+            className={`min-h-11 rounded-xl border p-3 text-left ${evaId === m.id ? "border-amber-400 bg-amber-400/10" : "border-white/10 bg-neutral-900"}`}>
+            <span className="flex justify-between gap-2"><span className="font-medium">{m.name}</span>
+            <span className="shrink-0 text-amber-400">{m.priceKnown ? `${m.creditsPerImage} ⚡/张起` : "价格待核实"}</span></span>
+            <span className="mt-1 block text-xs text-neutral-400">{m.family} · 待开启{m.priceKnown ? "" : " · 未开放收费"}</span>
+          </button>))}
+      </div>
       <h2 className="mb-2 mt-6 font-semibold">提示词</h2>
       <textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1000} rows={4}
         placeholder="例如：黄昏旧城区屋顶，晾衣绳上挂着白衬衫，胶片颗粒，浅景深（支持 MJ 参数如 --s 250 --no text）"
         className="w-full resize-none rounded-xl border border-white/10 bg-neutral-900 p-3 text-base outline-none focus:border-amber-400" />
-      <div className="mt-3 flex gap-2">{["9:16", "1:1", "16:9"].map(a => (
+      <div className="mt-3 flex flex-wrap gap-2">{["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"].map(a => (
         <button key={a} type="button" onClick={() => setAspect(a)}
           className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-amber-500 text-black" : "bg-neutral-800"}`}>{a}</button>))}</div>
       <button type="button" onClick={generate} disabled={busy}
         className="mt-5 min-h-11 w-full rounded-xl bg-amber-500 py-3 font-semibold text-black disabled:bg-neutral-700 disabled:text-neutral-400">
-        {busy ? (statusText ?? "生成中…") : `生成图片 · ${model.name}${mjReady === false ? "（演示）" : ""}`}</button>
+        {busy ? (statusText ?? "生成中…") : evaModel ? `生成图片 · ${evaModel.name} · 待开启` : `生成图片 · ${model.name}${mjReady === false ? "（演示）" : ""}`}</button>
       {busy && <p className="mt-2 text-center text-xs text-neutral-400">MJ 出图需要 1-2 分钟，不要关闭页面</p>}
       {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
       {task && task.images.length > 0 && <div className="mt-5">

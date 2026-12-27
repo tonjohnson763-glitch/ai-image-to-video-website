@@ -142,11 +142,10 @@ const uploadPosRef = useRef<{ x: number; y: number} | null>(null);
 const { nodes, edges, viewport} = state;
 const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
 const anyReal = providers.xpivot || providers.bailian;
-const xpivot25KeyConfigured = Boolean(providers.xpivot25KeyConfigured);
 
 useEffect(() => {
 fetch("/api/mode").then((r) => r.json())
-.then((d: { providers?: Record<string, boolean>; xpivot25KeyConfigured?: boolean}) => setProviders({...(d.providers??{}), xpivot25KeyConfigured: Boolean(d.xpivot25KeyConfigured)}))
+.then((d: { providers?: Record<string, boolean>}) => setProviders(d.providers??{}))
 .catch(() => {});
 }, []);
 
@@ -514,7 +513,7 @@ aria-label="项目名"
 <button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-neutral-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
 <div className="ml-auto flex items-center gap-2">
 <span className={`hidden rounded-full px-3 py-1 text-xs sm:inline ${anyReal? "bg-emerald-500/20 text-emerald-300": "bg-amber-500/20 text-amber-300"}`}>
-{anyReal? "真实模式 · Seedance 2.5 720P · 90积分/次": `Seedance 2.5 720P · ${xpivot25KeyConfigured ? "已接密钥" : "未接密钥"} · 生成开关关闭 · 90积分/次`}
+{anyReal? "真实模式 · Seedance 2.5 720P · 90积分/次": "Seedance 2.5 720P · 待开启 · 生成开关关闭 · 90积分/次"}
 </span>
 <span className="whitespace-nowrap rounded-full bg-neutral-800 px-3 py-1 text-xs">⚡ <span className="hidden sm:inline">今日免费 </span>{remaining}/{DAILY_LIMIT}</span>
 </div>
@@ -774,7 +773,7 @@ className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text
 </optgroup>
 <optgroup label="EVA API 按秒（未开放）">
 {EVA_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {m.creditsPerSecond}积分/秒</option>
+<option key={m.id} value={m.id}>{m.name} · 约{m.credits5s}积分/5秒</option>
 ))}
 </optgroup>
 </select>

@@ -13,7 +13,9 @@ async function handlePOST(req: NextRequest) {
   const aspect = ASPECTS.includes(String(body.aspect_ratio)) ? String(body.aspect_ratio) : "1:1";
   if (!evaImageModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
   if (!prompt || prompt.length > 1000) return NextResponse.json({ error: "提示词为空或过长" }, { status: 400 });
-  if (!evaImageRealEnabled()) return NextResponse.json({ error: "EVA生图开关关闭，待接密钥开启", code: "EVA_IMAGE_DISABLED", credits: evaImageQuoteCredits(model) }, { status: 503 });
+  if (evaImageQuoteCredits(model) === null)
+    return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "EVA_IMAGE_PRICE_UNKNOWN" }, { status: 503 });
+  if (!evaImageRealEnabled()) return NextResponse.json({ error: "EVA生图待开启，未扣积分", code: "EVA_IMAGE_DISABLED", credits: evaImageQuoteCredits(model) }, { status: 503 });
   const user = await getCurrentUser(req).catch(() => null);
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
