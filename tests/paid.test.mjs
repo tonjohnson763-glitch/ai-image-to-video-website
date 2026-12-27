@@ -43,6 +43,7 @@ function setup(t) {
     "0012_xpivot_health",
     "0013_xpivot_models",
     "0014_seedance25_per_request",
+    "0015_seedance25_720_price",
   ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
@@ -1708,7 +1709,7 @@ test("0013 seeds: xpivot prices/provider/enabled corrected, disabled excluded fr
     { model: "xpivot-seedance", credits: 75, input_rate_fen: 12, output_rate_fen: 12, provider: "xpivot", enabled: 1 },
     { model: "xpivot-seedance-mini", credits: 75, input_rate_fen: 6, output_rate_fen: 6, provider: "xpivot", enabled: 1 },
     { model: "xpivot-seedance25-480", credits: 450, input_rate_fen: 1, output_rate_fen: 375, provider: "xpivot", enabled: 0 },
-    { model: "xpivot-seedance25-720", credits: 900, input_rate_fen: 1, output_rate_fen: 750, provider: "xpivot", enabled: 0 },
+    { model: "xpivot-seedance25-720", credits: 150, input_rate_fen: 1, output_rate_fen: 100, provider: "xpivot", enabled: 0 },
   ]);
   db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance-mini'");
   // E-5 split: disabling one model blocks only its own new orders;

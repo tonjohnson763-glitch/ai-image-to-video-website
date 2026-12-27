@@ -11,7 +11,7 @@ const { routeModel } = await import("../src/lib/provider-router.ts");
 
 function db() {
   const d = new DatabaseSync(":memory:");
-  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request"])
+  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price"])
     d.exec(readFileSync("migrations/" + f + ".sql", "utf8"));
   return d;
 }
@@ -20,7 +20,7 @@ test("2.5 routes: per-request credits/resolution, unknown rejected", () => {
   assert.deepEqual(routeModel("xpivot-seedance25-480"), {
     modelId: "xpivot-seedance25-480", provider: "xpivot",
     priceModel: "xpivot-seedance25-480", resolution: "480P", duration: 5, credits: 450 });
-  assert.equal(routeModel("xpivot-seedance25-720").credits, 900);
+  assert.equal(routeModel("xpivot-seedance25-720").credits, 150);
   assert.equal(routeModel("xpivot-seedance25-720").resolution, "720P");
   assert.equal(routeModel("seedance-2.5"), null);
   assert.equal(xp.xpivotUpstreamModel("xpivot-seedance25-720"), "seedance-2.5-720p");
@@ -38,6 +38,10 @@ test("2.5 closed by default: switches off, budget 0, rows disabled", () => {
   assert.deepEqual(rows.map(r => [r.model, r.enabled, r.billing_type, r.unit_cost_minor]),
     [["xpivot-seedance25-480",0,"per_request",250],["xpivot-seedance25-720",0,"per_request",500]]);
   assert.equal(d.prepare("SELECT count(*) n FROM wan_quotes WHERE model LIKE 'xpivot-seedance25%'").get().n, 0);
+  const r720 = d.prepare("SELECT credits,fx_rate_bps,price_version FROM model_prices WHERE model='xpivot-seedance25-720'").get();
+  assert.deepEqual([r720.credits, r720.fx_rate_bps, r720.price_version], [150, 10000, 2]);
+  const round = d.prepare("SELECT max_requests,consumed FROM xpivot25_round WHERE id=1").get();
+  assert.deepEqual([round.max_requests, round.consumed], [0, 0]);
   d.close();
 });
 
@@ -46,7 +50,7 @@ test("2.5 quote math: per-request not per-second, reserve +20%", () => {
   d.exec("UPDATE model_prices SET enabled=1 WHERE model LIKE 'xpivot-seedance25%'");
   const q = d.prepare("SELECT model,credits,estimated_model_cost_fen,estimated_cost_fen FROM wan_quotes WHERE model LIKE 'xpivot-seedance25%' ORDER BY model").all();
   assert.deepEqual(q.map(r => [r.credits, r.estimated_model_cost_fen, r.estimated_cost_fen]),
-    [[450,1875,2250],[900,3750,4500]]);
+    [[450,1875,2250],[150,500,600]]);
   d.close();
 });
 
@@ -79,54 +83,61 @@ test("2.5 independent token: 2.0 key never enables 2.5", () => {
     delete process.env[k];
   process.env.XPIVOT_ENABLED = "true"; process.env.XPIVOT_ADMISSION = "open";
   process.env.XPIVOT_API_KEY = "k20"; process.env.XPIVOT25_ENABLED = "true";
-  process.env.XPIVOT25_ADMISSION = "open"; process.env.XPIVOT25_BUDGET_FEN = "2250";
+  process.env.XPIVOT25_ADMISSION = "open"; process.env.XPIVOT25_BUDGET_FEN = "600";
+  assert.equal(xp.xpivot25MaxRequests(), 0); // zero by default (0015)
   assert.equal(xp.xpivot25RealEnabled(), false); // no independent token
   process.env.XPIVOT25_API_KEY = "k25";
+  assert.equal(xp.xpivot25RealEnabled(), false); // still 0 requests
+  process.env.XPIVOT25_MAX_REQUESTS = "1";
   assert.equal(xp.xpivot25RealEnabled(), true);
-  assert.equal(xp.xpivot25MaxRequests(), 1); // one per round default
 });
 
-test("2.5 cumulative budget + one-per-round + 720 snapshot", async () => {
+test("2.5 720 cumulative budget + one-per-round + snapshot (0015 price)", async () => {
   const d = db();
-  d.exec(`UPDATE model_prices SET enabled=1 WHERE model LIKE 'xpivot-seedance25%';
+  d.exec(`UPDATE model_prices SET enabled=1 WHERE model='xpivot-seedance25-720';
+    UPDATE xpivot25_round SET max_requests=1;
     INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
     VALUES ('a','a','','','','yes',5000)`);
+  assert.equal(d.prepare("SELECT max_requests n FROM xpivot25_round WHERE id=1").get().n, 1);
   const env = envFor(d);
   delete process.env.XPIVOT_MOCK;
-  process.env.XPIVOT25_BUDGET_FEN = "2250"; delete process.env.XPIVOT25_MAX_REQUESTS;
-  const j = await order(env, "a", "key-25-0000000001", inp("480P"), 450,
-    { provider: "xpivot", priceModel: "xpivot-seedance25-480" });
+  process.env.XPIVOT25_BUDGET_FEN = "600"; process.env.XPIVOT25_MAX_REQUESTS = "1";
+  const j = await order(env, "a", "key-25-0000000001", inp("720P"), 150,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-720" });
   assert.equal(j.billing_type, "per_request");
   assert.equal(j.billing_currency, "USD");
-  assert.equal(j.unit_cost_minor, 250);
-  assert.equal(j.upstream_model_id, "seedance-2.5-480p");
+  assert.equal(j.unit_cost_minor, 500);
+  assert.equal(j.fx_rate_bps, 10000);
+  assert.equal(j.reserved_cost_fen, 600);
+  assert.equal(j.upstream_model_id, "seedance-2.5-720p");
   d.exec("UPDATE wan_jobs SET state='failed',reason='not_submitted'");
   // Sequential second order must not bypass cumulative/one-per-round.
-  await assert.rejects(order(env, "a", "key-25-0000000002", inp("480P"), 450,
-    { provider: "xpivot", priceModel: "xpivot-seedance25-480" }), /budget/);
+  await assert.rejects(order(env, "a", "key-25-0000000002", inp("720P"), 150,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-720" }), /budget/);
   // Persistent round: raising env caps does NOT restore the slot.
-  process.env.XPIVOT25_BUDGET_FEN = "6750"; process.env.XPIVOT25_MAX_REQUESTS = "2";
-  await assert.rejects(order(env, "a", "key-25-0000000003", inp("480P"), 450,
-    { provider: "xpivot", priceModel: "xpivot-seedance25-480" }), /budget/);
+  process.env.XPIVOT25_BUDGET_FEN = "6000"; process.env.XPIVOT25_MAX_REQUESTS = "2";
+  await assert.rejects(order(env, "a", "key-25-0000000003", inp("720P"), 150,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-720" }), /budget/);
   assert.equal(d.prepare("SELECT consumed n FROM xpivot25_round WHERE id=1").get().n, 1);
-  // Unified site budget: even after a deliberate round reset, the failed
-  // 2250 fen still counts today (2250+2250 > 3000 site cap).
+  // 2.5 cumulative cap 600: even after a deliberate round reset, the
+  // failed 600 fen still counts today (600+600 > 600 cap).
   d.exec("UPDATE xpivot25_round SET consumed=0");
-  await assert.rejects(order(env, "a", "key-25-0000000004", inp("480P"), 450,
-    { provider: "xpivot", priceModel: "xpivot-seedance25-480" }), /budget/);
+  await assert.rejects(order(env, "a", "key-25-0000000004", inp("720P"), 150,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-720" }), /budget/);
   // Next day + new round: order succeeds, snapshot frozen at order time.
   d.exec("DROP TRIGGER lock_snapshot; UPDATE wan_jobs SET day=date('now','+8 hours','-1 day')"); // simulate day rollover
-  const j2 = await order(env, "a", "key-25-0000000005", inp("480P"), 450,
-    { provider: "xpivot", priceModel: "xpivot-seedance25-480" });
-  d.exec("UPDATE model_prices SET unit_cost_minor=999,upstream_model_id='changed' WHERE model='xpivot-seedance25-480'");
+  const j2 = await order(env, "a", "key-25-0000000005", inp("720P"), 150,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-720" });
+  d.exec("UPDATE model_prices SET unit_cost_minor=999,upstream_model_id='changed' WHERE model='xpivot-seedance25-720'");
   const snap = d.prepare("SELECT unit_cost_minor,upstream_model_id FROM wan_jobs WHERE id=?").get(j2.id);
-  assert.equal(snap.unit_cost_minor, 250);
-  assert.equal(snap.upstream_model_id, "seedance-2.5-480p");
-  // 720 reserve 4500 exceeds unified site cap 3000: rejected, slot unburned.
+  assert.equal(snap.unit_cost_minor, 500);
+  assert.equal(snap.upstream_model_id, "seedance-2.5-720p");
+  // 480P paused (enabled=0, not in official-transfer group): rejected,
+  // slot unburned. Cross-spec also rejected.
   d.exec(`UPDATE wan_jobs SET day=date('now','+8 hours','-1 day'),state='failed',reason='not_submitted' WHERE state='queued'; UPDATE wan_jobs SET day=date('now','+8 hours','-1 day');
           UPDATE xpivot25_round SET consumed=0`);
-  await assert.rejects(order(env, "a", "key-25-0000000006", inp("720P"), 900,
-    { provider: "xpivot", priceModel: "xpivot-seedance25-720" }), /budget/);
+  await assert.rejects(order(env, "a", "key-25-0000000006", inp("480P"), 450,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-480" }), /budget|quote|invalid|conflict/);
   assert.equal(d.prepare("SELECT consumed n FROM xpivot25_round WHERE id=1").get().n, 0);
   await assert.rejects(order(env, "a", "key-25-0000000007", inp("480P"), 450,
     { provider: "xpivot", priceModel: "xpivot-seedance25-720" }), /invalid/);
@@ -137,9 +148,9 @@ test("2.5 switch independent of 2.0; submit uses snapshot upstream id", async ()
   for (const k of ["XPIVOT_ENABLED","XPIVOT_ADMISSION","XPIVOT_API_KEY","XPIVOT_MOCK"])
     delete process.env[k];
   process.env.XPIVOT25_ENABLED = "true"; process.env.XPIVOT25_ADMISSION = "open";
-  process.env.XPIVOT25_API_KEY = "k25"; process.env.XPIVOT25_BUDGET_FEN = "2250";
-  delete process.env.XPIVOT25_MAX_REQUESTS;
-  assert.equal(xp.xpivotUnavailable("xpivot-seedance25-480"), null); // 2.0 off, 2.5 on
+  process.env.XPIVOT25_API_KEY = "k25"; process.env.XPIVOT25_BUDGET_FEN = "600";
+  process.env.XPIVOT25_MAX_REQUESTS = "1";
+  assert.equal(xp.xpivotUnavailable("xpivot-seedance25-720"), null); // 2.0 off, 2.5 on
   assert.equal(xp.xpivotUnavailable("xpivot-seedance-mini"), "XPIVOT_DISABLED");
   let body;
   const origFetch = globalThis.fetch;
@@ -147,7 +158,7 @@ test("2.5 switch independent of 2.0; submit uses snapshot upstream id", async ()
     return { ok: true, json: async () => ({ task_id: "t1" }) }; };
   try {
     const id = await xp.realXpivotAdapter.submit({ imageBase64: "AA==", imageMime: "image/png",
-      prompt: "t", resolution: "480P", duration: 5, priceModel: "xpivot-seedance25-480",
+      prompt: "t", resolution: "720P", duration: 5, priceModel: "xpivot-seedance25-720",
       upstreamModelId: "snapshot-model-id" });
     assert.equal(id, "t1");
     assert.equal(body.model, "snapshot-model-id"); // snapshot, not re-derived
@@ -157,7 +168,7 @@ test("2.5 switch independent of 2.0; submit uses snapshot upstream id", async ()
 test("2.5 integration: order -> mock process -> completed + settle", async () => {
   const { processJob } = await import("../src/lib/paid.ts");
   const d = db();
-  d.exec(`UPDATE model_prices SET enabled=1 WHERE model='xpivot-seedance25-480';
+  d.exec(`UPDATE model_prices SET enabled=1 WHERE model='xpivot-seedance25-720'; UPDATE xpivot25_round SET max_requests=1;
     INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
     VALUES ('b','b','','','','yes',1000)`);
   const files = new Map();
@@ -167,8 +178,8 @@ test("2.5 integration: order -> mock process -> completed + settle", async () =>
       delete: async (k) => files.delete(k) },
     WAN_QUEUE: { send: async () => {} } };
   process.env.NODE_ENV = "test"; process.env.XPIVOT_MOCK = "1";
-  const j = await order(env, "b", "key-25-int-0000001", inp("480P"), 450,
-    { provider: "xpivot", priceModel: "xpivot-seedance25-480" });
+  const j = await order(env, "b", "key-25-int-0000001", inp("720P"), 150,
+    { provider: "xpivot", priceModel: "xpivot-seedance25-720" });
   await processJob(env, j.id); // queued -> polling (mock submit, no real call)
   assert.equal(d.prepare("SELECT state FROM wan_jobs WHERE id=?").get(j.id).state, "polling");
   d.exec("UPDATE wan_jobs SET next_poll=0");
@@ -176,7 +187,7 @@ test("2.5 integration: order -> mock process -> completed + settle", async () =>
   assert.equal(d.prepare("SELECT state FROM wan_jobs WHERE id=?").get(j.id).state, "completed");
   assert.ok(files.has(j.id + ".mp4"));
   const u = d.prepare("SELECT credits,frozen FROM users WHERE id='b'").get();
-  assert.deepEqual([u.credits, u.frozen], [550, 0]);
+  assert.deepEqual([u.credits, u.frozen], [850, 0]);
   delete process.env.XPIVOT_MOCK;
   d.close();
 });

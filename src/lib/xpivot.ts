@@ -33,10 +33,13 @@ export const XPIVOT_MODELS = {
     estimatedModelCostFen: 60, // ¥0.60 per 5s
     reservedCostFen: 72, // +20% overhead
   },
-  // Seedance 2.5 per-request (verified 2026-12-27: 480P $2.5, 720P $5,
-  // charged to USD balance x1). Conservative FX 1 USD = ¥7.5, +20% reserve,
-  // sale 450/900 credits. Initial state: price rows enabled=0, independent
-  // XPIVOT25 switches off, budget 0 — no real call possible by default.
+  // Seedance 2.5 per-request. Jordan confirmed 2026-12-27: ¥20 bought
+  // 20 platform USD quota, so 1 platform USD = ¥1 (fx 1, migration 0015).
+  // 720P official-transfer: ¥5/request, +20% reserve ¥6, sale 150 credits.
+  // 480P is NOT in the official-transfer group (paused, stays closed;
+  // its legacy 7.5-FX figures remain only as a disabled placeholder).
+  // Initial state: price rows enabled=0, independent XPIVOT25 switches
+  // off, budget 0, max requests 0 — no real call possible by default.
   [XPIVOT25_480_MODEL_ID]: {
     modelId: XPIVOT25_480_MODEL_ID,
     priceModel: "xpivot-seedance25-480",
@@ -50,10 +53,10 @@ export const XPIVOT_MODELS = {
     modelId: XPIVOT25_720_MODEL_ID,
     priceModel: "xpivot-seedance25-720",
     upstreamModelId: "seedance-2.5-720p",
-    resolution: "720P", credits: 900, billingType: "per_request", unitCostUsdCents: 500,
+    resolution: "720P", credits: 150, billingType: "per_request", unitCostUsdCents: 500,
     rateFenPerSecond: 0,
-    estimatedModelCostFen: 3750,
-    reservedCostFen: 4500,
+    estimatedModelCostFen: 500,
+    reservedCostFen: 600,
   },
 } as const;
 export type XpivotModelId = keyof typeof XPIVOT_MODELS;
@@ -114,9 +117,9 @@ export function xpivot25BudgetFen() {
   const n = Number(process.env.XPIVOT25_BUDGET_FEN || 0);
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
-// One request per round by default; raising it is a deliberate config act.
+// Zero requests by default (0015); enabling a round is a deliberate act.
 export function xpivot25MaxRequests() {
-  const n = Number(process.env.XPIVOT25_MAX_REQUESTS || 1);
+  const n = Number(process.env.XPIVOT25_MAX_REQUESTS || 0);
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
 // Independent token: 2.5 never uses XPIVOT_API_KEY and vice versa, so a
