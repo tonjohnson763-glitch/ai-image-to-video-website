@@ -184,9 +184,13 @@ export default function AuthBar({
         </button>
       </div>
       {open && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/70 p-4"
+        <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/70"
+          style={{ position: "fixed", inset: 0, zIndex: 100, overflowY: "auto" }}
           onClick={() => setOpen(false)}>
-          <div className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl border border-white/10 bg-[#171719] p-6 text-neutral-100"
+          <div className="flex min-h-full items-center justify-center p-4"
+            style={{ display: "flex", minHeight: "100%", alignItems: "center", justifyContent: "center", padding: "1rem", boxSizing: "border-box" }}>
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl border border-white/10 bg-[#171719] p-6 text-neutral-100"
+            style={{ maxHeight: "calc(100dvh - 2rem)", overflowY: "auto" }}
             onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold">
@@ -244,6 +248,7 @@ export default function AuthBar({
               <button type="button" onClick={resendVerify} disabled={busy}
                 className="text-amber-400 hover:underline">重发验证信</button>
             </div>
+          </div>
           </div>
         </div>,
         document.body,
