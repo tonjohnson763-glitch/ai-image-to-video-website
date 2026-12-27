@@ -1,0 +1,175 @@
+// EVA API (api.eveapis.com) adapter — Jordan's key is in the
+// "视频按秒" group (54 models, see eva-catalog.ts). Real calls OFF by
+// default, mirroring the XuanShu gates:
+// - EVA_ENABLED=true AND EVA_ADMISSION=open AND EVA_API_KEY present AND
+//   EVA_BUDGET_FEN>0 AND EVA_MAX_REQUESTS>0 (key alone never enables).
+// - EVA_BASE_URL optional; if set must be exactly
+//   https://api.eveapis.com/v1 (Bearer key / first frame never sent to
+//   a config-redirected host). Redirects never followed with the key.
+// - EVA_MOCK=1 offline mock, honoured only under NODE_ENV=test.
+// - Result download: exact-host allowlist (EVA_DOWNLOAD_HOSTS replaces
+//   default api.eveapis.com/eveapis.com; malformed entries invalidate).
+// EVA results expire in ~24h upstream: transfer to own storage promptly
+// (existing pipeline does this) once opened. Interface fields follow
+// the New API unified video spec; verify with one paid test before
+// opening (stop-before-generation rule).
+import { EVA_CATALOG, type EvaModel } from "./eva-catalog";
+export { EVA_CATALOG, type EvaModel };
+export const EVA_ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4", "adaptive"];
+export function evaModel(id?: string | null): EvaModel | null {
+  return EVA_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
+}
+export function isEvaModel(id?: string | null) {
+  return typeof id === "string" && id.startsWith("eva-") && evaModel(id) !== null;
+}
+// Sale pricing: 1.8x purchase cost, 1 yuan = 10 credits.
+export function evaCreditsPerSecond(m: EvaModel, resolution: string): number | null {
+  const rate = m.rates[resolution];
+  return rate === undefined ? null : Math.ceil(rate * 18 * 10) / 10;
+}
+export function evaQuoteCredits(m: EvaModel, resolution: string, duration: number): number | null {
+  const per = evaCreditsPerSecond(m, resolution);
+  return per === null ? null : Math.ceil(per * duration);
+}
+export function evaDefaultResolution(m: EvaModel): string {
+  return "720P" in m.rates ? "720P" : Object.keys(m.rates)[0];
+}
+const EVA_BASE_URLS = ["https://api.eveapis.com/v1"];
+export function evaBaseUrl(): string | null {
+  const raw = (process.env.EVA_BASE_URL || EVA_BASE_URLS[0]).trim().replace(/\/+$/, "");
+  return EVA_BASE_URLS.includes(raw) ? raw : null;
+}
+export function evaMockEnabled() {
+  return process.env.NODE_ENV === "test" && process.env.EVA_MOCK === "1";
+}
+export function evaKeyConfigured() { return Boolean(process.env.EVA_API_KEY?.trim()); }
+export function evaAdmissionOpen() { return process.env.EVA_ADMISSION === "open"; }
+export function evaBudgetFen() {
+  const n = Number(process.env.EVA_BUDGET_FEN || 0);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+export function evaMaxRequests() {
+  const n = Number(process.env.EVA_MAX_REQUESTS || 0);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+export function evaTransportEnabled() {
+  return process.env.EVA_ENABLED === "true" && evaKeyConfigured() && evaBaseUrl() !== null;
+}
+export function evaRealEnabled() {
+  return evaTransportEnabled() && evaAdmissionOpen()
+    && evaBudgetFen() > 0 && evaMaxRequests() > 0;
+}
+export function evaUnavailable(): string | null {
+  if (evaMockEnabled() || evaRealEnabled()) return null;
+  if (process.env.EVA_ENABLED !== "true") return "EVA_DISABLED";
+  if (!evaKeyConfigured()) return "EVA_NOT_CONFIGURED";
+  return "EVA_UNAVAILABLE";
+}
+export function evaSpecOk(id: string, resolution: string, duration: number, aspect: string): boolean {
+  const m = evaModel(id);
+  return Boolean(m && resolution in m.rates
+    && Number.isSafeInteger(duration)
+    && duration >= m.minDuration && duration <= m.maxDurationSec
+    && EVA_ASPECTS.includes(aspect));
+}
+function isPublicHostname(host: string): boolean {
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host)
+    && host !== "localhost" && !host.endsWith(".local")
+    && !host.endsWith(".invalid") && !/^\d+\.\d+\.\d+\.\d+$/.test(host);
+}
+export function evaDownloadUrl(raw: string): URL {
+  const url = new URL(raw);
+  const host = url.hostname.toLowerCase();
+  const configured = (process.env.EVA_DOWNLOAD_HOSTS || "")
+    .split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  if (configured.some((h) => !isPublicHostname(h))) throw Error("host");
+  const allow = configured.length > 0 ? configured : ["api.eveapis.com", "eveapis.com", "www.eveapis.com"];
+  if (url.protocol !== "https:" || url.username || url.password || url.port
+    || !isPublicHostname(host) || !allow.includes(host)) throw Error("host");
+  return url;
+}
+const mockVideo = new TextEncoder().encode("0000ftypisom");
+export const evaAdapter = {
+  async submit(input: { modelId: string; imageBase64: string; imageMime: string;
+    prompt: string; resolution: string; duration: number; aspect?: string }): Promise<string> {
+    const m = evaModel(input.modelId);
+    if (!m || !evaSpecOk(m.id, input.resolution, input.duration, input.aspect ?? "9:16"))
+      throw Error("invalid spec");
+    if (!input.imageBase64 || !input.prompt) throw Error("invalid input");
+    if (evaMockEnabled()) return "mock-eva-" + crypto.randomUUID();
+    if (!evaRealEnabled()) throw Error("disabled");
+    const res = await fetch(`${evaBaseUrl()}/video/generations`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.EVA_API_KEY!.trim()}`,
+        "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: m.upstream, prompt: input.prompt,
+        url: `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`,
+        image: `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`,
+        duration: input.duration, resolution: input.resolution,
+        aspect_ratio: input.aspect ?? "9:16",
+      }),
+      redirect: "manual", signal: AbortSignal.timeout(60000),
+    });
+    if (!res.ok) throw Error("submit failed");
+    const data = (await res.json()) as Record<string, unknown>;
+    const id = data.task_id ?? data.id;
+    if (typeof id !== "string" || !id) throw Error("submit failed");
+    return id;
+  },
+  async query(providerId: string) {
+    if (evaMockEnabled()) {
+      if (!providerId.startsWith("mock-eva-")) return { status: "unknown" as const };
+      return { status: "completed" as const, videoUrl: "mock://eva/video.mp4" };
+    }
+    if (!evaTransportEnabled()) throw Error("disabled");
+    const res = await fetch(`${evaBaseUrl()}/video/generations/${encodeURIComponent(providerId)}`, {
+      headers: { Authorization: `Bearer ${process.env.EVA_API_KEY!.trim()}` },
+      redirect: "manual", signal: AbortSignal.timeout(60000),
+    });
+    if (res.status === 404) return { status: "unknown" as const };
+    if (!res.ok) throw Error("query failed");
+    const data = (await res.json()) as Record<string, unknown>;
+    const status = String(data.status ?? "").toLowerCase();
+    if (["queued", "pending", "processing", "running", "in_progress"].includes(status))
+      return { status: "processing" as const };
+    if (["failed", "error", "cancelled", "canceled"].includes(status))
+      return { status: "failed" as const };
+    if (["completed", "succeeded", "success"].includes(status)) {
+      const list = Array.isArray(data.data) ? data.data : [];
+      const first = (list[0] ?? {}) as Record<string, unknown>;
+      const url = data.result_url ?? data.video_url ?? first.url;
+      if (typeof url !== "string" || !url) return { status: "unknown" as const };
+      evaDownloadUrl(url);
+      return { status: "completed" as const, videoUrl: url };
+    }
+    return { status: "unknown" as const };
+  },
+  async download(videoUrl: string): Promise<Uint8Array> {
+    if (evaMockEnabled()) {
+      if (videoUrl !== "mock://eva/video.mp4") throw Error("host");
+      return mockVideo;
+    }
+    if (!evaTransportEnabled()) throw Error("disabled");
+    const url = evaDownloadUrl(videoUrl);
+    const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
+    if (res.status === 401 || res.status === 403 || res.status === 410) throw Error("expired");
+    if (res.status >= 300 && res.status < 400) throw Error("redirect");
+    const size = Number(res.headers.get("content-length"));
+    if (res.status !== 200 || res.redirected || !res.body
+      || !Number.isSafeInteger(size) || size < 12 || size > 32 * 1024 * 1024
+      || !/^video\/mp4(?:;|$)/i.test(res.headers.get("content-type") ?? ""))
+      throw Error("transfer");
+    const reader = res.body.getReader(), bytes = new Uint8Array(size);
+    let n = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (n + value.length > size) { await reader.cancel(); throw Error("oversize"); }
+      bytes.set(value, n); n += value.length;
+    }
+    if (n !== size || String.fromCharCode(...bytes.subarray(4, 8)) !== "ftyp")
+      throw Error("invalid mp4");
+    return bytes;
+  },
+};

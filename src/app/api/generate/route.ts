@@ -8,9 +8,10 @@ import { storageQuotaOk } from "@/lib/storage";
 import { validFrame } from "@/lib/frame";
 import { demoIdentity, disabled } from "@/lib/ownership";
 import { order } from "@/lib/paid";
-import { VIDEO_MODELS } from "@/lib/models";
+import { ALL_VIDEO_MODELS } from "@/lib/models";
 import { routeModel } from "@/lib/provider-router";
 import { xpivotUnavailable } from "@/lib/xpivot";
+import { evaModel, evaSpecOk, evaUnavailable } from "@/lib/eva";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
@@ -36,10 +37,10 @@ async function handlePOST(req: NextRequest) {
     const durationRaw = String(form.get("duration") ?? "5");
     const aspectRaw = String(form.get("aspect") ?? "9:16");
     const modelId = String(form.get("model") ?? "seedance-2.5");
-    const modelDef = VIDEO_MODELS.find((m) => m.id === modelId);
+    const modelDef = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
     if (!modelDef) return NextResponse.json({ error: "未知模型" }, { status: 400 });
 
-    const fixed = routeModel(modelId)?.resolution ?? (modelId === "happywan-720" ? "720P" : "480P");
+    const fixed = routeModel(modelId)?.resolution ?? (modelDef.provider === "eva" ? (evaModel(modelId) && "720P" in evaModel(modelId)!.rates ? "720P" : Object.keys(evaModel(modelId)?.rates ?? {})[0]) : modelId === "happywan-720" ? "720P" : "480P");
     const resolution = String(form.get("resolution") ?? fixed);
     if (["model", "resolution", "duration", "mode"].some((key) => form.getAll(key).length > 1))
       return NextResponse.json({ error: "重复参数" }, { status: 400 });
@@ -47,6 +48,10 @@ async function handlePOST(req: NextRequest) {
     // price unchanged. Other paid models stay fixed 5s / 9:16 / 16:9.
     const flex25 = modelId.startsWith("xpivot-seedance25-");
     const durNum = Number(durationRaw);
+    if (modelDef.provider === "eva" &&
+      !evaSpecOk(modelId, resolution, durNum, aspectRaw))
+      return NextResponse.json(
+        { error: "该 EVA 模型不支持所选分辨率/时长/画面比例" }, { status: 400 });
     if (
       (modelDef.provider === "wan" || modelDef.provider === "xpivot") &&
       (resolution !== fixed ||
@@ -68,7 +73,7 @@ async function handlePOST(req: NextRequest) {
     if (negativePrompt.length > 200) {
       return NextResponse.json({ error: "负面提示词不能超过 200 字" }, { status: 400 });
     }
-    const duration = flex25 ? durNum : 5;
+    const duration = flex25 || modelDef.provider === "eva" ? durNum : 5;
     const aspect = aspectRaw;
     if (!(image instanceof File) || image.size === 0) {
       return NextResponse.json({ error: "请先上传一张图片" }, { status: 400 });
@@ -105,7 +110,7 @@ async function handlePOST(req: NextRequest) {
         { status: 400 },
       );
     const intent = form.get("mode");
-    if (intent !== null && !["demo", "real", "xpivot"].includes(String(intent)))
+    if (intent !== null && !["demo", "real", "xpivot", "eva"].includes(String(intent)))
       return NextResponse.json({ error: "无效模式" }, { status: 400 });
     // XuanShu never falls back to demo/mock: while unconnected (or when a
     // demo is requested) it is explicitly unavailable, creates no task
@@ -118,6 +123,22 @@ async function handlePOST(req: NextRequest) {
           { status: 503 },
         );
     }
+    // EVA never falls back to demo: while closed it is explicitly
+    // unavailable, creates no task and deducts no credits.
+    if (modelDef.provider === "eva") {
+      const code = evaUnavailable() ?? (intent === "demo" ? "EVA_UNAVAILABLE" : null);
+      if (code)
+        return NextResponse.json(
+          { code, error: "EVA 接入中，生成开关关闭，暂不可生成，未扣积分" },
+          { status: 503 });
+      // Switches on but order pipeline not yet verified for EVA:
+      // stay fail-closed until the paid-test verification completes.
+      return NextResponse.json(
+        { code: "EVA_UNAVAILABLE", error: "EVA 待真测核账后开启，未扣积分" },
+        { status: 503 });
+    }
+    if (intent === "eva")
+      return NextResponse.json({ error: "无效模式" }, { status: 400 });
     if (intent === "xpivot" && modelDef.provider !== "xpivot")
       return NextResponse.json({ error: "无效模式" }, { status: 400 });
     if (intent === "real" && modelDef.provider !== "wan" && modelDef.provider !== "xpivot")

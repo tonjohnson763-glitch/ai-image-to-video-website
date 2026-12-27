@@ -89,7 +89,7 @@ export async function order(
   const flex25 = route.provider === "xpivot" && isXpivot25(route.priceModel);
   const specOk = flex25
     ? Number.isSafeInteger(input.duration) && input.duration >= 4 && input.duration <= 30
-      && ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "adaptive"].includes(input.aspect ?? "9:16")
+      && ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4", "adaptive"].includes(input.aspect ?? "9:16")
     : validSpec(input.resolution, input.duration)
       && ["9:16", "16:9"].includes(input.aspect ?? "9:16");
   if (!specOk || !/^[-\w]{16,100}$/.test(key))

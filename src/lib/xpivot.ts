@@ -203,7 +203,7 @@ export interface VideoProviderAdapter {
   download(videoUrl: string, priceModel?: string): Promise<Uint8Array>;
 }
 
-export const XPIVOT25_ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "adaptive"];
+export const XPIVOT25_ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4", "adaptive"];
 function validateSpec(input: { resolution: string; duration: number; aspect?: string; priceModel?: string }) {
   const m = Object.values(XPIVOT_MODELS).find(
     (x) => x.priceModel === input.priceModel || x.modelId === input.priceModel);
