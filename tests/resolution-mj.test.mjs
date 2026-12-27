@@ -20,7 +20,7 @@ test("清晰度按键: 480/720/1080/2K/4K, unsupported greyed, tier switch", () 
 
 test("动态报价: EVA by resolution+duration single ceil, home actual quote", () => {
   assert.match(models, /creditsPerSecondByResolution/);
-  assert.match(models, /Math\.max\(1, Math\.ceil\(perSec\*duration\)\)/);
+  assert.match(models, /Math\.max\(0\.1, Math\.ceil\(perSec\*duration\*10/);
   assert.match(home, /quote\(modelId, duration, resolution\)/);
   assert.doesNotMatch(home, /quote\(modelId, 5\)/);
 });

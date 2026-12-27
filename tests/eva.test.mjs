@@ -28,11 +28,11 @@ test("EVA catalog: 54 per-second models across families", () => {
 test("EVA pricing: sale 1.8x cost, credits per second", () => {
   const muse = eva.evaModel("eva-muse-video-2");
   assert.equal(eva.evaCreditsPerSecond(muse, "720P"), 1.5); // ¥0.08*18=1.44 -> 1.5
-  assert.equal(eva.evaQuoteCredits(muse, "720P", 10), 15);
+  assert.equal(eva.evaQuoteCredits(muse, "720P", 10), 14.4);
   const j = eva.evaModel("eva-seedance-2-5-second-line-j");
-  assert.equal(eva.evaQuoteCredits(j, "720P", 5), 37);
+  assert.equal(eva.evaQuoteCredits(j, "720P", 5), 36.9);
   assert.equal(eva.evaQuoteCredits(j, "999P", 5), null);
-  assert.equal(models.videoCredits("eva-muse-video-2", 10), 15);
+  assert.equal(models.videoCredits("eva-muse-video-2", 10), 14.4);
 });
 
 test("EVA spec validation: resolution/duration/aspect bounds", () => {

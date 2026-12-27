@@ -4,7 +4,7 @@ import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
 import { bindings } from "@/lib/paid-env";
-import { evaChat, evaLlmModel, evaLlmRealEnabled } from "@/lib/eva-llm";
+import { evaChat, evaLlmModel, evaLlmPriceKnown, evaLlmRealEnabled, saleCredits } from "@/lib/eva-llm";
 export const dynamic = "force-dynamic";
 async function handlePOST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -13,7 +13,7 @@ async function handlePOST(req: NextRequest) {
   if (!evaLlmModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
   if (!message || message.length > 4000) return NextResponse.json({ error: "消息为空或过长" }, { status: 400 });
   const def = evaLlmModel(model)!;
-  if (def.inputYuanPerM === null || def.outputYuanPerM === null)
+  if (!evaLlmPriceKnown(def))
     return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "EVA_LLM_PRICE_UNKNOWN" }, { status: 503 });
   if (!evaLlmRealEnabled()) return NextResponse.json({ error: "语言助手待开启，未扣积分", code: "EVA_LLM_DISABLED" }, { status: 503 });
   const user = await getCurrentUser(req).catch(() => null);
@@ -22,10 +22,13 @@ async function handlePOST(req: NextRequest) {
   if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
   const mod = moderatePrompt(message);
   if (mod.blocked) return NextResponse.json({ error: mod.message, code: "moderation_blocked" }, { status: 400 });
-  // PRICE01: charge sale price (cost x1.8) by estimated tokens up front,
-  // refund on upstream failure. Min 1 credit.
+  // Charge sale price (cost x1.8) up front, refund on upstream
+  // failure. Per-call models fixed; token models by estimated tokens.
+  // Ceil to 0.1 credit, single-charge minimum 0.1 credit.
   const estIn = Math.ceil(message.length / 2);
-  const credits = Math.max(1, Math.ceil(((def.inputYuanPerM! * estIn + def.outputYuanPerM! * 1000) / 1e6) * 18));
+  const credits = def.yuanPerCall !== null
+    ? saleCredits(def.yuanPerCall)
+    : saleCredits((def.inputYuanPerM! * estIn + def.outputYuanPerM! * 1000) / 1e6);
   const db = bindings()?.DB;
   if (!db || !user) return NextResponse.json({ error: "服务未就绪" }, { status: 503 });
   const ref = "eva-llm-" + crypto.randomUUID();

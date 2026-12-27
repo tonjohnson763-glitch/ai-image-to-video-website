@@ -27,9 +27,9 @@ test("EVA按次独立开关默认关, 独立密钥, 不与按秒互切", () => {
   assert.match(mode, /evaRequestModels: EVA_REQUEST_MODELS\.map\(\(m\) => \(\{ \.\.\.m, enabled: evaRequestRealEnabled\(\) && access \}\)\)/);
 });
 
-test("EVA按次报价 x1.8 整数向上取整, 首页画布并列展示", () => {
+test("EVA按次报价 x1.8 向上取整到0.1, 首页画布并列展示", () => {
   assert.match(models, /EVA_REQUEST_MODELS/);
-  assert.match(models, /Math\.ceil\(price\*18\)/);
+  assert.match(models, /Math\.ceil\(price\*180/);
   assert.match(models, /billing: "request"/);
   assert.match(home, /EVA API 视频项目（按次 · 42 个）/);
   assert.match(home, /按次计费时长不加价/);
