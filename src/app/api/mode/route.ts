@@ -11,6 +11,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
 import { evaKeyConfigured } from "@/lib/eva";
+import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG, evaLlmKeyConfigured, evaImageKeyConfigured, evaLlmRealEnabled, evaImageRealEnabled } from "@/lib/eva-llm";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -88,6 +89,12 @@ async function handleGET(req: Request) {
     evaKeyConfigured: evaKeyConfigured(),
     evaGenerationOpen: false,
     evaModels: EVA_MODELS.map((m) => ({ ...m, enabled: false })),
+    evaLlmKeyConfigured: evaLlmKeyConfigured(),
+    evaLlmOpen: evaLlmRealEnabled(),
+    evaLlmModels: EVA_LLM_CATALOG.map((m) => ({ ...m, enabled: false })),
+    evaImageKeyConfigured: evaImageKeyConfigured(),
+    evaImageOpen: evaImageRealEnabled(),
+    evaImageModels: EVA_IMAGE_CATALOG.map((m) => ({ ...m, enabled: false })),
     videoModels,
     imageModels: IMAGE_MODELS,
   });

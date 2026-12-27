@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 
 registerHooks({
   resolve(name, ctx, next) {
-    return next(["./bailian", "./paid", "./paid-env", "./xpivot", "./provider-router", "./storage", "./models", "./eva-catalog", "./eva"].includes(name) ? name + ".ts" : name, ctx);
+    return next(["./bailian", "./paid", "./paid-env", "./xpivot", "./provider-router", "./storage", "./models", "./eva-catalog", "./eva-llm-catalog", "./eva"].includes(name) ? name + ".ts" : name, ctx);
   },
 });
 const { generationEnabled, isBailianConfigured, submitBailianWan } = await import("../src/lib/bailian.ts");

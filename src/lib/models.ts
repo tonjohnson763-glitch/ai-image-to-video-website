@@ -1,4 +1,6 @@
 import { EVA_CATALOG } from "./eva-catalog";
+import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "./eva-llm-catalog";
+export { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG };
 // HappyWan 价格展示，实际冻结依据 D1 model_prices。
 
 export interface VideoModel {

@@ -1,0 +1,65 @@
+// EVA language + image adapters. OFF by default: key alone never enables.
+// LLM: EVA_LLM_ENABLED=true + EVA_LLM_ADMISSION=open + EVA_LLM_API_KEY
+//      + EVA_LLM_BUDGET_FEN>0 + EVA_LLM_MAX_REQUESTS>0, base llm.eveapis.com
+// Image: EVA_IMAGE_* likewise, base api.eveapis.com. Sale price = cost x1.8.
+import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "./eva-llm-catalog";
+export { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG };
+export const EVA_SALE_MULTIPLIER = 1.8;
+export function evaLlmModel(id?: string | null) {
+  return EVA_LLM_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
+}
+export function evaImageModel(id?: string | null) {
+  return EVA_IMAGE_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
+}
+function num(name: string) { const n = Number(process.env[name] || 0); return Number.isFinite(n) && n > 0 ? n : 0; }
+export function evaLlmKeyConfigured() { return Boolean(process.env.EVA_LLM_API_KEY?.trim()); }
+export function evaImageKeyConfigured() { return Boolean(process.env.EVA_IMAGE_API_KEY?.trim()); }
+export function evaLlmRealEnabled() {
+  return process.env.EVA_LLM_ENABLED === "true" && process.env.EVA_LLM_ADMISSION === "open"
+    && evaLlmKeyConfigured() && num("EVA_LLM_BUDGET_FEN") > 0 && num("EVA_LLM_MAX_REQUESTS") > 0;
+}
+export function evaImageRealEnabled() {
+  return process.env.EVA_IMAGE_ENABLED === "true" && process.env.EVA_IMAGE_ADMISSION === "open"
+    && evaImageKeyConfigured() && num("EVA_IMAGE_BUDGET_FEN") > 0 && num("EVA_IMAGE_MAX_REQUESTS") > 0;
+}
+const LLM_BASE = "https://llm.eveapis.com/v1";
+const IMAGE_BASE = "https://api.eveapis.com/v1";
+export function evaLlmBaseUrl(): string | null {
+  const raw = (process.env.EVA_LLM_BASE_URL || LLM_BASE).trim().replace(/\/+$/, "");
+  return raw === LLM_BASE ? raw : null;
+}
+export function evaImageBaseUrl(): string | null {
+  const raw = (process.env.EVA_IMAGE_BASE_URL || IMAGE_BASE).trim().replace(/\/+$/, "");
+  return raw === IMAGE_BASE ? raw : null;
+}
+// Credits: 1 yuan = 10 credits, sale = cost x1.8.
+export function evaImageQuoteCredits(id: string): number | null {
+  const m = evaImageModel(id);
+  if (!m || m.yuanPerImage === null) return null;
+  return Math.ceil(m.yuanPerImage * EVA_SALE_MULTIPLIER * 10 * 10) / 10;
+}
+export async function evaChat(modelId: string, messages: { role: string; content: string }[]) {
+  const m = evaLlmModel(modelId);
+  if (!m) throw Error("model");
+  if (!evaLlmRealEnabled() || !evaLlmBaseUrl()) throw Error("disabled");
+  const res = await fetch(`${evaLlmBaseUrl()}/chat/completions`, {
+    method: "POST", redirect: "manual",
+    headers: { Authorization: `Bearer ${process.env.EVA_LLM_API_KEY!.trim()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: m.upstream, messages, stream: false }),
+  });
+  if (!res.ok) throw Error(`upstream ${res.status}`);
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: unknown };
+  return { text: data.choices?.[0]?.message?.content ?? "", usage: data.usage ?? null };
+}
+export async function evaImageGenerate(modelId: string, prompt: string, aspect: string) {
+  const m = evaImageModel(modelId);
+  if (!m) throw Error("model");
+  if (!evaImageRealEnabled() || !evaImageBaseUrl()) throw Error("disabled");
+  const res = await fetch(`${evaImageBaseUrl()}/images/generations`, {
+    method: "POST", redirect: "manual",
+    headers: { Authorization: `Bearer ${process.env.EVA_IMAGE_API_KEY!.trim()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: m.upstream, prompt, n: 1, aspect_ratio: aspect }),
+  });
+  if (!res.ok) throw Error(`upstream ${res.status}`);
+  return (await res.json()) as unknown;
+}
