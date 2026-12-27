@@ -9,14 +9,14 @@ registerHooks({ resolve(name, ctx, next) {
 const eva = await import("../src/lib/eva.ts");
 const models = await import("../src/lib/models.ts");
 
-test("EVA catalog: 54 per-second models across families", () => {
-  assert.equal(eva.EVA_CATALOG.length, 54);
+test("EVA catalog: 53 per-second models (muse-video-2.0 delisted: no channel) across families", () => {
+  assert.equal(eva.EVA_CATALOG.length, 53);
   const fam = {};
   for (const m of eva.EVA_CATALOG) fam[m.family] = (fam[m.family] ?? 0) + 1;
-  assert.deepEqual(fam, { Seedance: 25, Muse: 7, "海螺H3": 5, "HappyWan/Wan": 6, "其他": 11 });
-  assert.equal(new Set(eva.EVA_CATALOG.map((m) => m.id)).size, 54);
-  assert.equal(models.EVA_MODELS.length, 54);
-  assert.equal(models.ALL_VIDEO_MODELS.length, models.VIDEO_MODELS.length + 54 + 42);
+  assert.deepEqual(fam, { Seedance: 25, Muse: 6, "海螺H3": 5, "HappyWan/Wan": 6, "其他": 11 });
+  assert.equal(new Set(eva.EVA_CATALOG.map((m) => m.id)).size, 53);
+  assert.equal(models.EVA_MODELS.length, 53);
+  assert.equal(models.ALL_VIDEO_MODELS.length, models.VIDEO_MODELS.length + 53 + 42);
   assert.equal(models.EVA_REQUEST_MODELS.length, 42);
   assert.equal(eva.EVA_REQUEST_CATALOG.length, 42);
   assert.equal(eva.evaRequestQuoteCredits(eva.evaRequestModel("eva-req-viduq4-preview"), "720P"), 18);

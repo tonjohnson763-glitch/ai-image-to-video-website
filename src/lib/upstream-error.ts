@@ -28,3 +28,22 @@ export function uncertainReason(prefix: string, error: unknown): string {
   const clean = sanitizeUpstreamDetail(msg);
   return clean ? `${prefix}:${clean}`.slice(0, 280) : prefix;
 }
+
+// Definitive submit rejection: the upstream answered and created no task,
+// so frozen credits can be refunded immediately instead of freezing the
+// job as `unknown` for manual review. Covers bad request / auth / model
+// errors (4xx), rate limiting (429), and EVA/New-API "no available
+// channel" 503s (2026-12-28: muse-video-2.0 model_not_found 无可用渠道).
+// Generic 5xx, network failures and timeouts stay uncertain: the task
+// may exist upstream and must be reconciled before refunding.
+export function isDefinitiveSubmitRejection(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  const match = msg.match(/_http_(\d{3})(?::([\s\S]*))?$/);
+  if (!match) return false;
+  const status = Number(match[1]);
+  const detail = match[2] ?? "";
+  if (status >= 400 && status < 500) return true;
+  if (status === 503 && /model_not_found|无可用渠道|no available channel|distributor/i.test(detail))
+    return true;
+  return false;
+}

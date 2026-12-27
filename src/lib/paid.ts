@@ -9,7 +9,7 @@ import {
   validSpec,
 } from "./bailian";
 import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled, isXpivot25, xpivot25AdmissionOpen, xpivot25BudgetFen, xpivot25MaxRequests, xpivot25TransportEnabled, XPIVOT_MODELS } from "./xpivot";
-import { uncertainReason } from "./upstream-error";
+import { uncertainReason, isDefinitiveSubmitRejection } from "./upstream-error";
 import { evaAdapter, evaRequestAdapter, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuoteCredits, evaRequestQuoteCredits, isEvaRequestModel } from "./eva";
 
 export interface Bindings {
@@ -234,6 +234,17 @@ async function review(env: Bindings, id: string, reason: string, from: string) {
     .bind(reason, id, from)
     .run();
 }
+
+// Definitive upstream rejection (no task created): fail + auto-refund the
+// frozen credits via the finish trigger (manual_ref marks the audit row).
+// Anything else stays `unknown` for reconciliation before refunding.
+async function failRejected(env: Bindings, id: string, error: unknown) {
+  const reason = uncertainReason("submit_rejected", error);
+  console.error(JSON.stringify({ event: "submit_rejected_refund", jobId: id, reason }));
+  await env.DB.prepare(
+    "UPDATE wan_jobs SET state='failed',manual_ref=?,reason=?,asset_hash=NULL,result_url=NULL WHERE id=? AND state='sending'",
+  ).bind(`auto-refund:${id}`, reason, id).run();
+}
 async function transfer(env: Bindings, id: string, url: string, preloaded?: Uint8Array) {
   let bytes;
   try {
@@ -305,6 +316,7 @@ async function processXpivotJob(env: Bindings, job: Job) {
       providerId = await adapter.submit({ ...input, priceModel: job.model_id,
         upstreamModelId: job.upstream_model_id });
     } catch (error) {
+      if (isDefinitiveSubmitRejection(error)) return failRejected(env, id, error);
       const reason = uncertainReason("submit_uncertain", error);
       console.error(JSON.stringify({ event: "xpivot_submit_uncertain", jobId: id, modelId: job.model_id, reason }));
       return review(env, id, reason, "sending");
@@ -384,6 +396,7 @@ async function processEvaJob(env: Bindings, job: Job) {
     try {
       providerId = await adapter.submit({ ...input, modelId: job.model_id! });
     } catch (error) {
+      if (isDefinitiveSubmitRejection(error)) return failRejected(env, id, error);
       const reason = uncertainReason("submit_uncertain", error);
       console.error(JSON.stringify({ event: "eva_submit_uncertain", jobId: id, modelId: job.model_id, reason }));
       return review(env, id, reason, "sending");
@@ -458,6 +471,7 @@ export async function processJob(env: Bindings, id: string) {
         duration: 5,
       });
     } catch (error) {
+      if (isDefinitiveSubmitRejection(error)) return failRejected(env, id, error);
       const reason = uncertainReason("submit_uncertain", error);
       console.error(JSON.stringify({ event: "happywan_submit_uncertain", jobId: id, reason }));
       return review(env, id, reason, "sending");
