@@ -97,11 +97,11 @@ export default function ImagePage() {
     <p className="text-xs tracking-[0.3em] text-amber-400">IMAGE / 生成</p>
     <h1 className="mt-1 text-3xl font-bold">把画面画出来</h1>
     <p className="mt-1 text-sm text-neutral-400">
-      EVA 生图模型（27 个）在此选择。模型待开启，开关关闭时不扣积分。
+      EVA 生图模型（27 个）在此选择。售价积分/张已标注，1 元 = 10 积分；价格待核实模型不开放。
     </p>
     <section className="mt-6 rounded-2xl border border-white/10 bg-[#1a1712] p-5">
       <h2 className="mb-3 font-semibold">选择模型</h2>
-      <h3 className="mb-2 text-sm font-semibold text-neutral-300">EVA 生图模型 · 27 个 · 待开启</h3>
+      <h3 className="mb-2 text-sm font-semibold text-neutral-300">EVA 生图模型 · 27 个 · 已开放（价格待核实除外）</h3>
       <div className="mb-2 flex flex-wrap gap-2">{families.map(f => (
         <button key={f} type="button" onClick={() => setFamily(f)}
           className={`min-h-11 rounded-full px-3 py-1.5 text-xs ${family === f ? "bg-amber-500 text-black" : "bg-neutral-800"}`}>{f}</button>))}</div>
@@ -111,7 +111,7 @@ export default function ImagePage() {
             className={`min-h-11 rounded-xl border p-3 text-left ${evaId === m.id ? "border-amber-400 bg-amber-400/10" : "border-white/10 bg-neutral-900"}`}>
             <span className="flex justify-between gap-2"><span className="font-medium">{m.name}</span>
             <span className="shrink-0 text-amber-400">{m.priceKnown ? `${m.creditsPerImage} ⚡/张起` : "价格待核实"}</span></span>
-            <span className="mt-1 block text-xs text-neutral-400">{m.family} · 待开启{m.priceKnown ? "" : " · 未开放收费"}</span>
+            <span className="mt-1 block text-xs text-neutral-400">{m.family} · {m.priceKnown ? "已开放" : "价格待核实 · 未开放收费"}</span>
           </button>))}
       </div>
       <h2 className="mb-2 mt-6 font-semibold">提示词</h2>
@@ -123,7 +123,7 @@ export default function ImagePage() {
           className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-amber-500 text-black" : "bg-neutral-800"}`}>{a}</button>))}</div>
       <button type="button" onClick={generate} disabled={busy}
         className="mt-5 min-h-11 w-full rounded-xl bg-amber-500 py-3 font-semibold text-black disabled:bg-neutral-700 disabled:text-neutral-400">
-        {busy ? (statusText ?? "生成中…") : `生成图片 · ${evaModel?.name ?? "EVA"} · 待开启`}</button>
+        {busy ? (statusText ?? "生成中…") : `生成图片 · ${evaModel?.name ?? "EVA"} · ${evaModel?.priceKnown ? evaModel.creditsPerImage + " 积分/张" : "价格待核实"}`}</button>
       
       {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
       {task && task.images.length > 0 && <div className="mt-5">

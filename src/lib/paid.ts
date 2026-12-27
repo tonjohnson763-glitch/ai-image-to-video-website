@@ -9,6 +9,7 @@ import {
   validSpec,
 } from "./bailian";
 import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled, isXpivot25, xpivot25AdmissionOpen, xpivot25BudgetFen, xpivot25MaxRequests, xpivot25TransportEnabled, XPIVOT_MODELS } from "./xpivot";
+import { evaAdapter, evaRequestAdapter, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuoteCredits, evaRequestQuoteCredits, isEvaRequestModel } from "./eva";
 
 export interface Bindings {
   DB: {
@@ -76,7 +77,7 @@ export async function redeem(db: Bindings["DB"], user: string, code: string) {
 }
 export async function order(
   env: Bindings, user: string, key: string, input: Input, expected?: number,
-  route: { provider: "happywan" | "xpivot"; priceModel: string } =
+  route: { provider: "happywan" | "xpivot" | "eva"; priceModel: string } =
     { provider: "happywan", priceModel: "happywan" },
 ) {
   if (route.provider === "happywan" && !appOrigin()) throw Error("origin");
@@ -87,7 +88,11 @@ export async function order(
   // 2.5 per-request: duration 4-30s at the same per-request price (the
   // duration=5 price row is only the canonical quote key). Others fixed 5s.
   const flex25 = route.provider === "xpivot" && isXpivot25(route.priceModel);
-  const specOk = flex25
+  const evaReq = route.provider === "eva" && isEvaRequestModel(route.priceModel);
+  const specOk = route.provider === "eva"
+    ? (evaReq ? evaRequestSpecOk(route.priceModel, input.resolution, input.duration, input.aspect ?? "9:16")
+              : evaSpecOk(route.priceModel, input.resolution, input.duration, input.aspect ?? "9:16"))
+    : flex25
     ? Number.isSafeInteger(input.duration) && input.duration >= 4 && input.duration <= 30
       && ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4", "adaptive"].includes(input.aspect ?? "9:16")
     : validSpec(input.resolution, input.duration)
@@ -101,7 +106,7 @@ export async function order(
   const fingerprint = await digest(
     JSON.stringify({ provider: route.provider, priceModel: route.priceModel, input }),
   );
-  const id = (route.provider === "xpivot" ? "xp-" : "hw-") + crypto.randomUUID();
+  const id = (route.provider === "xpivot" ? "xp-" : route.provider === "eva" ? "eva-" : "hw-") + crypto.randomUUID();
   const find = () =>
     env.DB.prepare("SELECT * FROM wan_jobs WHERE user_id=? AND request_key=?")
       .bind(user, key)
@@ -126,6 +131,52 @@ export async function order(
       "SELECT max_requests,consumed FROM xpivot25_round WHERE id=1",
     ).bind().first<{ max_requests: number; consumed: number }>().catch(() => null);
     if (!round || round.consumed >= round.max_requests) throw Error("budget");
+  }
+  if (!job && route.provider === "eva") {
+    // PRICE01: EVA quote computed server-side from catalog (sale = cost
+    // x1.8, 1 yuan = 10 credits, ceil once); reserve = cost +20%.
+    const req = isEvaRequestModel(route.priceModel);
+    const m = req ? evaRequestModel(route.priceModel) : evaModel(route.priceModel);
+    if (!m) throw Error("invalid");
+    const credits = req
+      ? evaRequestQuoteCredits(evaRequestModel(route.priceModel)!, input.resolution)
+      : evaQuoteCredits(evaModel(route.priceModel)!, input.resolution, input.duration);
+    const costYuan = req
+      ? evaRequestModel(route.priceModel)!.prices[input.resolution]
+      : evaModel(route.priceModel)!.rates[input.resolution] * input.duration;
+    if (credits === null || costYuan === undefined) throw Error("invalid");
+    if (expected !== undefined && expected !== null && Number.isFinite(expected) && expected !== credits)
+      throw Error("conflict");
+    const costFen = Math.ceil(costYuan * 100);
+    const reserved = Math.ceil(costFen * 1.2);
+    const storedRes = input.resolution === "360P" ? "480P" : input.resolution;
+    try {
+      job = await env.DB.prepare(
+        `INSERT INTO wan_jobs
+        (id,user_id,request_key,fingerprint,resolution,duration,aspect,output_seconds,credits,input_rate_fen,output_rate_fen,
+        estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version,provider,model_id,
+        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id)
+        VALUES(?,?,?,?,?,?,?,?,?,1,1,5,?,?,?,?,1,'eva',?,?,'CNY',?,10000,?)
+        ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
+      ).bind(id, user, key, fingerprint, storedRes, input.duration, input.aspect ?? "9:16",
+        input.duration, credits, costFen, reserved, reserved, 2000,
+        route.priceModel, req ? "per_request" : "per_second", costFen, m.upstream)
+        .first<Job>();
+    } catch (error) {
+      for (const code of ["budget", "paused", "concurrency"])
+        if (String(error).includes(code)) throw Error(code);
+      if (String(error).includes("balance")) throw Error("balance");
+      throw error;
+    }
+    if (job) {
+      try {
+        await env.VIDEOS.put(id + ".json", data);
+        await env.WAN_QUEUE.send(id);
+      } catch {
+        await rejectQueued(env, id);
+        throw Error("dispatch");
+      }
+    } else job = await find();
   }
   if (!job) {
     try {
@@ -310,6 +361,57 @@ async function processXpivotJob(env: Bindings, job: Job) {
   } else return;
   await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
 }
+async function processEvaJob(env: Bindings, job: Job) {
+  const db = env.DB, id = job.id;
+  const req = isEvaRequestModel(job.model_id);
+  const adapter = req ? evaRequestAdapter : evaAdapter;
+  if (job.state === "queued") {
+    const file = await env.VIDEOS.get(id + ".json");
+    if (!file) return;
+    const input = JSON.parse(await file.text()) as Input;
+    const claimed = await db.prepare(
+      `UPDATE wan_jobs SET state='sending' WHERE id=? AND state='queued'
+      AND day=date('now','+8 hours')
+      AND EXISTS(SELECT 1 FROM users WHERE id=wan_jobs.user_id AND disabled=0 AND email_verified_at IS NOT NULL)
+      RETURNING id`).bind(id).first();
+    if (!claimed) return rejectQueued(env, id);
+    let providerId: string;
+    try {
+      providerId = await adapter.submit({ ...input, modelId: job.model_id! });
+    } catch {
+      return review(env, id, "submit_uncertain", "sending");
+    }
+    await db.prepare(
+      `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
+      WHERE id=? AND state='sending'`).bind(providerId, id).run();
+  } else if (job.state === "polling" || job.state === "copying") {
+    const due = await db.prepare(
+      `UPDATE wan_jobs SET next_poll=unixepoch()+15 WHERE id=? AND state=?
+      AND next_poll<=unixepoch() RETURNING id`).bind(id, job.state).first();
+    if (!due) return;
+    let result;
+    try { result = await adapter.query(job.provider_id); }
+    catch { return review(env, id, "query_uncertain", job.state); }
+    if (result.status === "unknown") return review(env, id, "provider_unknown", job.state);
+    if (result.status === "failed") {
+      await db.prepare(
+        "UPDATE wan_jobs SET state='failed',reason='provider_failed',asset_hash=NULL WHERE id=? AND state=?",
+      ).bind(id, job.state).run();
+      return;
+    }
+    if (result.status === "completed") {
+      if (job.state === "polling") {
+        const claimed = await db.prepare(
+          `UPDATE wan_jobs SET state='copying',next_poll=unixepoch()+75
+          WHERE id=? AND state='polling' RETURNING id`).bind(id).first();
+        if (!claimed) return;
+      }
+      return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl));
+    }
+    return;
+  } else return;
+  await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
+}
 export async function processJob(env: Bindings, id: string) {
   const db = env.DB;
   const job = await db.prepare("SELECT * FROM wan_jobs WHERE id=?").bind(id).first<Job>();
@@ -317,6 +419,7 @@ export async function processJob(env: Bindings, id: string) {
   if (Date.now() / 1000 >= (job.review_until ?? job.created + timeout))
     return review(env, id, "timeout", job.state);
   if (job.provider === "xpivot") return processXpivotJob(env, job);
+  if (job.provider === "eva") return processEvaJob(env, job);
   if (!transportEnabled()) return;
   if (job.state === "queued") {
     const origin = appOrigin();

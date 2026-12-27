@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
+import { bindings } from "@/lib/paid-env";
 import { evaImageGenerate, evaImageModel, evaImageQuoteCredits, evaImageRealEnabled } from "@/lib/eva-llm";
 export const dynamic = "force-dynamic";
 const ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"];
@@ -22,7 +23,19 @@ async function handlePOST(req: NextRequest) {
   if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
   const mod = moderatePrompt(prompt);
   if (mod.blocked) return NextResponse.json({ error: mod.message, code: "moderation_blocked" }, { status: 400 });
-  try { return NextResponse.json({ result: await evaImageGenerate(model, prompt, aspect) }); }
-  catch { return NextResponse.json({ error: "上游调用失败" }, { status: 502 }); }
+  const credits = evaImageQuoteCredits(model)!;
+  const db = bindings()?.DB;
+  if (!db || !user) return NextResponse.json({ error: "服务未就绪" }, { status: 503 });
+  const ref = "eva-img-" + crypto.randomUUID();
+  try {
+    await db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'remove',?,?)")
+      .bind(user.id, ref, credits, model).run();
+  } catch { return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 }); }
+  try { return NextResponse.json({ result: await evaImageGenerate(model, prompt, aspect), credits }); }
+  catch {
+    await db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'grant',?,?)")
+      .bind(user.id, ref + "-refund", credits, model).run().catch(() => {});
+    return NextResponse.json({ error: "上游调用失败，已退积分" }, { status: 502 });
+  }
 }
 export const POST = privateApi(handlePOST);
