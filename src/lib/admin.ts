@@ -382,7 +382,7 @@ export async function adminAction(
     }
     if (action === "code-create") {
       const credits = Math.trunc(Number(body.credits) || 0);
-      if (![75, 150, 300, 750].includes(credits)) return { ok: false, error: "不支持的面值" };
+      if (![75, 90, 150, 300, 750].includes(credits)) return { ok: false, error: "不支持的面值" };
       const raw = [...crypto.getRandomValues(new Uint8Array(24))]
         .map((b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32])
         .join("");

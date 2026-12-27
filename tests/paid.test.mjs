@@ -44,6 +44,7 @@ function setup(t) {
     "0013_xpivot_models",
     "0014_seedance25_per_request",
     "0015_seedance25_720_price",
+    "0016_redeem90_cny",
   ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
@@ -102,6 +103,13 @@ test("one redemption, replay and immutable ledger", async (t) => {
   assert.deepEqual(balances(), [575, 0]);
   assert.throws(() => db.exec("DELETE FROM credit_ledger"), /immutable/);
   assert.throws(() => db.exec("UPDATE credit_ledger SET amount=1"), /immutable/);
+});
+test("90-credit code redeems once (E-7.11)", async (t) => {
+  const { env, db, balances } = setup(t);
+  db.prepare("INSERT INTO redemption_codes(id,code_hash,credits,created_at) VALUES('v90',?,90,'')").run(await digest("voucher90"));
+  assert.ok(await redeem(env.DB, "a", "voucher90"));
+  await redeem(env.DB, "a", "voucher90"); // replay must not credit again
+  assert.deepEqual(balances(), [590, 0]);
 });
 test("ledger failure rolls back code and balance", async (t) => {
   const { env, db, balances } = setup(t);
