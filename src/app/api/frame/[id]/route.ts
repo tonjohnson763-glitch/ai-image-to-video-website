@@ -3,12 +3,13 @@ import { privateApi } from "@/lib/private-api";
 import { deliveryReady, resources, storage } from "@/lib/paid-env";
 import { digest } from "@/lib/paid";
 import { transportEnabled } from "@/lib/bailian";
+import { evaTransportEnabled, evaRequestKeyConfigured } from "@/lib/eva";
 async function handleGET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { DB } = resources(); const VIDEOS = storage();
   const token = new URL(req.url).searchParams.get("token");
   const missing = () => new Response(null, { status: 404 });
-  if (!transportEnabled() || !DB || !VIDEOS || !token || token.length !== 72) return missing();
+  if ((!transportEnabled() && !evaTransportEnabled() && !evaRequestKeyConfigured()) || !DB || !VIDEOS || !token || token.length !== 72) return missing();
   if (!(await deliveryReady(DB).catch(() => false))) return missing();
   const valid = await DB.prepare(
     `SELECT id FROM wan_jobs WHERE id=? AND asset_hash=? AND asset_expiry>unixepoch()
