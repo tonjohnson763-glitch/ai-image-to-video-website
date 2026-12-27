@@ -146,24 +146,24 @@ export default function AuthBar({
   if (user) {
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <span className="max-w-56 truncate rounded-full bg-neutral-800 px-3 py-1 text-xs text-neutral-200" title={user.email}>
+        <span className="max-w-56 truncate rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-200" title={user.email}>
           👤 {user.email}{user.emailVerified ? " ✓" : "（未验证）"}
         </span>
-        <span className="rounded-full bg-neutral-800 px-3 py-1 text-xs text-amber-300">
+        <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-blue-300">
           {user.credits} ⚡
         </span>
         {!user.emailVerified && (
           <button type="button" onClick={resendVerify} disabled={busy}
-            className="min-h-11 rounded-full bg-amber-600 px-4 py-2 text-sm text-white hover:bg-amber-500 disabled:bg-neutral-700">
+            className="min-h-11 rounded-full bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-500 disabled:bg-slate-700">
             重发验证信
           </button>
         )}
         <button type="button" onClick={changePassword}
-          className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-700">
+          className="min-h-11 rounded-full bg-slate-800 px-4 py-2 text-sm text-slate-300 hover:bg-slate-700">
           改密码
         </button>
         <button type="button" onClick={logout}
-          className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-700">
+          className="min-h-11 rounded-full bg-slate-800 px-4 py-2 text-sm text-slate-300 hover:bg-slate-700">
           退出登录
         </button>
         {notice && <span className="w-full text-right text-xs text-emerald-300">{notice}</span>}
@@ -175,11 +175,11 @@ export default function AuthBar({
     <>
       <div className="flex gap-2">
         <button type="button" onClick={() => { setTab("login"); setError(null); setNotice(null); setOpen(true); }}
-          className="min-h-11 rounded-full bg-neutral-800 px-3 py-2 text-sm font-medium sm:px-4 text-neutral-100 hover:bg-neutral-700">
+          className="min-h-11 rounded-full bg-slate-800 px-3 py-2 text-sm font-medium sm:px-4 text-slate-100 hover:bg-slate-700">
           登录
         </button>
         <button type="button" onClick={() => { setTab("register"); setError(null); setNotice(null); setOpen(true); }}
-          className="min-h-11 rounded-full bg-[#FFAA0A] px-3 py-2 text-sm font-semibold text-black hover:bg-[#ffb52e] sm:px-4">
+          className="min-h-11 rounded-full bg-[#2563EB] px-3 py-2 text-sm font-semibold text-white hover:bg-[#3B82F6] sm:px-4">
           注册
         </button>
       </div>
@@ -189,7 +189,7 @@ export default function AuthBar({
           onClick={() => setOpen(false)}>
           <div className="flex min-h-full items-center justify-center p-4"
             style={{ display: "flex", minHeight: "100%", alignItems: "center", justifyContent: "center", padding: "1rem", boxSizing: "border-box" }}>
-          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl border border-white/10 bg-[#171719] p-6 text-neutral-100"
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl border border-white/10 bg-[#0E1626] p-6 text-slate-100"
             style={{ maxHeight: "calc(100dvh - 2rem)", overflowY: "auto" }}
             onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
@@ -197,31 +197,31 @@ export default function AuthBar({
                 {tab === "login" ? "登录账号" : tab === "register" ? "注册账号" : "找回密码"}
               </h2>
               <button type="button" onClick={() => setOpen(false)}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-neutral-800 text-sm text-neutral-300 hover:bg-neutral-700"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-800 text-sm text-slate-300 hover:bg-slate-700"
                 aria-label="关闭">✕</button>
             </div>
-            <p className="mb-4 text-xs leading-relaxed text-neutral-400">
+            <p className="mb-4 text-xs leading-relaxed text-slate-400">
               {tab === "register"
                 ? "注册后需点验证邮件里的链接验证邮箱，才能使用真实模型/付费功能。"
                 : tab === "forgot"
                   ? "填注册邮箱，重置链接 15 分钟内有效。"
                   : "登录后生成记录保存在云端，换手机、换电脑也能查看。"}
             </p>
-            <label className="mb-3 block text-xs text-neutral-400">
+            <label className="mb-3 block text-xs text-slate-400">
               邮箱
               <input type="email" autoComplete="email" value={email}
                 onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
-                className="mt-1 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-base text-neutral-100 outline-none focus:border-amber-400" />
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-base text-slate-100 outline-none focus:border-blue-400" />
             </label>
             {tab !== "forgot" && (
-              <label className="mb-4 block text-xs text-neutral-400">
+              <label className="mb-4 block text-xs text-slate-400">
                 密码{tab === "register" ? "（至少 8 位）" : ""}
                 <input type="password"
                   autoComplete={tab === "register" ? "new-password" : "current-password"}
                   value={password} onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
                   placeholder="请输入密码"
-                  className="mt-1 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-base text-neutral-100 outline-none focus:border-amber-400" />
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-base text-slate-100 outline-none focus:border-blue-400" />
               </label>
             )}
             {siteKey && <div ref={turnstileRef} className="mb-4" />}
@@ -229,24 +229,24 @@ export default function AuthBar({
             {notice && <p className="mb-3 rounded-lg bg-emerald-500/15 px-3 py-2 text-sm text-emerald-300">{notice}</p>}
             <button type="button" onClick={submit}
               disabled={busy || !email.trim() || (tab !== "forgot" && !password)}
-              className="w-full rounded-xl bg-[#FFAA0A] py-3 text-sm font-semibold text-black transition hover:bg-[#ffb52e] disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400">
+              className="w-full rounded-xl bg-[#2563EB] py-3 text-sm font-semibold text-white transition hover:bg-[#3B82F6] disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">
               {busy ? "请稍候…" : tab === "login" ? "登录" : tab === "register" ? "注册并发送验证信" : "发送重置邮件"}
             </button>
-            <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-neutral-400">
+            <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-slate-400">
               {tab !== "login" && (
                 <button type="button" onClick={() => { setTab("login"); setError(null); }}
-                  className="text-amber-400 hover:underline">去登录</button>
+                  className="text-blue-400 hover:underline">去登录</button>
               )}
               {tab !== "register" && (
                 <button type="button" onClick={() => { setTab("register"); setError(null); }}
-                  className="text-amber-400 hover:underline">去注册</button>
+                  className="text-blue-400 hover:underline">去注册</button>
               )}
               {tab !== "forgot" && (
                 <button type="button" onClick={() => { setTab("forgot"); setError(null); }}
-                  className="text-amber-400 hover:underline">忘记密码</button>
+                  className="text-blue-400 hover:underline">忘记密码</button>
               )}
               <button type="button" onClick={resendVerify} disabled={busy}
-                className="text-amber-400 hover:underline">重发验证信</button>
+                className="text-blue-400 hover:underline">重发验证信</button>
             </div>
           </div>
           </div>

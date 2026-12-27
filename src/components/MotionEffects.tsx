@@ -52,7 +52,7 @@ export default function MotionEffects() {
 
   return (
     <div aria-hidden="true" className="fixed inset-x-0 top-0 z-[60] h-[3px] bg-transparent">
-      <div className="h-full origin-left bg-[#FFAA0A] transition-transform duration-100 ease-linear"
+      <div className="h-full origin-left bg-[#2563EB] transition-transform duration-100 ease-linear"
         style={{ transform: `scaleX(${progress})` }} />
     </div>
   );

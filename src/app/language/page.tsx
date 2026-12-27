@@ -48,29 +48,29 @@ export default function LanguagePage() {
     setBusy(false);
   }
 
-  return <main className="min-h-screen bg-[#12100d] text-neutral-100">
+  return <main className="min-h-screen bg-[#0A1222] text-slate-100">
     <div className="mx-auto max-w-5xl px-4 py-8 md:px-6 lg:px-8">
-      <p className="text-xs tracking-[0.3em] text-amber-400">LANGUAGE / 语言助手</p>
+      <p className="text-xs tracking-[0.3em] text-blue-400">LANGUAGE / 语言助手</p>
       <h1 className="mt-1 text-3xl font-bold">语言助手</h1>
-      <p className="mt-1 text-sm text-neutral-400">
+      <p className="mt-1 text-sm text-slate-400">
         EVA 语言模型 39 个，用于提示词优化、脚本与分镜创作、文案和自由对话。
         售价积分已标注，1 元 = 10 积分，单次最低 0.1 积分；39 个模型已全部开放。
       </p>
 
-      <section className="mt-6 rounded-2xl border border-white/10 bg-[#1a1712] p-5">
+      <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
         <h2 className="mb-3 font-semibold">选择模型</h2>
         <input value={query} onChange={(e) => setQuery(e.target.value)}
           placeholder="搜索模型名" aria-label="搜索模型"
-          className="mb-3 min-h-11 w-full rounded-xl border border-white/10 bg-neutral-900 px-3 text-sm outline-none focus:border-amber-400" />
+          className="mb-3 min-h-11 w-full rounded-xl border border-white/10 bg-slate-900 px-3 text-sm outline-none focus:border-blue-400" />
         <div className="mb-3 flex flex-wrap gap-2">{families.map((f) => (
           <button key={f} type="button" onClick={() => setFamily(f)}
-            className={`min-h-11 rounded-full px-3 py-1.5 text-xs ${family === f ? "bg-amber-500 text-black" : "bg-neutral-800"}`}>{f}</button>))}</div>
+            className={`min-h-11 rounded-full px-3 py-1.5 text-xs ${family === f ? "bg-blue-500 text-white" : "bg-slate-800"}`}>{f}</button>))}</div>
         <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
           {models.map((m) => (
             <button key={m.id} type="button" onClick={() => setModelId(m.id)}
-              className={`min-h-11 rounded-xl border p-3 text-left ${modelId === m.id ? "border-amber-400 bg-amber-400/10" : "border-white/10 bg-neutral-900"}`}>
+              className={`min-h-11 rounded-xl border p-3 text-left ${modelId === m.id ? "border-blue-400 bg-blue-400/10" : "border-white/10 bg-slate-900"}`}>
               <span className="font-medium">{m.name}</span>
-              <span className="mt-1 block text-xs text-neutral-400">
+              <span className="mt-1 block text-xs text-slate-400">
                 {m.family} · {m.creditsPerCall !== null
                   ? `${m.creditsPerCall} ⚡/次`
                   : m.priceKnown
@@ -78,33 +78,33 @@ export default function LanguagePage() {
                     : "价格待核实 · 未开放收费"} · {m.priceKnown ? "已开放" : "未开放"}
               </span>
             </button>))}
-          {models.length === 0 && <p className="text-sm text-neutral-400">没有匹配的模型</p>}
+          {models.length === 0 && <p className="text-sm text-slate-400">没有匹配的模型</p>}
         </div>
       </section>
 
-      <section className="mt-6 rounded-2xl border border-white/10 bg-[#1a1712] p-5">
+      <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
         <div className="mb-3 flex flex-wrap gap-2">{PRESETS.map((p) => (
           <button key={p.label} type="button" onClick={() => setInput(p.text)}
-            className="min-h-11 rounded-full bg-neutral-800 px-4 py-2 text-sm">{p.label}</button>))}</div>
+            className="min-h-11 rounded-full bg-slate-800 px-4 py-2 text-sm">{p.label}</button>))}</div>
         {msgs.length > 0 && <div className="mb-4 space-y-3">
           {msgs.map((m, i) => (
-            <div key={i} className={`rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap ${m.role === "user" ? "ml-8 bg-amber-500/15" : "mr-8 bg-neutral-900"}`}>
-              <span className="mb-1 block text-xs text-neutral-500">{m.role === "user" ? "我" : (model?.name ?? "助手")}</span>
+            <div key={i} className={`rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap ${m.role === "user" ? "ml-8 bg-blue-500/15" : "mr-8 bg-slate-900"}`}>
+              <span className="mb-1 block text-xs text-slate-500">{m.role === "user" ? "我" : (model?.name ?? "助手")}</span>
               {m.content}
             </div>))}
         </div>}
         <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={4} maxLength={4000}
           placeholder="输入问题，例如：帮我把这段视频提示词优化成首尾帧描述"
-          className="w-full resize-none rounded-xl border border-white/10 bg-neutral-900 p-3 text-base outline-none focus:border-amber-400" />
+          className="w-full resize-none rounded-xl border border-white/10 bg-slate-900 p-3 text-base outline-none focus:border-blue-400" />
         <button type="button" onClick={send} disabled={busy || !input.trim()}
-          className="mt-4 min-h-11 w-full rounded-xl bg-amber-500 py-3 font-semibold text-black disabled:bg-neutral-700 disabled:text-neutral-400">
+          className="mt-4 min-h-11 w-full rounded-xl bg-blue-500 py-3 font-semibold text-white disabled:bg-slate-700 disabled:text-slate-400">
           {busy ? "发送中…" : `发送 · ${model?.name ?? ""} · ${model?.priceKnown ? "已开放" : "价格待核实"}`}</button>
-        {error && <p className="mt-3 rounded-lg bg-amber-500/15 px-3 py-2 text-sm text-amber-200">{error}</p>}
+        {error && <p className="mt-3 rounded-lg bg-blue-500/15 px-3 py-2 text-sm text-blue-200">{error}</p>}
         {lastAssistant && <div className="mt-4 flex flex-wrap gap-2">
           <a href={`/image?prompt=${encodeURIComponent(lastAssistant.slice(0, 1000))}`}
-            className="flex min-h-11 items-center rounded-full bg-neutral-800 px-4 py-2 text-sm">发送到图片页</a>
+            className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">发送到图片页</a>
           <a href={`/?prompt=${encodeURIComponent(lastAssistant.slice(0, 1000))}`}
-            className="flex min-h-11 items-center rounded-full bg-neutral-800 px-4 py-2 text-sm">发送到视频页</a>
+            className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">发送到视频页</a>
         </div>}
       </section>
     </div>

@@ -62,8 +62,8 @@ const KIND_ICON: Record<NodeKind, string> = {
 text: "▤", script: "✎", image: "▦", video: "▶", audio: "♪",
 };
 const KIND_COLOR: Record<NodeKind, string> = {
-text: "border-violet-500/60", script: "border-amber-500/60",
-image: "border-sky-500/60", video: "border-emerald-500/60", audio: "border-pink-500/60",
+text: "border-indigo-400/60", script: "border-blue-500/60",
+image: "border-sky-500/60", video: "border-emerald-500/60", audio: "border-cyan-400/60",
 };
 const SCRIPT_TEMPLATES = [
 { name: "原创剧本", text: "夜景阳台，城市灯光虚化\n女主推开木门走进烛光摇曳的阁楼\n缓步向前，回眸微笑\n中近景缓慢推进\n无"},
@@ -469,14 +469,14 @@ setNotice("已创建视频节点并填入提示词，再连一个图片节点即
 }
 
 const toolBtn = (active: boolean) =>
-`flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2.5 text-[11px] ${active? "bg-neutral-800 text-white": "text-neutral-400 hover:bg-neutral-800/70 hover:text-neutral-200"}`;
+`flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2.5 text-[11px] ${active? "bg-slate-800 text-white": "text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"}`;
 const chip = (active: boolean) =>
-`inline-flex min-h-11 items-center rounded-full px-3 py-2 text-sm whitespace-nowrap ${active? "bg-indigo-500 text-white": "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`;
-const menuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800";
+`inline-flex min-h-11 items-center rounded-full px-3 py-2 text-sm whitespace-nowrap ${active? "bg-indigo-500 text-white": "bg-slate-800 text-slate-300 hover:bg-slate-700"}`;
+const menuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-slate-200 hover:bg-slate-800";
 
 const addMenu = (at: { x: number; y: number} | null) => (
-<div data-ui className="max-h-[70dvh] w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-neutral-700 bg-neutral-900/95 p-2 shadow-2xl backdrop-blur">
-<p className="px-3 pb-1 pt-1.5 text-xs text-neutral-500">添加节点</p>
+<div data-ui className="max-h-[70dvh] w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/95 p-2 shadow-2xl backdrop-blur">
+<p className="px-3 pb-1 pt-1.5 text-xs text-slate-500">添加节点</p>
 {(["text", "script", "image", "video"] as NodeKind[]).map((k) => (
 <button key={k} type="button" className={menuItem} onClick={() => addNode(k, at?? undefined)}>
 <span className="w-5 text-center">{KIND_ICON[k]}</span>{KIND_LABEL[k]}
@@ -492,8 +492,8 @@ const addMenu = (at: { x: number; y: number} | null) => (
 <button type="button" className={menuItem} onClick={() => addNode("audio", at?? undefined)}>
 <span className="w-5 text-center">{KIND_ICON.audio}</span>音频
 </button>
-<div className="my-1.5 border-t border-neutral-800" />
-<p className="px-3 pb-1 text-xs text-neutral-500">添加资源</p>
+<div className="my-1.5 border-t border-slate-800" />
+<p className="px-3 pb-1 text-xs text-slate-500">添加资源</p>
 <button type="button" className={menuItem} onClick={() => { uploadPosRef.current = at; setMenu(null); uploadRef.current?.click();}}>
 <span className="w-5 text-center">⇪</span>上传
 </button>
@@ -504,80 +504,80 @@ const addMenu = (at: { x: number; y: number} | null) => (
 );
 
 return (
-<main className="flex h-dvh flex-col bg-neutral-950 text-neutral-100">
+<main className="flex h-dvh flex-col bg-slate-950 text-slate-100">
 <input ref={uploadRef} type="file" accept="image/*,audio/*" className="hidden"
 onChange={(e) => { void onUploadFile(e.target.files?.[0]); e.target.value = "";}} />
 
 {/* 顶栏 */}
-<header className="z-30 flex items-center gap-2 border-b border-neutral-800 bg-neutral-900 px-3 py-2">
-<Link href="/" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-neutral-800 px-3 py-2 text-sm hover:bg-neutral-700">← 首页</Link>
+<header className="z-30 flex items-center gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2">
+<Link href="/" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700">← 首页</Link>
 <input
 value={state.projectName?? "未命名项目"}
 onChange={(e) => setState((s) => ({...s, projectName: e.target.value}))}
 className="min-h-11 w-20 min-w-0 bg-transparent text-base font-semibold outline-none focus:text-white sm:w-28"
 aria-label="项目名"
 />
-<span className="hidden whitespace-nowrap rounded-lg bg-neutral-800 px-3 py-1.5 text-xs sm:inline">▦ 画布 1</span>
-<button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-neutral-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
+<span className="hidden whitespace-nowrap rounded-lg bg-slate-800 px-3 py-1.5 text-xs sm:inline">▦ 画布 1</span>
+<button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-slate-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
 <div className="ml-auto flex items-center gap-2">
-<span className={`hidden rounded-full px-3 py-1 text-xs sm:inline ${anyReal? "bg-emerald-500/20 text-emerald-300": "bg-amber-500/20 text-amber-300"}`}>
+<span className={`hidden rounded-full px-3 py-1 text-xs sm:inline ${anyReal? "bg-emerald-500/20 text-emerald-300": "bg-blue-500/20 text-blue-300"}`}>
 {anyReal? "真实模式 · Seedance 2.5 720P · 90积分/次": "Seedance 2.5 720P · 待开启 · 生成开关关闭 · 90积分/次"}
 </span>
-<span className="whitespace-nowrap rounded-full bg-neutral-800 px-3 py-1 text-xs">⚡ <span className="hidden sm:inline">今日免费 </span>{remaining}/{DAILY_LIMIT}</span>
+<span className="whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs">⚡ <span className="hidden sm:inline">今日免费 </span>{remaining}/{DAILY_LIMIT}</span>
 </div>
 </header>
 
 <div className="relative flex flex-1 overflow-hidden">
 {/* 左竖排工具栏（桌面） */}
-<nav className="z-30 hidden w-16 shrink-0 flex-col items-center gap-1 border-r border-neutral-800 bg-neutral-900 px-1.5 py-3 md:flex">
+<nav className="z-30 hidden w-16 shrink-0 flex-col items-center gap-1 border-r border-slate-800 bg-slate-900 px-1.5 py-3 md:flex">
 <button type="button" className={toolBtn(panel === "nodes")} onClick={() => setPanel(panel === "nodes"? null: "nodes")}><span className="text-lg">⧉</span>节点列表</button>
 <button type="button" className={toolBtn(panel === "square")} onClick={() => setPanel(panel === "square"? null: "square")}><span className="text-lg">✦</span>素材广场</button>
 <button type="button" className={toolBtn(panel === "assets")} onClick={() => setPanel(panel === "assets"? null: "assets")}><span className="text-lg">▣</span>资产库</button>
 <button type="button" className={toolBtn(Boolean(menu))} onClick={() => { const c = centerWorld(); setMenu(menu? null: { sx: 76, sy: 220, wx: c.x, wy: c.y});}}><span className="text-lg">✚</span>添加节点</button>
 <button type="button" className={toolBtn(panel === "all")} onClick={() => setPanel(panel === "all"? null: "all")}><span className="text-lg">☰</span>全部功能</button>
 <button type="button" className={toolBtn(false)} onClick={() => setNotice("剪辑器筹备中，敬请期待")}><span className="text-lg">✂</span>剪辑器</button>
-<div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-neutral-500">
-<button type="button" className="rounded-lg px-2 py-1 hover:bg-neutral-800" onClick={() => zoomBy(0.8)}>−</button>
+<div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-slate-500">
+<button type="button" className="rounded-lg px-2 py-1 hover:bg-slate-800" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
-<button type="button" className="rounded-lg px-2 py-1 hover:bg-neutral-800" onClick={() => zoomBy(1.2)}>＋</button>
+<button type="button" className="rounded-lg px-2 py-1 hover:bg-slate-800" onClick={() => zoomBy(1.2)}>＋</button>
 </div>
 </nav>
 
 {/* 侧边面板 */}
 {panel && (
-<aside data-ui className="absolute bottom-16 left-2 top-2 z-40 w-[min(16rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-neutral-700 bg-neutral-900/95 p-3 shadow-2xl backdrop-blur md:bottom-3 md:left-[72px]">
+<aside data-ui className="absolute bottom-16 left-2 top-2 z-40 w-[min(16rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl backdrop-blur md:bottom-3 md:left-[72px]">
 <div className="mb-2 flex items-center justify-between">
 <h2 className="text-sm font-semibold">
 {panel === "nodes"? "节点列表": panel === "square"? "素材广场": panel === "assets"? "资产库 · 生成历史": "全部功能"}
 </h2>
-<button type="button" className="min-h-11 rounded px-3 py-2 text-sm hover:bg-neutral-800" onClick={() => setPanel(null)}>关闭</button>
+<button type="button" className="min-h-11 rounded px-3 py-2 text-sm hover:bg-slate-800" onClick={() => setPanel(null)}>关闭</button>
 </div>
 {panel === "nodes" && (
-nodes.length === 0? <p className="text-xs text-neutral-500">暂无节点，双击画布创建</p>:
+nodes.length === 0? <p className="text-xs text-slate-500">暂无节点，双击画布创建</p>:
 <ul className="space-y-1">
 {nodes.map((n) => (
 <li key={n.id}>
-<button type="button" className={`w-full rounded-lg px-2.5 py-2 text-left text-xs ${selected === n.id? "bg-indigo-500/30": "hover:bg-neutral-800"}`}
+<button type="button" className={`w-full rounded-lg px-2.5 py-2 text-left text-xs ${selected === n.id? "bg-indigo-500/30": "hover:bg-slate-800"}`}
 onClick={() => setSelected(n.id)}>
 {KIND_ICON[n.kind]} {KIND_LABEL[n.kind]}节点
-<span className="block truncate text-neutral-500">{n.data.text || n.data.prompt || n.data.imageName || n.data.audioName || ""}</span>
+<span className="block truncate text-slate-500">{n.data.text || n.data.prompt || n.data.imageName || n.data.audioName || ""}</span>
 </button>
 </li>
 ))}
 </ul>
 )}
 {panel === "square" && (
-hot.length === 0? <p className="text-xs text-neutral-500">热门提示词加载中…</p>:
+hot.length === 0? <p className="text-xs text-slate-500">热门提示词加载中…</p>:
 <div>
-<p className="mb-2 text-[11px] leading-4 text-neutral-500">来源 GitHub apimodels/muse-video-prompts（CC BY 4.0，署名 apimodels.app）；提示词归原作者，本站仅作演示索引，商用请核对原帖。</p>
+<p className="mb-2 text-[11px] leading-4 text-slate-500">来源 GitHub apimodels/muse-video-prompts（CC BY 4.0，署名 apimodels.app）；提示词归原作者，本站仅作演示索引，商用请核对原帖。</p>
 <ul className="space-y-1">
 {hot.slice(0, 20).map((h, i) => (
 <li key={i}>
-<button type="button" className="w-full rounded-lg px-2.5 py-2 text-left text-xs hover:bg-neutral-800"
+<button type="button" className="w-full rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-800"
 onClick={() => { addNode("text", undefined, { text: h.prompt?? h.title?? ""}); setPanel(null);}}>
 <span className="font-medium">{h.title?? h.category?? "热门提示词"}</span>
-<span className="block truncate text-neutral-500">{h.prompt?? ""}</span>
-<span className="block text-neutral-500">作者 {h.author || "未知"}{h.sourceUrl ? <> · <a href={h.sourceUrl} target="_blank" rel="noreferrer" className="text-[#FFAA0A] hover:underline" onClick={(e) => e.stopPropagation()}>原帖 ↗</a></> : null}</span>
+<span className="block truncate text-slate-500">{h.prompt?? ""}</span>
+<span className="block text-slate-500">作者 {h.author || "未知"}{h.sourceUrl ? <> · <a href={h.sourceUrl} target="_blank" rel="noreferrer" className="text-[#2563EB] hover:underline" onClick={(e) => e.stopPropagation()}>原帖 ↗</a></> : null}</span>
 </button>
 </li>
 ))}
@@ -585,17 +585,17 @@ onClick={() => { addNode("text", undefined, { text: h.prompt?? h.title?? ""}); s
 </div>
 )}
 {panel === "assets" && (
-history.length === 0? <p className="text-xs text-neutral-500">暂无生成历史，去首页或画布生成一条吧</p>:
+history.length === 0? <p className="text-xs text-slate-500">暂无生成历史，去首页或画布生成一条吧</p>:
 <ul className="space-y-1">
 {history.slice(0, 20).map((h) => (
 <li key={h.id}>
-<button type="button" className="w-full rounded-lg px-2.5 py-2 text-left text-xs hover:bg-neutral-800"
+<button type="button" className="w-full rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-800"
 onClick={() => {
 addNode("video", undefined, {...defaultData("video"), prompt: h.prompt, videoUrl: h.videoUrl?? undefined, status: h.videoUrl? "completed": undefined});
 setPanel(null);
 }}>
 ▶ {h.prompt || "未命名视频"}
-<span className="block text-neutral-500">{h.createdAt?.slice(0, 10)}</span>
+<span className="block text-slate-500">{h.createdAt?.slice(0, 10)}</span>
 </button>
 </li>
 ))}
@@ -652,22 +652,22 @@ fill="none" stroke={pendingFrom === edge.from? "#818cf8": "#6366f1"} strokeWidth
 <section key={node.id} data-node={node.id}
 onPointerDown={(e) => e.stopPropagation()}
 onClick={() => setSelected(node.id)}
-className={`absolute rounded-2xl border-2 bg-neutral-900 shadow-xl ${KIND_COLOR[node.kind]} ${selected === node.id? "ring-2 ring-indigo-400": ""}`}
+className={`absolute rounded-2xl border-2 bg-slate-900 shadow-xl ${KIND_COLOR[node.kind]} ${selected === node.id? "ring-2 ring-indigo-400": ""}`}
 style={{ left: node.x, top: node.y, width: NODE_W}}>
 <button type="button" aria-label="输入端" title="输入端"
 onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "in");}}
-className="absolute -left-2.5 top-[18px] z-10 h-5 w-5 rounded-full border-2 border-neutral-950 bg-neutral-300 hover:bg-indigo-300" />
+className="absolute -left-2.5 top-[18px] z-10 h-5 w-5 rounded-full border-2 border-slate-950 bg-slate-300 hover:bg-indigo-300" />
 <button type="button" aria-label="输出端" title="输出端"
 onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "out");}}
-className={`absolute -right-2.5 top-[18px] z-10 h-5 w-5 rounded-full border-2 border-neutral-950 hover:bg-indigo-300 ${pendingFrom === node.id? "bg-indigo-400": "bg-neutral-300"}`} />
-<div className="flex cursor-move touch-none items-center justify-between rounded-t-2xl bg-neutral-800 px-3 py-2"
+className={`absolute -right-2.5 top-[18px] z-10 h-5 w-5 rounded-full border-2 border-slate-950 hover:bg-indigo-300 ${pendingFrom === node.id? "bg-indigo-400": "bg-slate-300"}`} />
+<div className="flex cursor-move touch-none items-center justify-between rounded-t-2xl bg-slate-800 px-3 py-2"
 onPointerDown={(e) => onNodeDragStart(e, node)}
 onPointerMove={onNodeDragMove}
 onPointerUp={() => { dragRef.current = null;}}
 onPointerCancel={() => { dragRef.current = null;}}>
 <span className="text-sm font-semibold">{KIND_ICON[node.kind]} {KIND_LABEL[node.kind]}</span>
 <span className="flex gap-1" onPointerDown={(e) => e.stopPropagation()}>
-<button type="button" className="rounded px-2 py-1 text-xs hover:bg-neutral-700" onClick={() => duplicateNode(node)}>复制</button>
+<button type="button" className="rounded px-2 py-1 text-xs hover:bg-slate-700" onClick={() => duplicateNode(node)}>复制</button>
 <button type="button" className="rounded px-2 py-1 text-xs hover:bg-red-500/40" onClick={() => deleteNode(node.id)}>删除</button>
 </span>
 </div>
@@ -685,16 +685,16 @@ onClick={() => updateNode(node.id, { text: t.text})}>{t.name}</button>
 <textarea value={node.data.text?? ""} rows={node.kind === "script"? 7: 5}
 onChange={(e) => updateNode(node.id, { text: e.target.value})}
 placeholder={node.kind === "script"? "写分镜脚本，连到图片/视频节点作为提示词": "输入文本/提示词，连到图片/视频节点"}
-className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
+className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
 {node.kind === "text" && (
 <div className="space-y-1.5">
 {PROMPT_PRESETS.map((g) => (
 <div key={g.category} className="flex flex-wrap items-center gap-1.5">
-<span className="text-[11px] text-neutral-500">{g.category}</span>
+<span className="text-[11px] text-slate-500">{g.category}</span>
 {g.presets.map((p) => (
 <button key={p.name} type="button" title={p.prompt}
 onClick={() => updateNode(node.id, { text: p.prompt})}
-className="rounded-full bg-neutral-800 px-2.5 py-1 text-[11px] hover:bg-indigo-500 hover:text-white">{p.name}</button>
+className="rounded-full bg-slate-800 px-2.5 py-1 text-[11px] hover:bg-indigo-500 hover:text-white">{p.name}</button>
 ))}
 </div>
 ))}
@@ -705,13 +705,13 @@ className="rounded-full bg-neutral-800 px-2.5 py-1 text-[11px] hover:bg-indigo-5
 
 {node.kind === "image" && (
 <>
-<label className="flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-neutral-700 p-3 text-center hover:border-neutral-500">
+<label className="flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-700 p-3 text-center hover:border-slate-500">
 {node.data.imageDataUrl? (
 // eslint-disable-next-line @next/next/no-img-element
 <img src={node.data.imageDataUrl} alt="图片节点预览" className="max-h-52 rounded-lg object-contain" />
 ): (
-<><span className="text-sm text-neutral-300">点击上传图片</span>
-<span className="mt-1 text-xs text-neutral-500">或在下方输入提示词生成</span></>
+<><span className="text-sm text-slate-300">点击上传图片</span>
+<span className="mt-1 text-xs text-slate-500">或在下方输入提示词生成</span></>
 )}
 <input type="file" accept="image/*" className="hidden"
 onChange={(e) => void pickImage(node.id, e.target.files?.[0])} />
@@ -730,7 +730,7 @@ className={`overflow-hidden rounded-lg ${node.data.imageDataUrl === src? "ring-2
 <textarea value={node.data.prompt?? ""} rows={2} maxLength={1000}
 onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
 placeholder="出图提示词（或连文本节点）"
-className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
+className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
 <div className="flex flex-wrap gap-1.5">
 {["9:16", "1:1", "16:9"].map((a) => (
 <button key={a} type="button" className={chip(node.data.aspect === a)}
@@ -738,7 +738,7 @@ onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
 ))}
 <select value={node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id} aria-label="EVA 生图模型"
 onChange={(e) => updateNode(node.id, { imageModel: e.target.value})}
-className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none">
+className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm outline-none">
 {EVA_IMAGE_PUBLIC.map((m) => (
 <option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "价格待核实"} · 待开启</option>
 ))}
@@ -746,11 +746,11 @@ className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text
 </div>
 <button type="button" disabled={node.data.status === "processing"}
 onClick={() => void generateImage(node)}
-className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-white hover:bg-sky-400 disabled:bg-neutral-700 disabled:text-neutral-400">
+className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-white hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-400">
 {node.data.status === "processing"? "出图中…": "生成图片 · EVA · 待开启"}
 </button>
 {node.data.demo && node.data.images?.length? (
-<p className="text-xs text-amber-300">EVA 生图待开启，开关关闭时不扣积分。</p>
+<p className="text-xs text-blue-300">EVA 生图待开启，开关关闭时不扣积分。</p>
 ): null}
 </>
 )}
@@ -763,17 +763,17 @@ className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-white 
 className="mx-auto max-h-72 w-full rounded-xl bg-black object-contain" />
 <a href={node.data.videoUrl} download={`图生视频-${(node.data.taskId?? node.id).slice(0, 8)}.mp4`}
 className="block rounded-xl bg-emerald-500 py-2.5 text-center text-sm font-semibold text-white hover:bg-emerald-400">下载视频</a>
-{node.data.demo && <p className="text-xs text-amber-300">示例视频，非 AI 生成。</p>}
+{node.data.demo && <p className="text-xs text-blue-300">示例视频，非 AI 生成。</p>}
 </>
 ): (
-<p className="text-xs text-neutral-400">连图片节点 + 文本/脚本节点，或直接填提示词生成。</p>
+<p className="text-xs text-slate-400">连图片节点 + 文本/脚本节点，或直接填提示词生成。</p>
 )}
 <textarea value={node.data.prompt?? ""} rows={2} maxLength={500}
 onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
 placeholder="视频提示词（留空用连入的文本/脚本）"
-className="w-full resize-none rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
+className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
 {(() => { const bm: BillingMode = node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id); return (
-<div className="flex rounded-full border border-neutral-700 bg-neutral-800 p-1" role="tablist" aria-label="视频计费方式">
+<div className="flex rounded-full border border-slate-700 bg-slate-800 p-1" role="tablist" aria-label="视频计费方式">
 {(["second", "request"] as BillingMode[]).map((mode) => (
 <button key={mode} type="button" role="tab" aria-selected={bm === mode}
 onClick={() => { if (bm === mode) return;
@@ -784,7 +784,7 @@ updateNode(node.id, { billingMode: mode,
 model: target.id, resolution: defaultResolution(target.id),
 duration: Math.min(target.maxDurationSec, Math.max(target.minDuration, node.data.duration?? 5)),
 aspect: target.aspects.includes(node.data.aspect?? "9:16")? node.data.aspect: "9:16"});}}
-className={`min-h-11 flex-1 rounded-full px-3 py-2 text-sm ${bm === mode? "bg-[#FFAA0A] font-semibold text-black": "text-neutral-300 hover:text-white"}`}>
+className={`min-h-11 flex-1 rounded-full px-3 py-2 text-sm ${bm === mode? "bg-[#2563EB] font-semibold text-white": "text-slate-300 hover:text-white"}`}>
 {mode === "second"? `按秒生成 · ${modelsForBilling("second").length} 个`: `按次生成 · ${modelsForBilling("request").length} 个`}
 </button>))}
 </div>); })()}
@@ -792,7 +792,7 @@ className={`min-h-11 flex-1 rounded-full px-3 py-2 text-sm ${bm === mode? "bg-[#
 onChange={(e) => { const m = ALL_VIDEO_MODELS.find((x) => x.id === e.target.value); updateNode(node.id, { model: e.target.value, billingMode: billingModeOf(e.target.value), ...(billingModeOf(e.target.value) === "second"? { modelSecond: e.target.value}: { modelRequest: e.target.value}), resolution: defaultResolution(e.target.value),
 duration: Math.min(m?.maxDurationSec?? 5, Math.max(m?.minDuration?? 5, node.data.duration?? 5)),
 aspect: m && !m.aspects.includes(node.data.aspect?? "9:16")? "9:16": node.data.aspect});}}
-className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text-sm outline-none" aria-label="视频模型">
+className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm outline-none" aria-label="视频模型">
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
 <optgroup label="玄枢 / HappyWan（按次）">
 {VIDEO_MODELS.map((m) => (
@@ -816,7 +816,7 @@ className="w-full rounded-xl border border-neutral-700 bg-neutral-800 p-2.5 text
 <div className="flex flex-wrap items-center gap-1.5">
 {(() => { const m = ALL_VIDEO_MODELS.find((x) => x.id === (node.data.model?? VIDEO_MODELS[0].id)); return (<>
 {(m?.maxDurationSec?? 5) > 5 ? (<>
-<span className="text-sm text-neutral-300">{node.data.duration?? 5} 秒</span>
+<span className="text-sm text-slate-300">{node.data.duration?? 5} 秒</span>
 <input type="range" min={m?.minDuration?? 4} max={m?.maxDurationSec?? 30} step={1} value={node.data.duration?? 5} aria-label="视频时长（秒）"
 onChange={(e) => updateNode(node.id, { duration: Number(e.target.value)})} className="h-11 w-32 accent-indigo-500" />
 {DURATION_PRESETS.map((d) => (
@@ -824,7 +824,7 @@ onChange={(e) => updateNode(node.id, { duration: Number(e.target.value)})} class
 onClick={() => updateNode(node.id, { duration: d})}>{d} 秒</button>
 ))}
 </>) : <span className={chip(true)}>固定 5 秒</span>}
-<span className="text-sm text-neutral-300">清晰度</span>
+<span className="text-sm text-slate-300">清晰度</span>
 {resolutionOptions(node.data.model?? VIDEO_MODELS[0].id, node.data.duration?? 5).map((o) => (
 <button key={o.resolution} type="button" disabled={!o.enabled}
 title={o.enabled? `${o.resolution} · ${o.credits}积分`: `${o.resolution} 未接入/不支持`}
@@ -838,14 +838,14 @@ onClick={() => updateNode(node.id, { aspect: a})}>{a === "adaptive"? ASPECT_LABE
 </>); })()}
 <select value={node.data.camera?? CAMERA_MOTIONS[1].name}
 onChange={(e) => updateNode(node.id, { camera: e.target.value})}
-className="rounded-full bg-neutral-800 px-2 py-1.5 text-xs outline-none" aria-label="运镜">
+className="rounded-full bg-slate-800 px-2 py-1.5 text-xs outline-none" aria-label="运镜">
 {CAMERA_MOTIONS.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
 </select>
 </div>
 {(node.data.status === "queued" || node.data.status === "processing") && (
 <div>
-<p className="text-sm text-neutral-300">生成中… {node.data.progress?? 0}%</p>
-<div className="mt-2 h-3 overflow-hidden rounded-full bg-neutral-800">
+<p className="text-sm text-slate-300">生成中… {node.data.progress?? 0}%</p>
+<div className="mt-2 h-3 overflow-hidden rounded-full bg-slate-800">
 <div className="h-full bg-indigo-500 transition-all" style={{ width: `${node.data.progress?? 0}%`}} />
 </div>
 </div>
@@ -853,7 +853,7 @@ className="rounded-full bg-neutral-800 px-2 py-1.5 text-xs outline-none" aria-la
 <button type="button"
 disabled={node.data.status === "queued" || node.data.status === "processing"}
 onClick={() => void generateVideo(node)}
-className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:bg-neutral-700 disabled:text-neutral-400">
+className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
 {node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
 </button>
 </>
@@ -864,12 +864,12 @@ className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-whi
 {node.data.audioDataUrl? (
 <>
 <audio src={node.data.audioDataUrl} controls className="w-full" />
-<p className="truncate text-xs text-neutral-400">{node.data.audioName}</p>
+<p className="truncate text-xs text-slate-400">{node.data.audioName}</p>
 </>
 ): (
-<p className="text-xs text-neutral-400">上传音频作为配乐/配音参考（本地保存）。AI 生成音频筹备中。</p>
+<p className="text-xs text-slate-400">上传音频作为配乐/配音参考（本地保存）。AI 生成音频筹备中。</p>
 )}
-<label className="block cursor-pointer rounded-xl bg-neutral-800 py-2.5 text-center text-sm hover:bg-neutral-700">
+<label className="block cursor-pointer rounded-xl bg-slate-800 py-2.5 text-center text-sm hover:bg-slate-700">
 上传音频
 <input type="file" accept="audio/*" className="hidden"
 onChange={(e) => {
@@ -902,7 +902,7 @@ r.readAsDataURL(f);
 {/* 空状态：四卡 + AI 输入条 */}
 {nodes.length === 0 && (
 <div data-ui className="absolute inset-0 flex flex-col items-center justify-center gap-5 p-4">
-<p className="text-base font-semibold text-neutral-200">双击画布 ▷ 创建节点</p>
+<p className="text-base font-semibold text-slate-200">双击画布 ▷ 创建节点</p>
 <div className="grid w-full max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">
 {[
 { label: "原创剧本", icon: "✎", kind: "script" as NodeKind},
@@ -911,25 +911,25 @@ r.readAsDataURL(f);
 { label: "生成音频", icon: "♪", kind: "audio" as NodeKind},
 ].map((c) => (
 <button key={c.label} type="button" onClick={() => addNode(c.kind)}
-className="flex h-28 flex-col items-center justify-center gap-2 rounded-2xl border border-neutral-700 bg-neutral-800/80 text-sm hover:border-indigo-400 hover:bg-neutral-800">
+className="flex h-28 flex-col items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-800/80 text-sm hover:border-indigo-400 hover:bg-slate-800">
 <span className="text-2xl">{c.icon}</span>{c.label}
 </button>
 ))}
 </div>
-<form className="flex w-full max-w-xl items-center gap-2 rounded-full border border-neutral-700 bg-neutral-900 py-1.5 pl-4 pr-1.5"
+<form className="flex w-full max-w-xl items-center gap-2 rounded-full border border-slate-700 bg-slate-900 py-1.5 pl-4 pr-1.5"
 onSubmit={(e) => { e.preventDefault(); aiCreate();}}>
 <span className="text-sky-400">✦</span>
 <input value={aiInput} onChange={(e) => setAiInput(e.target.value)}
 placeholder="帮我做一个10秒的创意视频"
-className="min-h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-neutral-500" />
+className="min-h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-slate-500" />
 <button type="submit" aria-label="创建"
-className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white font-bold text-black hover:bg-neutral-200">↑</button>
+className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2563EB] font-bold text-white hover:bg-[#3B82F6]">↑</button>
 </form>
 </div>
 )}
 
 {/* 左下缩放（桌面在工具栏，移动端浮动） */}
-<div data-ui className="absolute bottom-3 left-3 z-30 flex items-center gap-1 rounded-full bg-neutral-900/90 px-2 py-1 text-xs md:hidden">
+<div data-ui className="absolute bottom-3 left-3 z-30 flex items-center gap-1 rounded-full bg-slate-900/90 px-2 py-1 text-xs md:hidden">
 <button type="button" aria-label="缩小" className="flex h-11 w-11 items-center justify-center" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
 <button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center" onClick={() => zoomBy(1.2)}>＋</button>
@@ -939,7 +939,7 @@ className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-w
 </div>
 
 {/* 移动端底部工具栏 */}
-<nav className="z-30 flex items-stretch justify-around border-t border-neutral-800 bg-neutral-900 px-1 pb-[calc(0.375rem+env(safe-area-inset-bottom))] pt-1.5 md:hidden">
+<nav className="z-30 flex items-stretch justify-around border-t border-slate-800 bg-slate-900 px-1 pb-[calc(0.375rem+env(safe-area-inset-bottom))] pt-1.5 md:hidden">
 {[
 { label: "节点", icon: "⧉", fn: () => setPanel(panel === "nodes"? null: "nodes")},
 { label: "素材", icon: "✦", fn: () => setPanel(panel === "square"? null: "square")},
@@ -948,17 +948,17 @@ className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-w
 { label: "全部", icon: "☰", fn: () => setPanel(panel === "all"? null: "all")},
 ].map((b) => (
 <button key={b.label} type="button" onClick={b.fn}
-className="flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-xs text-neutral-300 hover:bg-neutral-800">
+className="flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800">
 <span className="text-base">{b.icon}</span>{b.label}
 </button>
 ))}
 </nav>
 
 {(notice || saveWarn || pendingFrom) && (
-<footer className="z-30 border-t border-neutral-800 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-400">
+<footer className="z-30 border-t border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-400">
 {pendingFrom && <span className="text-indigo-300">连线中：点目标节点左侧圆点完成。 </span>}
 {notice && <span>{notice} </span>}
-{saveWarn && <span className="text-amber-300">画布保存失败，可能超出浏览器存储上限，刷新可能丢失。</span>}
+{saveWarn && <span className="text-blue-300">画布保存失败，可能超出浏览器存储上限，刷新可能丢失。</span>}
 </footer>
 )}
 </main>

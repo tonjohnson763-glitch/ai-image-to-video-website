@@ -22,9 +22,9 @@ function ResetInner() {
     } catch { setState("error"); setMsg("网络出错，请重试"); }
   }
   return (
-    <main className="mx-auto max-w-md px-4 py-16 text-neutral-100">
+    <main className="mx-auto max-w-md px-4 py-16 text-slate-100">
       <h1 className="text-xl font-bold">重置密码</h1>
-      <p className="mt-3 text-sm leading-6 text-neutral-400">
+      <p className="mt-3 text-sm leading-6 text-slate-400">
         设置新密码（链接 15 分钟内有效，只能用一次）。重置后全部设备会退出登录。
       </p>
       {state === "done" ? (
@@ -33,14 +33,14 @@ function ResetInner() {
         </p>
       ) : (
         <>
-          <label className="mt-6 block text-xs text-neutral-400">
+          <label className="mt-6 block text-xs text-slate-400">
             新密码（至少 8 位）
             <input type="password" autoComplete="new-password" value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 min-h-11 w-full rounded-xl border border-neutral-700 bg-neutral-800 p-3 text-base text-neutral-100 outline-none focus:border-amber-400" />
+              className="mt-1 min-h-11 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-base text-slate-100 outline-none focus:border-blue-400" />
           </label>
           <button type="button" onClick={submit} disabled={state === "busy" || !token || password.length < 8}
-            className="mt-4 min-h-11 w-full rounded-xl bg-[#FFAA0A] py-3 text-sm font-semibold text-black disabled:bg-neutral-700 disabled:text-neutral-400">
+            className="mt-4 min-h-11 w-full rounded-xl bg-[#2563EB] py-3 text-sm font-semibold text-white disabled:bg-slate-700 disabled:text-slate-400">
             {state === "busy" ? "提交中…" : "确认重置密码"}
           </button>
           {msg && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{msg}</p>}
@@ -51,5 +51,5 @@ function ResetInner() {
 }
 
 export default function ResetPage() {
-  return <Suspense fallback={<main className="p-16 text-neutral-300">加载中…</main>}><ResetInner /></Suspense>;
+  return <Suspense fallback={<main className="p-16 text-slate-300">加载中…</main>}><ResetInner /></Suspense>;
 }
