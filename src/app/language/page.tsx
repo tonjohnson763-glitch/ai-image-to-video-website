@@ -54,7 +54,7 @@ export default function LanguagePage() {
       <h1 className="mt-1 text-3xl font-bold">语言助手</h1>
       <p className="mt-1 text-sm text-neutral-400">
         EVA 语言模型 39 个，用于提示词优化、脚本与分镜创作、文案和自由对话。
-        售价积分已标注，1 元 = 10 积分；价格待核实的模型不开放收费。
+        售价积分已标注，1 元 = 10 积分，单次最低 0.1 积分；39 个模型已全部开放。
       </p>
 
       <section className="mt-6 rounded-2xl border border-white/10 bg-[#1a1712] p-5">
@@ -71,9 +71,11 @@ export default function LanguagePage() {
               className={`min-h-11 rounded-xl border p-3 text-left ${modelId === m.id ? "border-amber-400 bg-amber-400/10" : "border-white/10 bg-neutral-900"}`}>
               <span className="font-medium">{m.name}</span>
               <span className="mt-1 block text-xs text-neutral-400">
-                {m.family} · {m.priceKnown
-                  ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token`
-                  : "价格待核实 · 未开放收费"} · {m.priceKnown ? "已开放" : "未开放"}
+                {m.family} · {m.creditsPerCall !== null
+                  ? `${m.creditsPerCall} ⚡/次`
+                  : m.priceKnown
+                    ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token`
+                    : "价格待核实 · 未开放收费"} · {m.priceKnown ? "已开放" : "未开放"}
               </span>
             </button>))}
           {models.length === 0 && <p className="text-sm text-neutral-400">没有匹配的模型</p>}

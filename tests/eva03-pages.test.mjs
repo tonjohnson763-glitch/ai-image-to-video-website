@@ -15,8 +15,8 @@ test("EVA-03 public catalog: 39 llm + 27 image, sale credits only", () => {
   assert.equal((pub.match(/eva-llm-/g) || []).length, 39);
   assert.equal((pub.match(/eva-img-/g) || []).length, 27);
   assert.doesNotMatch(pub, /yuan|priceText|YuanPer/);
-  for (const m of pub.matchAll(/creditsPerImage:(\d+|null)/g))
-    if (m[1] !== "null") assert.ok(Number(m[1]) >= 1);
+  for (const m of pub.matchAll(/creditsPerImage:([0-9.]+|null)/g))
+    if (m[1] !== "null") assert.ok(Number(m[1]) >= 0.1);
 });
 
 test("EVA-03 pages: image integrates EVA, language page exists, home cleaned", () => {
@@ -31,8 +31,8 @@ test("EVA-03 pages: image integrates EVA, language page exists, home cleaned", (
   assert.match(nav, /我的作品/);
 });
 
-test("EVA-03 P0: integer credits, no purchase/margin/secret exposure", () => {
-  assert.match(lib, /Math\.max\(1, Math\.ceil\(m\.yuanPerImage/);
+test("EVA-03 P0: 0.1-min credits, no purchase/margin/secret exposure", () => {
+  assert.match(lib, /saleCredits\(m\.yuanPerImage\)/);
   assert.doesNotMatch(models, /credits:0\./);
   assert.doesNotMatch(mode, /KeyConfigured/);
   assert.match(mode, /evaLlmPublicModels\(\)/);

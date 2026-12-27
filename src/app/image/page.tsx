@@ -97,11 +97,11 @@ export default function ImagePage() {
     <p className="text-xs tracking-[0.3em] text-amber-400">IMAGE / 生成</p>
     <h1 className="mt-1 text-3xl font-bold">把画面画出来</h1>
     <p className="mt-1 text-sm text-neutral-400">
-      EVA 生图模型（27 个）在此选择。售价积分/张已标注，1 元 = 10 积分；价格待核实模型不开放。
+      EVA 生图模型（27 个）在此选择。售价积分/张已标注，1 元 = 10 积分，单次最低 0.1 积分；27 个模型已全部开放。
     </p>
     <section className="mt-6 rounded-2xl border border-white/10 bg-[#1a1712] p-5">
       <h2 className="mb-3 font-semibold">选择模型</h2>
-      <h3 className="mb-2 text-sm font-semibold text-neutral-300">EVA 生图模型 · 27 个 · 已开放（价格待核实除外）</h3>
+      <h3 className="mb-2 text-sm font-semibold text-neutral-300">EVA 生图模型 · 27 个 · 已全部开放</h3>
       <div className="mb-2 flex flex-wrap gap-2">{families.map(f => (
         <button key={f} type="button" onClick={() => setFamily(f)}
           className={`min-h-11 rounded-full px-3 py-1.5 text-xs ${family === f ? "bg-amber-500 text-black" : "bg-neutral-800"}`}>{f}</button>))}</div>

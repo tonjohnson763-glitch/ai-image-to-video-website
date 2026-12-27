@@ -49,10 +49,10 @@ export function videoCredits(modelId:string, duration:number, resolution?:string
   if (m.provider==="eva") {
     if (m.billing === "request") {
       const c = (resolution && m.creditsByResolution?.[resolution]) || m.credits5s;
-      return Math.max(1, Math.ceil(c));
+      return Math.max(0.1, Math.ceil(c * 10 - 1e-9) / 10);
     }
     const perSec = (resolution && m.creditsPerSecondByResolution?.[resolution]) || m.creditsPerSecond || 0;
-    return Math.max(1, Math.ceil(perSec*duration));
+    return Math.max(0.1, Math.ceil(perSec*duration*10 - 1e-9) / 10);
   }
   return m.credits5s;
 }
@@ -98,7 +98,7 @@ export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "second" as const,
     desc: `EVA按秒 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 已开放`,
-    credits5s: Math.max(1, Math.ceil(perSec * 5)), creditsPerSecond: perSec,
+    credits5s: Math.max(0.1, Math.ceil(perSec * 50 - 1e-9) / 10), creditsPerSecond: perSec,
     resolution: res, creditsPerSecondByResolution: byRes,
     resolutions: Object.keys(m.rates),
     maxDuration: `${m.minDuration}–${m.maxDurationSec} 秒`, audio: false,
@@ -110,7 +110,7 @@ export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
 // 独立密钥 EVA_REQUEST_API_KEY、独立开关默认全关，未开启不扣积分。
 export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
   const res = "720P" in m.prices ? "720P" : Object.keys(m.prices)[0];
-  const byRes = Object.fromEntries(Object.entries(m.prices).map(([r,price])=>[r, Math.max(1, Math.ceil(price*18))]));
+  const byRes = Object.fromEntries(Object.entries(m.prices).map(([r,price])=>[r, Math.max(0.1, Math.ceil(price*180 - 1e-9) / 10)]));
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "request" as const,
     desc: `EVA按次 · ${Object.keys(m.prices).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按条计费时长不加价 · 已开放`,

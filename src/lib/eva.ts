@@ -28,8 +28,8 @@ export function evaCreditsPerSecond(m: EvaModel, resolution: string): number | n
   return rate === undefined ? null : Math.ceil(rate * 18 * 10) / 10;
 }
 export function evaQuoteCredits(m: EvaModel, resolution: string, duration: number): number | null {
-  const per = evaCreditsPerSecond(m, resolution);
-  return per === null ? null : Math.ceil(per * duration);
+  const rate = m.rates[resolution];
+  return rate === undefined ? null : Math.max(0.1, Math.ceil(rate * 18 * duration * 10 - 1e-9) / 10);
 }
 export function evaDefaultResolution(m: EvaModel): string {
   return "720P" in m.rates ? "720P" : Object.keys(m.rates)[0];
@@ -186,10 +186,11 @@ export function evaRequestModel(id?: string | null): EvaRequestModel | null {
 export function isEvaRequestModel(id?: string | null) {
   return typeof id === "string" && id.startsWith("eva-req-") && evaRequestModel(id) !== null;
 }
-// Sale credits per request: cost ¥ x1.8, 1 yuan = 10 credits, ceil, min 1.
+// Sale credits per request: cost ¥ x1.8, 1 yuan = 10 credits,
+// ceil to 0.1 credit, min 0.1.
 export function evaRequestQuoteCredits(m: EvaRequestModel, resolution: string): number | null {
   const price = m.prices[resolution];
-  return price === undefined ? null : Math.max(1, Math.ceil(price * 18));
+  return price === undefined ? null : Math.max(0.1, Math.ceil(price * 180 - 1e-9) / 10);
 }
 export function evaRequestDefaultResolution(m: EvaRequestModel): string {
   return "720P" in m.prices ? "720P" : Object.keys(m.prices)[0];
