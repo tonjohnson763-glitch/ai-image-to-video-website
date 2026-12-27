@@ -113,10 +113,11 @@ export default function Home() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [duration, setDuration] = useState<5 | 10>(5);
   const [aspect, setAspect] = useState<"9:16" | "16:9">("9:16");
-  const [modelId, setModelId] = useState("seedance-2.5");
+  const [modelId, setModelId] = useState("xpivot-seedance25-720");
   // E-5.3: per-model availability from /api/mode (Mini off must not hide
   // the standard model). Real paid models display only when enabled.
   const [modelEnabled, setModelEnabled] = useState<Record<string,boolean>>({});
+  const [xpivot25KeyConfigured, setXpivot25KeyConfigured] = useState(false);
   const selectedProvider = VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const selectedEnabled = modelEnabled[modelId] ?? false;
   const mode = selectedEnabled ? selectedProvider : "mock";
@@ -174,7 +175,8 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/mode")
       .then((r) => r.json())
-      .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean} }) => {
+      .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; xpivot25KeyConfigured?: boolean }) => {
+        setXpivot25KeyConfigured(Boolean(d.xpivot25KeyConfigured));
         if (d.videoModels) {
           setPrices(Object.fromEntries(d.videoModels.map(m=>[m.id,m.credits5s])));
           const enabled = Object.fromEntries(d.videoModels.map(m=>[m.id,!!m.enabled]));
@@ -183,7 +185,7 @@ export default function Home() {
           setModelId((prev) => {
             const def = VIDEO_MODELS.find((m) => m.id === prev);
             return def && (def.provider === "wan" || def.provider === "xpivot") && !enabled[prev]
-              ? "seedance-2.5" : prev;
+              ? "xpivot-seedance25-720" : prev;
           });
         }
       })
@@ -398,8 +400,10 @@ export default function Home() {
         <div className="flex shrink-0 items-center gap-2">
           <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${mode === "mock" ? "bg-[#FFAA0A]/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}`}>
             {selectedEnabled
-              ? `真实模式 · ${selectedModel?.name}`
-              : `演示模式 · ${selectedModel?.name}（未接密钥，返回示例视频）`}
+              ? `真实模式 · ${selectedModel?.name} · ${quote(modelId, 5)}积分/次`
+              : modelId === "xpivot-seedance25-720"
+                ? `${selectedModel?.name} · ${xpivot25KeyConfigured ? "已接密钥" : "未接密钥"} · 生成开关关闭 · 90积分/次`
+                : `${selectedModel?.name} · 未开放 · ${quote(modelId, 5)}积分/次`}
           </span>
           <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-neutral-200 md:inline-flex">
             ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
@@ -507,7 +511,7 @@ export default function Home() {
                   <video src={videoUrl} controls loop playsInline className={`mx-auto w-full rounded-xl bg-black object-contain ${aspect === "9:16" ? "aspect-[9/16] max-w-60" : "aspect-video"}`} />
                   <a href={videoUrl} download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`} className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400">下载视频</a>
                   {mode === "mock" && (
-                    <p className="mt-3 text-xs leading-relaxed text-amber-300">演示模式提示：这段是公开示例视频，不是 AI 生成的。配置模型密钥后这里显示真实生成结果。</p>
+                    <p className="mt-3 text-xs leading-relaxed text-amber-300">示例视频提示：这段是公开示例视频，不是 AI 生成结果。</p>
                   )}
                 </div>
               )}
@@ -521,14 +525,14 @@ export default function Home() {
       <section className="mx-auto w-full max-w-[1120px] px-4 md:px-6 lg:px-8">
         <div className="scroll-mb-24 rounded-3xl border border-[#303034] bg-[#171719] p-3 shadow-2xl sm:p-5">
           <div className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-            {VIDEO_MODELS.filter((m) => (m.provider !== "wan" && m.provider !== "xpivot") || modelEnabled[m.id]).map((m) => (
+            {VIDEO_MODELS.map((m) => (
               <button key={m.id} type="button" onClick={() => {setModelId(m.id); if(m.provider==="wan"||m.provider==="xpivot") setDuration(5);}}
                 className={`min-h-11 shrink-0 rounded-full border px-3.5 py-2 text-sm transition ${modelId === m.id ? "border-[#FFAA0A] bg-[#3a2a08] font-semibold text-amber-100" : "border-[#303034] bg-white/5 text-[#85858B] hover:border-white/30 hover:text-neutral-200"}`}>
-                {m.name}{m.badge ? ` · ${m.badge}` : ""}{modelEnabled[m.id] ? " · 已接通" : ""} · {quote(m.id, duration)}⚡
+                {m.name}{m.badge ? ` · ${m.badge}` : ""}{modelEnabled[m.id] ? " · 已开放" : m.id === "xpivot-seedance25-720" ? ` · ${xpivot25KeyConfigured ? "已接密钥·待开启" : "待接密钥"}` : " · 未开放"} · {quote(m.id, 5)}积分/次
               </button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"先冻结积分，成功扣除，异常待核查":"演示模式不扣费"}</p>
+          <p className="mt-2 text-xs text-[#85858B]">{selectedModel?.desc} · {selectedModel?.maxDuration} · {((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"先冻结积分，成功扣除，异常待核查":"生成开关关闭，不扣积分"}</p>
 
           <textarea
             id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -577,9 +581,9 @@ export default function Home() {
           </label>
 
           <div className="sticky bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 mt-4 flex flex-wrap items-center gap-3 rounded-full bg-[#171719]/90 p-1 backdrop-blur sm:static sm:bg-transparent sm:p-0 md:mt-5 md:gap-4">
-            <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || (!((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled) && remaining <= 0)}
+            <button type="button" onClick={handleGenerate} aria-busy={generating} disabled={generating || !selectedEnabled}
               className={`h-12 w-full rounded-full bg-[#FFAA0A] ${status==="completed"?"kl-success":status==="failed"?"kl-error":""} px-10 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,170,10,0.25)] transition hover:bg-[#ffb52e] sm:w-auto disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-[#a7a7ad]`}>
-              {generating ? "生成中…" : (!((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled) && remaining <= 0) ? "今日免费次数已用完" : mode==="mock"?"演示生成 · 不扣积分":`✦ 真实生成 · ${quote(modelId, duration)}⚡`}
+              {generating ? "生成中…" : (!((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled) && remaining <= 0) ? "今日免费次数已用完" : !selectedEnabled?`生成开关关闭 · ${quote(modelId, 5)}积分/次`:`✦ 真实生成 · ${quote(modelId, 5)}积分/次`}
             </button>
             <p className="hidden text-xs text-[#85858B] sm:block">{((selectedProvider==="wan"||selectedProvider==="xpivot") && selectedEnabled)?"1 元 = 10 积分":"本次消耗 1 次免费次数 · 返回示例视频"}</p>
           </div>
@@ -672,7 +676,7 @@ export default function Home() {
           </details>
         </div>
         <footer className="mt-6 text-center text-xs leading-relaxed text-neutral-600">
-          多模型演示版 · 已支持账号登录、云端保存记录 · 未接支付 · 演示模式不产生任何费用
+          Seedance 2.5 720P 已接密钥 · 90积分/次 · 生成开关关闭时不扣积分 · 未接在线支付
         </footer>
       </section>
     </main>

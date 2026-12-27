@@ -1147,8 +1147,8 @@ test("legacy and unknown model IDs cannot create paid orders, mismatched resolut
     { model: "happywan-720", resolution: "480P" },
   ])
     assert.equal((await generate(fields)).status, 400);
-  assert.equal((await (await generate({ model: "seedance-2.5" })).json()).mode, "mock");
-  assert.equal((await generate({ model: "seedance-2.5", mode: "real" })).status, 503);
+  assert.equal((await generate({ model: "seedance-2.5" })).status, 400);
+  assert.equal((await generate({ model: "seedance-2.5", mode: "real" })).status, 400);
   assert.deepEqual(balances(), [500, 0]);
   assert.equal(row(db), undefined);
 });

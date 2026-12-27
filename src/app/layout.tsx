@@ -14,11 +14,11 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 export const metadata: Metadata = {
   title: "AI 创作台 | 多模型图生视频与文生图",
   description:
-    "上传一张图片，选一个提示词预设和运镜，生成 5/10 秒竖屏或横屏短视频。免费版每天 3 次，演示模式不收费。",
+    "上传一张图片，选一个提示词预设和运镜，生成短视频。Seedance 2.5 720P 已接密钥，90积分/次，生成开关关闭时不扣积分。",
   keywords: ["图生视频", "AI视频生成", "图片转视频", "可灵", "Kling", "短视频"],
   openGraph: {
     title: "图生视频 | AI 云端图生视频",
-    description: "上传一张图片，写一句画面描述，生成一段短视频。免费版每天 3 次。",
+    description: "上传一张图片，写一句画面描述，生成一段短视频。Seedance 2.5 720P 90积分/次。",
     type: "website",
     locale: "zh_CN",
   },

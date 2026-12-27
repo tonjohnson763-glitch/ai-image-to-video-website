@@ -131,6 +131,9 @@ export function xpivot25TransportEnabled() {
   return process.env.XPIVOT25_ENABLED === "true"
     && Boolean(process.env.XPIVOT25_API_KEY?.trim()) && xpivotBaseUrl() !== null;
 }
+export function xpivot25KeyConfigured() {
+  return Boolean(process.env.XPIVOT25_API_KEY?.trim());
+}
 export function xpivot25AdmissionOpen() {
   return process.env.XPIVOT25_ADMISSION === "open";
 }

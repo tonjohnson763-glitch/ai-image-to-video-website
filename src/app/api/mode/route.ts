@@ -6,7 +6,7 @@ import { routeModel } from "@/lib/provider-router";
 import { generationEnabled, isBailianConfigured } from "@/lib/bailian";
 import { hasDatabase } from "@/lib/db";
 import { isMjConfigured } from "@/lib/mj";
-import { xpivotRealEnabled, xpivot25RealEnabled, isXpivot25 } from "@/lib/xpivot";
+import { xpivotRealEnabled, xpivot25RealEnabled, xpivot25KeyConfigured, isXpivot25 } from "@/lib/xpivot";
 import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
@@ -81,6 +81,8 @@ async function handleGET(req: Request) {
       deepseek: false,
     },
     database: await hasDatabase(),
+    xpivot25KeyConfigured: xpivot25KeyConfigured(),
+    xpivot25GenerationOpen: xpivotReadyAny,
     videoModels,
     imageModels: IMAGE_MODELS,
   });
