@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC } from "@/lib/eva-public-catalog";
+import { modelLimit } from "@/lib/model-limits";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
@@ -151,6 +152,7 @@ export default function LanguagePage() {
         <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={4} maxLength={4000}
           placeholder="输入问题，例如：帮我把这段视频提示词优化成首尾帧描述"
           className="w-full resize-none rounded-xl border border-white/10 bg-slate-900 p-3 text-base outline-none focus:border-blue-400" />
+        {modelLimit(modelId) && <p className="mt-1 text-xs text-slate-400">模型限制：{modelLimit(modelId)}</p>}
         <button type="button" onClick={send} disabled={busy || !input.trim()}
           className="mt-4 min-h-11 w-full rounded-xl bg-blue-500 py-3 font-semibold text-white disabled:bg-slate-700 disabled:text-slate-400">
           {busy ? "发送中…" : `发送 · ${model?.name ?? ""} · ${model?.priceKnown ? "已开放" : "已开放"}`}</button>

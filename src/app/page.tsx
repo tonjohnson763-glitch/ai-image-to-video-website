@@ -7,6 +7,7 @@
 //      CC0 公开示例视频（公开地址），页面上会明确标注，不是 AI 生成的。
 
 "use client";
+import { modelLimit } from "@/lib/model-limits";
 
 import { videoBatch } from "@/lib/generation-client";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -605,6 +606,7 @@ export default function Home() {
               placeholder="上传一张参考图，输入画面描述；点 @ 可插入 @图片1 引用参考图。例如：@图片1 中的人物在雪地里旋转跳舞，裙摆展开。"
               className="min-h-[84px] w-full resize-none bg-transparent p-1 text-base leading-relaxed outline-none placeholder:text-[#8FA3C0] md:text-[15px]"
             />
+            {modelLimit(modelId) && <p className="mt-1 text-xs text-[#8FA3C0]">模型限制：{modelLimit(modelId)}</p>}
           </div>
           {imageFile && (
             <p className="mt-1 pl-[68px] text-xs text-[#A9BCD6]">
