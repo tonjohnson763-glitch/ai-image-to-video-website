@@ -155,10 +155,12 @@ export default function ImagePage() {
       
       {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
       {task && task.images.length > 0 && <div className="mt-5">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-2 lg:grid-cols-4">{task.images.map((img, i) => (
+        <div className={`grid gap-3 ${task.images.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>{task.images.map((img, i) => (
           <div key={i} className="overflow-hidden rounded-xl border border-white/10 bg-slate-900">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={img} alt={`生成图 ${i + 1}`} className="aspect-[9/16] w-full object-cover" />
+            <a href={img} target="_blank" rel="noreferrer" title="点击看大图" className="block">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={img} alt={`生成图 ${i + 1}`} className="mx-auto max-h-[80vh] w-auto max-w-full object-contain" />
+            </a>
             <div className="flex gap-2 p-2">
               <a href={downloadHref(task.id, i)} download
                 className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 py-2 text-center text-sm font-semibold text-white">下载</a>
