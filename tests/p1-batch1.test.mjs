@@ -23,8 +23,9 @@ test("P1-2 browser data is keyed per account with a guest key", () => {
   assert.match(helper, /userId \? userId : "guest"/);
   for (const page of [image, language, canvas]) {
     assert.match(page, /userStorageKey\(/);
-    assert.match(page, /loadedFor/);
   }
+  for (const page of [language, canvas]) assert.match(page, /loadedFor/);
+  assert.match(image, /epoch\.current\+\+/); // image page isolates via epoch guard
   assert.match(image, /userStorageKey\(KEY, userId\)/);
   assert.match(language, /userStorageKey\(SESSIONS_KEY, userId\)/); // V2 sessions, per-account
   assert.match(canvas, /userStorageKey\(CANVAS_KEY, userId\)/);
