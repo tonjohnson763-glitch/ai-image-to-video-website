@@ -42,7 +42,7 @@ test("eva image history stores real model name, not channel label", () => {
   const route = fs.readFileSync("src/app/api/eva-image/generate/route.ts", "utf8");
   const page = fs.readFileSync("src/app/image/page.tsx", "utf8");
   assert.match(route, /const modelName = evaImageModel\(model\)\?\.name/);
-  assert.match(route, /aspect, modelName, JSON\.stringify\(images\)/);
+  assert.match(route, /aspect, modelName, user\.id, ref/);
   assert.match(route, /model: modelName/);
   assert.doesNotMatch(route, /'eva','generate','eva','succeeded'/);
   assert.match(page, /speed: d\.model \?\?/);

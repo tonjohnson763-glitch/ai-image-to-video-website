@@ -10,7 +10,8 @@ import {
 } from "./bailian";
 import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled, isXpivot25, xpivot25AdmissionOpen, xpivot25BudgetFen, xpivot25MaxRequests, xpivot25TransportEnabled, XPIVOT_MODELS } from "./xpivot";
 import { uncertainReason, isDefinitiveSubmitRejection } from "./upstream-error";
-import { evaAdapter, evaRequestAdapter, evaRealEnabled, evaRequestRealEnabled, evaMockEnabled, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuoteCredits, evaRequestQuoteCredits, isEvaRequestModel, evaVideoSpecVerified, evaVideoTestSpec } from "./eva";
+import { paidAccessAllowed } from "./paid-access.ts";
+import { evaAdapter, evaRequestAdapter, evaRealEnabled, evaRequestRealEnabled, evaMockEnabled, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuote, evaRequestQuote, isEvaRequestModel, evaVideoSpecVerified, evaVideoTestSpec } from "./eva";
 
 export interface Bindings {
   DB: {
@@ -141,17 +142,16 @@ export async function order(
     const req = isEvaRequestModel(route.priceModel);
     const m = req ? evaRequestModel(route.priceModel) : evaModel(route.priceModel);
     if (!m) throw Error("invalid");
-    const credits = req
-      ? evaRequestQuoteCredits(evaRequestModel(route.priceModel)!, input.resolution)
-      : evaQuoteCredits(evaModel(route.priceModel)!, input.resolution, input.duration);
-    const costYuan = req
-      ? evaRequestModel(route.priceModel)!.prices[input.resolution]
-      : evaModel(route.priceModel)!.rates[input.resolution] * input.duration;
-    if (credits === null || costYuan === undefined) throw Error("invalid");
-    if (expected !== undefined && expected !== null && Number.isFinite(expected) && expected !== credits)
+    const quote = req
+      ? evaRequestQuote(evaRequestModel(route.priceModel)!, input.resolution)
+      : evaQuote(evaModel(route.priceModel)!, input.resolution, input.duration);
+    if (!quote) throw Error("invalid");
+    const credits = quote.credits;
+    if (expected !== undefined && expected !== null && Number.isFinite(expected)
+      && Math.round(expected * 10) !== quote.creditsTenths)
       throw Error("conflict");
-    const costFen = Math.ceil(costYuan * 100);
-    const reserved = Math.ceil(costFen * 1.2);
+    const costFen = quote.costFen;
+    const reserved = quote.reservedFen;
     const storedRes = input.resolution === "360P" ? "480P" : input.resolution;
     try {
       job = await env.DB.prepare(
@@ -397,6 +397,24 @@ async function processEvaJob(env: Bindings, job: Job) {
     const file = await env.VIDEOS.get(id + ".json");
     if (!file) return;
     const input = JSON.parse(await file.text()) as Input;
+    // EVA-33 queue re-check: D1 test-limit row must still be enabled
+    // (only enabled, not consumed: ordering already claimed the slot),
+    // stored input spec must match the frozen job row, upstream id must
+    // match catalog, and the account must still be internal-allowed.
+    const limit = await db.prepare(
+      "SELECT enabled FROM eva_test_limits WHERE model_id=? AND business='video'",
+    ).bind(job.model_id).first<{ enabled: number }>().catch(() => null);
+    const catalogUpstream = (req ? evaRequestModel(job.model_id!) : evaModel(job.model_id!))?.upstream;
+    if (!limit || limit.enabled !== 1
+      || input.resolution !== job.resolution
+      || input.duration !== (job.duration ?? 0)
+      || (input.aspect ?? "9:16") !== (job.aspect ?? "9:16")
+      || (job.upstream_model_id && catalogUpstream && job.upstream_model_id !== catalogUpstream))
+      return rejectQueued(env, id);
+    const owner = await db.prepare("SELECT id,email,email_verified_at FROM users WHERE id=(SELECT user_id FROM wan_jobs WHERE id=?)")
+      .bind(id).first<{ id: string; email: string; email_verified_at: string | null }>().catch(() => null);
+    if (!owner || !paidAccessAllowed({ id: owner.id, email: owner.email, emailVerified: Boolean(owner.email_verified_at) }))
+      return rejectQueued(env, id);
     // EVA official first_frame_image needs a public URL: reuse the
     // short-lived /api/frame capability (same as Bailian), 15 min.
     const origin = appOrigin();

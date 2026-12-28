@@ -32,6 +32,7 @@ export default function ImagePage() {
   const [cloudHistory, setCloudHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestKey = useRef("");
 
   useEffect(() => {
     fetch("/api/image/history").then(async r => {
@@ -69,11 +70,13 @@ export default function ImagePage() {
     if (!prompt.trim()) { setError("请填写提示词"); return; }
     setError(null); setBusy(true); setStatusText("提交中…");
     try {
+      requestKey.current ||= crypto.randomUUID();
       const r = await fetch("/api/eva-image/generate", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": requestKey.current },
         body: JSON.stringify({ model: evaId, prompt: prompt.trim(), aspect_ratio: aspect }),
       });
       const d = await r.json().catch(() => ({}));
+      if (r.status < 500) requestKey.current = "";
       if (r.ok && Array.isArray(d.images) && d.images.length) {
         const t: ImgTask = { id: d.id, prompt: prompt.trim(), aspect, speed: d.model ?? EVA_IMAGE_PUBLIC.find(m => m.id === evaId)?.name ?? "eva", action: "generate",
           mode: "eva", status: "succeeded", images: d.images, error: null,

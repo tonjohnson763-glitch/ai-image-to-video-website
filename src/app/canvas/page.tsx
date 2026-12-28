@@ -405,6 +405,7 @@ return edges.filter((e) => e.to === id)
 .filter((n): n is CNode => Boolean(n));
 }
 
+const nodeRequestKeys = new Map<string,string>();
 async function generateImage(node: CNode) {
 const promptText = (node.data.prompt?? "").trim()
 || connectedInputs(node.id).find((n) => n.kind === "text" || n.kind === "script")?.data.text?.trim()
@@ -412,8 +413,10 @@ const promptText = (node.data.prompt?? "").trim()
 if (!promptText) { updateNode(node.id, { error: "请填写出图提示词，或连一个文本/脚本节点进来"}); return;}
 updateNode(node.id, { error: undefined, status: "processing", images: undefined});
 try {
+const imgKey = nodeRequestKeys.get(node.id) ?? crypto.randomUUID();
+nodeRequestKeys.set(node.id, imgKey);
 const res = await fetch("/api/eva-image/generate", {
-method: "POST", headers: { "Content-Type": "application/json"},
+method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": imgKey},
 body: JSON.stringify({ model: node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id, prompt: promptText.slice(0, 1000), aspect_ratio: node.data.aspect?? "9:16"}),
 });
 const data = await res.json() as { id?: string; status?: string; images?: string[]; error?: string; demo?: boolean};
@@ -450,7 +453,9 @@ form.append("aspect", node.data.aspect?? "9:16");
 form.append("model", node.data.model?? VIDEO_MODELS[0].id);
 form.append("resolution", node.data.resolution?? defaultResolution(node.data.model?? VIDEO_MODELS[0].id));
 form.append("expectedCredits", String(videoCredits(node.data.model?? VIDEO_MODELS[0].id, node.data.duration?? 5, node.data.resolution)));
-const res = await fetch("/api/generate", { method: "POST", body: form, headers: { "Idempotency-Key": crypto.randomUUID()}});
+const vidKey = nodeRequestKeys.get(node.id + ":video") ?? crypto.randomUUID();
+nodeRequestKeys.set(node.id + ":video", vidKey);
+const res = await fetch("/api/generate", { method: "POST", body: form, headers: { "Idempotency-Key": vidKey}});
 const data = await res.json() as { id?: string; error?: string};
 if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "提交失败，请重试"}); return;}
 const used = readQuotaUsed() + 1;

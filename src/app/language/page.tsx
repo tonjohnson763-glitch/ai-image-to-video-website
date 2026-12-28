@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC } from "@/lib/eva-public-catalog";
 
 // EVA-03 语言页：39 个 EVA 语言模型，搜索/系列筛选/切换、多轮对话、
@@ -22,6 +22,7 @@ export default function LanguagePage() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestKey = useRef("");
 
   const families = useMemo(
     () => ["全部", ...Array.from(new Set(EVA_LLM_PUBLIC.map((m) => m.family)))], []);
@@ -37,11 +38,13 @@ export default function LanguagePage() {
     const next: Msg[] = [...msgs, { role: "user", content: text }];
     setMsgs(next); setInput(""); setError(null); setBusy(true);
     try {
+      requestKey.current ||= crypto.randomUUID();
       const r = await fetch("/api/eva-assistant/chat", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": requestKey.current },
         body: JSON.stringify({ model: modelId, message: text, messages: next }),
       });
       const d = await r.json().catch(() => ({}));
+      if (r.status < 500) requestKey.current = "";
       if (r.ok && d.text) setMsgs([...next, { role: "assistant", content: String(d.text) }]);
       else setError(d.error ?? "语言助手未开启，未扣积分");
     } catch { setError("网络出错，请稍后重试"); }

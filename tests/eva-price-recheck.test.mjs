@@ -20,7 +20,7 @@ test("EVA recheck: all 39 language + 27 image prices known", () => {
 });
 
 test("single-charge minimum 0.1 credit, ceil to 0.1", () => {
-  assert.match(llm, /Math\.max\(0\.1, Math\.ceil\(costYuan \* EVA_SALE_MULTIPLIER \* 100/);
-  assert.match(chat, /saleCredits\(def\.yuanPerCall\)/);
+  assert.match(llm, /quoteFromCostMicro\(yuanToMicro\(costYuan\)\)/);
+  assert.match(chat, /saleCreditsFromMicro\(estMicro\)/);
   assert.match(chat, /evaLlmPriceKnown\(def\)/);
 });
