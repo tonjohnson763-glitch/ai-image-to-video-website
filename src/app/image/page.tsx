@@ -81,6 +81,9 @@ export default function ImagePage() {
 
   async function generate() {
     if (!prompt.trim()) { setError("请填写提示词"); return; }
+    if (EVA_IMAGE_PUBLIC.find(m => m.id === evaId)?.family === "midjourney" && prompt.trim().length > 1024) {
+      setError("Midjourney提示词最多1024字，请删减后重试（未扣积分）"); return;
+    }
     setError(null); setBusy(true); setStatusText("提交中…");
     await submitImage(async () => {
       try {
@@ -135,7 +138,9 @@ export default function ImagePage() {
             <span className="mt-1 block text-xs text-slate-400">{m.family} · 可用</span>
           </button>))}
       </div>
-      <h2 className="mb-2 mt-6 font-semibold">提示词</h2>
+      <h2 className="mb-2 mt-6 font-semibold">提示词{evaModel?.family === "midjourney" &&
+        <span className={`ml-2 text-xs font-normal ${prompt.trim().length > 1024 ? "text-red-300" : "text-slate-400"}`}>
+          Midjourney 上限 1024 字 · 当前 {prompt.trim().length} 字{prompt.trim().length > 1024 ? "，已超限请删减" : ""}</span>}</h2>
       <textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={5000} rows={4}
         placeholder="例如：黄昏旧城区屋顶，晾衣绳上挂着白衬衫，胶片颗粒，浅景深"
         className="w-full resize-none rounded-xl border border-white/10 bg-slate-900 p-3 text-base outline-none focus:border-blue-400" />

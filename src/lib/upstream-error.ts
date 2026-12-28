@@ -43,3 +43,24 @@ export function isDefinitiveSubmitRejection(error: unknown): boolean {
   return status >= 400 && status < 500
     && ![408, 409, 425, 429].includes(status);
 }
+
+// Midjourney upstream rejects prompts over 1024 chars (400, 2026-12-28).
+export const MJ_PROMPT_LIMIT = 1024;
+export const MJ_PROMPT_TOO_LONG = "Midjourney提示词最多1024字，请删减后重试";
+
+// User-readable failure reason from a stored upstream detail. Never
+// exposes request ids, task ids or credentials.
+export function readableUpstreamError(raw: string | null | undefined): string {
+  const s = sanitizeUpstreamDetail(String(raw ?? ""));
+  if (/prompt must be at most 1024|at most 1024 characters/i.test(s))
+    return MJ_PROMPT_TOO_LONG + "，已退积分";
+  if (/permission_denied|服务异常/i.test(s))
+    return "上游服务异常，请稍后重试，已退积分";
+  if (/content[_ ]?(policy|filter)|moderation|sensitive/i.test(s))
+    return "提示词未通过上游内容审核，请修改后重试，已退积分";
+  if (/timeout|timed out/i.test(s))
+    return "上游生成超时，请稍后重试，已退积分";
+  if (/no available channel|no_channel|暂不可用/i.test(s))
+    return "该模型上游暂不可用，请换个模型重试，已退积分";
+  return "生成失败，已退积分";
+}

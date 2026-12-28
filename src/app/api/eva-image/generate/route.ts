@@ -9,6 +9,7 @@ import { storageQuotaOk } from "@/lib/storage";
 import { creditsToCostFen } from "@/lib/eva-budget";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
 import { yuanToMicro } from "@/lib/money.ts";
+import { MJ_PROMPT_LIMIT, MJ_PROMPT_TOO_LONG, readableUpstreamError } from "@/lib/upstream-error.ts";
 import { evaImageModel, EVA_IMAGE_UNAVAILABLE, evaImageQuoteCredits, evaImageRealEnabled, evaImageSpecVerified } from "@/lib/eva-llm";
 export const dynamic = "force-dynamic";
 const ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"];
@@ -23,6 +24,8 @@ async function handlePOST(req: NextRequest) {
   if (EVA_IMAGE_UNAVAILABLE.has(model))
     return NextResponse.json({ error: "该模型上游暂不可用，未扣积分", code: "EVA_IMAGE_NO_CHANNEL" }, { status: 503 });
   if (!prompt || prompt.length > 5000) return NextResponse.json({ error: "提示词为空或过长" }, { status: 400 });
+  if (evaImageModel(model)?.family === "midjourney" && prompt.length > MJ_PROMPT_LIMIT)
+    return NextResponse.json({ error: MJ_PROMPT_TOO_LONG, code: "MJ_PROMPT_TOO_LONG" }, { status: 400 });
   if (evaImageQuoteCredits(model) === null)
     return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "EVA_IMAGE_PRICE_UNKNOWN" }, { status: 503 });
   if (!evaImageRealEnabled()) return NextResponse.json({ error: "EVA生图待开启，未扣积分", code: "EVA_IMAGE_DISABLED", credits: evaImageQuoteCredits(model) }, { status: 503 });
@@ -47,7 +50,7 @@ async function handlePOST(req: NextRequest) {
     if (existing.state === "succeeded" && existing.result_json)
       return NextResponse.json(JSON.parse(String(existing.result_json)));
     if (existing.state === "failed_refunded")
-      return NextResponse.json({ error: "上游调用失败，已退积分", code: "EVA_UPSTREAM_FAILED" }, { status: 502 });
+      return NextResponse.json({ error: readableUpstreamError(String(existing.error ?? "")), code: "EVA_UPSTREAM_FAILED" }, { status: 502 });
     if (existing.state === "refund_pending")
       return NextResponse.json({ error: "退款待核对，请勿重复提交", code: "REFUND_PENDING" }, { status: 503 });
     const t = await db.prepare("SELECT id FROM image_tasks WHERE eva_call_id=?").bind(String(existing.id)).first<{ id: string }>().catch(() => null);

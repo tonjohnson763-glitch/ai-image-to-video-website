@@ -7,6 +7,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getImageTask, updateImageTask } from "@/lib/db";
 import { getMjTask, MjError } from "@/lib/mj";
 import { publicImageTask } from "@/lib/image-tasks";
+import { bindings } from "@/lib/paid-env";
+import { readableUpstreamError } from "@/lib/upstream-error.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +18,14 @@ async function handleGET(_req: NextRequest, ctx: { params: Promise<{ id: string 
   const user=await getCurrentUser(_req);
   if (!task || !await owns(_req,user,task)) return NextResponse.json({ error: "任务不存在" }, { status: 404 });
   if (task.mode === "mock" || task.mode === "eva" || task.status === "succeeded" || task.status === "failed" || !task.providerTaskId) {
-    return NextResponse.json(publicImageTask(task));
+    const pub = publicImageTask(task);
+    if (task.mode === "eva" && task.status === "failed") {
+      const row = await bindings()?.DB.prepare(
+        "SELECT c.error FROM image_tasks i JOIN eva_calls c ON c.id=i.eva_call_id WHERE i.id=?")
+        .bind(id).first<{ error: string | null }>().catch(() => null);
+      pub.error = readableUpstreamError(row?.error ?? task.error);
+    }
+    return NextResponse.json(pub);
   }
   try {
     const r = await getMjTask(task.providerTaskId);
