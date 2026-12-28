@@ -7,7 +7,7 @@ import { bindings } from "@/lib/paid-env";
 import { creditsToCostFen, refundOnce } from "@/lib/eva-budget";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
 import { yuanToMicro } from "@/lib/money.ts";
-import { evaImageGenerate, evaImageModel, EVA_IMAGE_UNAVAILABLE, evaImageQuoteCredits, evaImageRealEnabled, evaImageSpecVerified } from "@/lib/eva-llm";
+import { evaImageModel, EVA_IMAGE_UNAVAILABLE, evaImageQuoteCredits, evaImageRealEnabled, evaImageSpecVerified } from "@/lib/eva-llm";
 export const dynamic = "force-dynamic";
 const ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"];
 async function handlePOST(req: NextRequest) {
@@ -46,7 +46,8 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json(JSON.parse(String(existing.result_json)));
     if (existing.state === "failed_refunded")
       return NextResponse.json({ error: "上游调用失败，已退积分", code: "EVA_UPSTREAM_FAILED" }, { status: 502 });
-    return NextResponse.json({ error: "相同请求处理中，请勿重复提交", code: "duplicate_in_progress" }, { status: 409 });
+    const t = await db.prepare("SELECT id FROM image_tasks WHERE eva_call_id=?").bind(String(existing.id)).first<{ id: string }>().catch(() => null);
+    return NextResponse.json({ id: t?.id ?? null, status: "processing", images: [], pollAfterSeconds: 5 }, { status: 202 });
   }
   const ref = "eva-img-" + crypto.randomUUID();
   // One transaction (eva_calls trigger): test-limit + business budget
@@ -79,34 +80,16 @@ async function handlePOST(req: NextRequest) {
     return NextResponse.json({ error: "记录写入失败，未调用上游，已退积分", code: "RECORD_WRITE_FAILED" }, { status: 503 });
   }
   try {
-    const images = await evaImageGenerate(model, prompt, aspect);
-    const payload = { id: taskId, status: "succeeded", images, credits, prompt, aspect, mode: "eva", model: modelName, createdAt: now };
-    try {
-      await db.prepare("UPDATE image_tasks SET status='succeeded',images_json=?,updated_at=? WHERE id=?")
-        .bind(JSON.stringify(images), now, taskId).run();
-      await db.prepare("UPDATE eva_calls SET state='succeeded',actual_cost_fen=NULL,result_json=?,updated_at=? WHERE id=?")
-        .bind(JSON.stringify(payload), now, ref).run();
-    } catch (e) {
-      console.error(JSON.stringify({ event: "eva_image_delivery_pending", ref, error: String(e).slice(0, 200) }));
-      await db.prepare("UPDATE eva_calls SET state='delivery_pending',result_json=?,error='record_write_failed',updated_at=? WHERE id=?")
-        .bind(JSON.stringify(payload), now, ref).run().catch(() => {});
-      return NextResponse.json({ ...payload, record_pending: true });
-    }
-    return NextResponse.json(payload);
-  } catch (e) {
+    await bindings()!.WAN_QUEUE.send("eva-image:" + taskId);
+  } catch {
     const refunded = await refundOnce(db, user.id, ref, credits, model);
-    const reason = e instanceof Error ? e.message.replace(/[^A-Za-z0-9 _.-]/g, "").slice(0, 80) : "";
-    try {
-      await db.prepare("UPDATE eva_calls SET state=?,error=?,updated_at=? WHERE id=?")
-        .bind(refunded ? "failed_refunded" : "refund_pending", reason || "upstream failed", now, ref).run();
-      await db.prepare("UPDATE image_tasks SET status='failed',error=?,updated_at=? WHERE id=?")
-        .bind(reason || "upstream failed", now, taskId).run();
-    } catch (err) {
-      console.error(JSON.stringify({ event: "eva_image_delivery_pending", ref, error: String(err).slice(0, 200) }));
-      await db.prepare("UPDATE eva_calls SET state='delivery_pending',error=?,updated_at=? WHERE id=?")
-        .bind(reason || "upstream failed", now, ref).run().catch(() => {});
-    }
-    return NextResponse.json({ error: refunded ? `上游调用失败，已退积分${reason ? "（" + reason + "）" : ""}` : "上游调用失败，退款待核对，请联系站长", code: refunded ? "EVA_UPSTREAM_FAILED" : "REFUND_PENDING" }, { status: 502 });
+    await db.prepare("UPDATE eva_calls SET state=?,error='queue_failed',updated_at=? WHERE id=?")
+      .bind(refunded ? "failed_refunded" : "refund_pending", now, ref).run().catch(() => {});
+    await db.prepare("UPDATE image_tasks SET status='failed',error='queue_failed',updated_at=? WHERE id=?")
+      .bind(now, taskId).run().catch(() => {});
+    return NextResponse.json({ error: "排队失败，已退积分", code: "QUEUE_FAILED" }, { status: 503 });
   }
+  return NextResponse.json({ id: taskId, status: "processing", images: [], credits,
+    prompt, aspect, mode: "eva", model: modelName, createdAt: now, pollAfterSeconds: 5 }, { status: 202 });
 }
 export const POST = privateApi(handlePOST);

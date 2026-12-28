@@ -7,7 +7,8 @@ import { owns } from "@/lib/ownership";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getImageTask } from "@/lib/db";
-import { fetchImageForDownload, imageDownloadFilename } from "@/lib/image-download";
+import { fetchImageForDownload, imageDownloadFilename, sniffImage } from "@/lib/image-download";
+import { storage } from "@/lib/paid-env";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,15 @@ async function handleGET(req: NextRequest, ctx: { params: Promise<{ id: string }
   const source = task.status === "succeeded" ? task.images[index] : undefined;
   if (!source) return NextResponse.json({ error: "图片不存在" }, { status: 404 });
   try {
-    const image = await fetchImageForDownload(source);
+    let image;
+    if (source.startsWith("b2:")) {
+      const obj = await storage()?.get(source.slice(3));
+      if (!obj) throw Error("expired");
+      const bytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
+      const kind = sniffImage(bytes);
+      if (!kind) throw Error("not_image");
+      image = { bytes, ...kind };
+    } else image = await fetchImageForDownload(source);
     return new Response(image.bytes as BodyInit, {
       headers: {
         "Content-Type": image.contentType,
