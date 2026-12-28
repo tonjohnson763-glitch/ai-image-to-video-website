@@ -78,6 +78,8 @@ async function handleGET(req: Request) {
   // E-5.4A: top-level mode must recognize XuanShu-only deployments too;
   // previously xpivot-only still reported mock/演示模式.
   const top = topLevelMode(wanReadyAny, xpivotReadyAny, evaRealEnabled() || evaRequestRealEnabled());
+  const scope = new URL(req.url).searchParams.get("scope");
+  const want = (name: string) => !scope || scope === name;
   return NextResponse.json({
     mode: top.mode,
     label: top.label,
@@ -97,19 +99,19 @@ async function handleGET(req: Request) {
     database: await hasDatabase(),
     xpivot25GenerationOpen: xpivotReadyAny,
     evaGenerationOpen: evaRealEnabled(),
-    evaModels: EVA_MODELS.map((m) => ({ ...m,
+    evaModels: !want("video") ? [] : EVA_MODELS.map((m) => ({ ...m,
       enabled: evaRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaUpstreamUnavailable(m.id),
       testSpec: null })),
     evaRequestOpen: evaRequestRealEnabled(),
-    evaRequestModels: EVA_REQUEST_MODELS.map((m) => ({ ...m,
+    evaRequestModels: !want("video") ? [] : EVA_REQUEST_MODELS.map((m) => ({ ...m,
       enabled: evaRequestRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaRequestUpstreamUnavailable(m.id),
       testSpec: null })),
     evaLlmOpen: evaLlmRealEnabled(),
-    evaLlmModels: evaLlmPublicModels(),
+    evaLlmModels: want("language") ? evaLlmPublicModels() : [],
     evaImageOpen: evaImageRealEnabled(),
-    evaImageModels: evaImagePublicModels(),
-    videoModels,
-    imageModels: IMAGE_MODELS,
+    evaImageModels: want("image") ? evaImagePublicModels() : [],
+    videoModels: want("video") ? videoModels : [],
+    imageModels: want("image") ? IMAGE_MODELS : [],
   });
 }
 

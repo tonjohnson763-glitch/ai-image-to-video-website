@@ -239,7 +239,7 @@ export default function Home() {
 
   // 只读运行模式（异步请求后才 setState，不触发 lint 规则）
   useEffect(() => {
-    fetch("/api/mode")
+    fetch("/api/mode?scope=video")
       .then((r) => r.json())
       .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; evaModels?: {id:string;enabled?:boolean;testSpec?:{resolution:string;aspect:string;duration:number}|null}[]; evaRequestModels?: {id:string;enabled?:boolean;testSpec?:{resolution:string;aspect:string;duration:number}|null}[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; }) => {
         if (d.videoModels) {
