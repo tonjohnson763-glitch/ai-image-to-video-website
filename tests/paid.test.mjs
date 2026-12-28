@@ -222,7 +222,7 @@ const stubs = {
   "@/lib/mail":
     "export const enqueueMail=async(e,p,s,b)=>{globalThis.mail=b},siteUrl=()=>'https://local.invalid',mailSendStats=async()=>({lastHour:0,lastDay:0}),listMailJobs=()=>[], mailQueueStats=()=>null, retryPendingMail=()=>null",
   "@/lib/db": `export const getDb=async()=>globalThis.fixture.DB,getDatabaseKind=()=>"d1",listUserTasks=async()=>[],listModerationLogs=()=>[], saveTaskToDb=async()=>{},saveModerationLog=async()=>{},
-    getTaskFromDb=async()=>null,updateTaskInDb=async()=>{},hasDatabase=async()=>true`,
+    getTaskFromDb=async()=>null,updateTaskInDb=async()=>{},hasDatabase=async()=>true,runBatch=async(db,ss)=>{if(typeof db.batch==="function")return db.batch(ss);const o=[];for(const s of ss)o.push(await s.run());return o},batchChanges=r=>r?.meta?.changes??r?.changes`,
   "@/lib/mj": "export const isMjConfigured=()=>false",
 };
 registerHooks({

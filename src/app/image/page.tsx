@@ -4,19 +4,20 @@ import { RequestKeys, submitImage } from "@/lib/generation-client";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
+import { userStorageKey } from "@/lib/user-storage";
 
 interface ImgTask {
   id: string; prompt: string; aspect: string; speed: string; action: string;
   mode: string; status: string; images: string[]; error: string | null;
   createdAt: string; demo: boolean;
 }
-const KEY = "image-history-v2";
+const KEY = "image-history-v2"; // suffixed per account via userStorageKey
 // Same-origin attachment download: EVA originals are cross-origin signed
 // URLs where the browser ignores `download` and only opens the image.
 const downloadHref = (taskId: string, index: number) =>
   `/api/image/download/${encodeURIComponent(taskId)}?index=${index}`;
-function readLocal(): ImgTask[] {
-  try { const p = JSON.parse(localStorage.getItem(KEY) ?? "[]"); return Array.isArray(p) ? p : []; } catch { return []; }
+function readLocal(userId: string | null): ImgTask[] {
+  try { const p = JSON.parse(localStorage.getItem(userStorageKey(KEY, userId)) ?? "[]"); return Array.isArray(p) ? p : []; } catch { return []; }
 }
 
 export default function ImagePage() {
@@ -29,31 +30,39 @@ export default function ImagePage() {
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [task, setTask] = useState<ImgTask | null>(null);
-  const [upscaled, setUpscaled] = useState<ImgTask | null>(null);
-  const [upBusy, setUpBusy] = useState<number | null>(null);
-  const [history, setHistory] = useState<ImgTask[]>(() => typeof window === "undefined" ? [] : readLocal());
+  const [history, setHistory] = useState<ImgTask[]>(() => typeof window === "undefined" ? [] : readLocal(null));
   const [cloudHistory, setCloudHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requests = useRef(new RequestKeys());
 
+  // Account isolation: on login/logout/switch, drop the previous
+  // account's task + history and reload for the current account only.
+  const userId = user?.id ?? null;
+  const loadedFor = useRef<string | null | undefined>(undefined);
   useEffect(() => {
+    if (loadedFor.current === userId) return;
+    loadedFor.current = userId;
+    setTask(null); setError(null); setHistory(readLocal(userId)); setCloudHistory(false);
+    if (!userId) return;
+    let cancelled = false;
     fetch("/api/image/history").then(async r => {
-      if (!r.ok) return;
+      if (!r.ok || cancelled) return;
       const d = await r.json();
-      if (Array.isArray(d.items)) { setHistory(d.items); setCloudHistory(true); }
-    }).catch(() => { /* 未登录走本地历史 */ });
-    return () => { if (pollRef.current) clearTimeout(pollRef.current); };
-  }, []);
+      if (!cancelled && Array.isArray(d.items)) { setHistory(d.items); setCloudHistory(true); }
+    }).catch(() => { /* 云端不可用走本账号本地历史 */ });
+    return () => { cancelled = true; };
+  }, [userId]);
+  useEffect(() => () => { if (pollRef.current) clearTimeout(pollRef.current); }, []);
 
   const remember = useCallback((t: ImgTask) => {
     setHistory(old => {
       const next = [t, ...old.filter(h => h.id !== t.id)].slice(0, 20);
-      if (!cloudHistory) { try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* 忽略 */ } }
+      if (!cloudHistory) { try { localStorage.setItem(userStorageKey(KEY, userId), JSON.stringify(next)); } catch { /* 忽略 */ } }
       return next;
     });
-  }, [cloudHistory]);
+  }, [cloudHistory, userId]);
 
   const poll = useCallback((id: string, onDone: (t: ImgTask) => void) => {
     const tick = async () => {
@@ -100,22 +109,6 @@ export default function ImagePage() {
     }, () => { setBusy(false); setStatusText(null); });
   }
 
-  async function upscale(index: number) {
-    if (!task) return;
-    setUpBusy(index); setError(null);
-    try {
-      const r = await fetch("/api/image/upscale", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source_task_id: task.id, index }),
-      });
-      const d = await r.json();
-      if (r.status === 401) { setError("请先登录后放大，未扣积分"); openAuth("login"); setUpBusy(null); return; }
-      if (!r.ok) { setError(d.error ?? "放大失败"); setUpBusy(null); return; }
-      if (d.status === "succeeded") { setUpscaled(d); setUpBusy(null); remember(d); return; }
-      setStatusText("放大中… 约 1 分钟");
-      poll(d.id, t => { setUpscaled(t); setUpBusy(null); });
-    } catch { setError("网络出错，请稍后重试"); setUpBusy(null); }
-  }
 
   const evaModel = EVA_IMAGE_PUBLIC.find(m => m.id === evaId) ?? null;
   const families = ["全部", ...Array.from(new Set(EVA_IMAGE_PUBLIC.map(m => m.family)))];
@@ -162,21 +155,11 @@ export default function ImagePage() {
             <div className="flex gap-2 p-2">
               <a href={downloadHref(task.id, i)} download
                 className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 py-2 text-center text-sm font-semibold text-white">下载</a>
-              <button type="button" onClick={() => upscale(i + 1)} disabled={upBusy !== null}
-                className="min-h-11 flex-1 rounded-lg bg-slate-800 py-2 text-sm font-semibold disabled:text-slate-500">
-                {upBusy === i + 1 ? "放大中…" : "放大"}</button>
             </div>
           </div>))}</div>
         {task.demo
           ? <p className="mt-2 text-xs text-blue-300">演示模式：这是本地生成的占位图，不是 AI 绘图结果。开启后显示真实图片。</p>
           : <p className="mt-2 text-xs text-slate-400">图片链接 7 天后失效，请及时下载保存。</p>}
-      </div>}
-      {upscaled && upscaled.images[0] && <div className="mt-5">
-        <h3 className="mb-2 font-semibold">放大结果</h3>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={upscaled.images[0]} alt="放大图" className="mx-auto max-h-[640px] rounded-xl" />
-        <a href={downloadHref(upscaled.id, 0)} download
-          className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white">下载大图</a>
       </div>}
     </section>
     <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">

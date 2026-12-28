@@ -11,7 +11,7 @@
 // Turnstile：配了 TURNSTILE_SECRET_KEY 才校验，未配代码就绪但不阻断登录。
 
 import { roundCredits } from "@/lib/credits";
-import { getDb, getDatabaseKind } from "@/lib/db";
+import { batchChanges, getDb, getDatabaseKind, runBatch } from "@/lib/db";
 import { enqueueMail, mailSendStats, siteUrl, type MailPurpose } from "@/lib/mail";
 
 export const SESSION_COOKIE = "i2v-session";
@@ -376,9 +376,15 @@ export async function requestPasswordReset(email: string): Promise<void> {
 
 interface TokenRow { id: string; user_id: string; expires_at: string; used_at: string | null }
 
-async function consumeToken(
+// Atomic token consumption: the token row and the account update commit
+// in ONE batch/transaction. The account update is additionally guarded by
+// a unique consume marker, so a racing second request (whose consume
+// changes 0 rows) can never apply its own update. If the batch fails,
+// nothing is consumed and the link stays usable.
+async function consumeTokenAndApply(
   token: string, purpose: MailPurpose,
-): Promise<{ userId: string } | { error: string; status: number }> {
+  apply: (marker: string, userId: string) => { sql: string; values: unknown[] }[],
+): Promise<{ ok: true } | { error: string; status: number }> {
   const db = await getDb();
   if (!db) return { error: "账号服务暂不可用，请稍后重试", status: 503 };
   await ensureAuthSchema();
@@ -389,27 +395,35 @@ async function consumeToken(
   if (!row || row.used_at || Date.parse(row.expires_at) <= Date.now()) {
     return { error: "链接无效或已过期，请重新申请", status: 400 };
   }
-  // 原子消费：只有第一个请求能把 used_at 从 NULL 改掉
-  const res = await db.prepare(
-    "UPDATE auth_tokens SET used_at=? WHERE id=? AND used_at IS NULL",
-  ).bind(new Date().toISOString(), row.id).run() as { meta?: { changes?: number }; changes?: number };
-  const changes = res?.meta?.changes ?? res?.changes;
-  if (changes !== undefined && changes !== 1) {
+  const marker = `${new Date().toISOString()}#${randomHex(8)}`;
+  const statements = [
+    db.prepare("UPDATE auth_tokens SET used_at=? WHERE id=? AND used_at IS NULL")
+      .bind(marker, row.id),
+    ...apply(marker, row.user_id).map((a) => db.prepare(a.sql).bind(...a.values)),
+  ];
+  let results: unknown[];
+  try {
+    results = await runBatch(db, statements);
+  } catch {
+    return { error: "账号服务暂不可用，请稍后重试", status: 503 };
+  }
+  if (batchChanges(results[0]) !== 1) {
     return { error: "链接无效或已过期，请重新申请", status: 400 };
   }
-  return { userId: row.user_id };
+  return { ok: true };
 }
+
+const consumedGuard = "EXISTS(SELECT 1 FROM auth_tokens WHERE user_id=? AND used_at=?)";
 
 /** POST 消费验证 token（GET 页面不消费，防扫描器预取）。 */
 export async function verifyEmailToken(
   token: string,
 ): Promise<{ ok: true } | { error: string; status: number }> {
-  const r = await consumeToken(token, "verify");
-  if ("error" in r) return r;
-  const db = await getDb();
-  await db?.prepare("UPDATE users SET email_verified_at=? WHERE id=?")
-    .bind(new Date().toISOString(), r.userId).run().catch(() => {});
-  return { ok: true };
+  const now = new Date().toISOString();
+  return consumeTokenAndApply(token, "verify", (marker, userId) => [{
+    sql: `UPDATE users SET email_verified_at=? WHERE id=? AND ${consumedGuard}`,
+    values: [now, userId, userId, marker],
+  }]);
 }
 
 async function setPasswordAndRevoke(userId: string, newPassword: string): Promise<void> {
@@ -418,23 +432,36 @@ async function setPasswordAndRevoke(userId: string, newPassword: string): Promis
   await ensureAuthSchema();
   const salt = randomHex(16);
   const hash = await hashPassword(newPassword, salt);
-  await db.prepare(
-    "UPDATE users SET password_hash=?, salt=?, auth_version=COALESCE(auth_version,1)+1 WHERE id=?",
-  ).bind(hash, salt, userId).run();
-  await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(userId).run().catch(() => {});
-  await db.prepare(
-    "UPDATE auth_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL",
-  ).bind(new Date().toISOString(), userId).run().catch(() => {});
+  await runBatch(db, [
+    db.prepare("UPDATE users SET password_hash=?, salt=?, auth_version=COALESCE(auth_version,1)+1 WHERE id=?")
+      .bind(hash, salt, userId),
+    db.prepare("DELETE FROM sessions WHERE user_id=?").bind(userId),
+    db.prepare("UPDATE auth_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL")
+      .bind(new Date().toISOString(), userId),
+  ]);
 }
 
 /** POST 消费重置 token 并设新密码；吊销全部会话，不自动登录。 */
 export async function resetPasswordWithToken(
   token: string, newPassword: string,
 ): Promise<{ ok: true } | { error: string; status: number }> {
-  const r = await consumeToken(token, "reset");
-  if ("error" in r) return r;
-  await setPasswordAndRevoke(r.userId, newPassword);
-  return { ok: true };
+  const salt = randomHex(16);
+  const hash = await hashPassword(newPassword, salt);
+  const now = new Date().toISOString();
+  return consumeTokenAndApply(token, "reset", (marker, userId) => [
+    {
+      sql: `UPDATE users SET password_hash=?, salt=?, auth_version=COALESCE(auth_version,1)+1 WHERE id=? AND ${consumedGuard}`,
+      values: [hash, salt, userId, userId, marker],
+    },
+    {
+      sql: `DELETE FROM sessions WHERE user_id=? AND ${consumedGuard}`,
+      values: [userId, userId, marker],
+    },
+    {
+      sql: `UPDATE auth_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL AND ${consumedGuard}`,
+      values: [now, userId, userId, marker],
+    },
+  ]);
 }
 
 /** 登录态改密：验当前密码，成功后吊销全部会话（含当前），不自动登录。 */

@@ -68,8 +68,7 @@ test("route: login + ownership + attachment; page uses same-origin links incl. h
   const page = read("src/app/image/page.tsx");
   assert.match(page, /\/api\/image\/download\//);
   assert.match(page, /downloadHref\(task\.id, i\)/);
-  assert.match(page, /downloadHref\(upscaled\.id, 0\)/);
   assert.match(page, /downloadHref\(h\.id, i\)/);
   assert.doesNotMatch(page, /href=\{img\} download/);
-  assert.doesNotMatch(page, /href=\{upscaled\.images\[0\]\} download/);
+  assert.doesNotMatch(page, /\/api\/image\/upscale/);
 });
