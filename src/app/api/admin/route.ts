@@ -8,6 +8,7 @@ import {
   adminOverview,
   checkAdmin,
 } from "@/lib/admin";
+import { adminOriginAllowed } from "@/lib/admin-origin";
 import { adminAuditReady, paidSchemaReady, resources } from "@/lib/paid-env";
 import { getDb } from "@/lib/db";
 
@@ -90,15 +91,11 @@ async function handleGET(req: Request) {
 async function handlePOST(req: Request) {
   if (!adminConfigured()) return unconfigured();
   const origin = req.headers.get("origin");
-  // OpenNext may normalize the internal scheme. Match the original Host and
-  // permit plain HTTP only for loopback development.
+  // OpenNext may normalize the internal scheme. Match the original Host;
+  // adminOriginAllowed also accepts the Hong Kong node origin pair.
   const host = req.headers.get("host") ?? new URL(req.url).host;
-  const expected = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
-    ? "http://" + host
-    : "https://" + host;
   if (
-    !origin ||
-    origin !== expected ||
+    !adminOriginAllowed(host, origin) ||
     req.headers.get("x-keylife-admin") !== "write" ||
     !/^application\/json(?:;|$)/i.test(req.headers.get("content-type") ?? "") ||
     !["same-origin", null].includes(req.headers.get("sec-fetch-site"))
