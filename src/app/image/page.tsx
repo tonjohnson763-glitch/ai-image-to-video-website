@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RequestKeys, submitImage } from "@/lib/generation-client";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
+import { modelLimit } from "@/lib/model-limits";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
@@ -144,6 +145,7 @@ export default function ImagePage() {
       <textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={5000} rows={4}
         placeholder="例如：黄昏旧城区屋顶，晾衣绳上挂着白衬衫，胶片颗粒，浅景深"
         className="w-full resize-none rounded-xl border border-white/10 bg-slate-900 p-3 text-base outline-none focus:border-blue-400" />
+      {modelLimit(evaId) && <p className="mt-1 text-xs text-slate-400">模型限制：{modelLimit(evaId)}</p>}
       <div className="mt-3 flex flex-wrap gap-2">{["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"].map(a => (
         <button key={a} type="button" onClick={() => setAspect(a)}
           className={`min-h-11 rounded-full px-4 py-2 text-sm ${aspect === a ? "bg-blue-500 text-white" : "bg-slate-800"}`}>{a}</button>))}</div>
