@@ -15,6 +15,10 @@ interface Row { id: string; name: string; data: string; version: number; updated
 async function handleGET(req: NextRequest) {
   const user = await getCurrentUser(req).catch(() => null);
   if (!user) return NextResponse.json({ error: "请先登录" }, { status: 401 });
+  // Older clients omit this header. The authenticated owner remains authoritative.
+  const expected = req.headers.get("X-Canvas-Owner");
+  if (expected !== null && expected !== user.id)
+    return NextResponse.json({ error: "登录账号已变化" }, { status: 412 });
   const db = resources()?.DB;
   if (!db) return NextResponse.json({ error: "云同步暂不可用" }, { status: 503 });
   const id = req.nextUrl.searchParams.get("id")?.trim();
@@ -43,6 +47,10 @@ async function handleGET(req: NextRequest) {
 async function handlePUT(req: NextRequest) {
   const user = await getCurrentUser(req).catch(() => null);
   if (!user) return NextResponse.json({ error: "请先登录" }, { status: 401 });
+  // Older clients omit this header. The authenticated owner remains authoritative.
+  const expected = req.headers.get("X-Canvas-Owner");
+  if (expected !== null && expected !== user.id)
+    return NextResponse.json({ error: "登录账号已变化" }, { status: 412 });
   const db = resources()?.DB;
   if (!db) return NextResponse.json({ error: "云同步暂不可用" }, { status: 503 });
   const body = await req.json().catch(() => null);

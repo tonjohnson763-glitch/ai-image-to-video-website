@@ -8,6 +8,7 @@
 
 "use client";
 
+import { canvasReplica, SyncFailure, type Remote } from "@/lib/canvas-replica";
 import { RequestKeys } from "@/lib/generation-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
@@ -102,7 +103,7 @@ if (!Array.isArray(parsed.nodes) ||!Array.isArray(parsed.edges)) return emptySta
 const nodes = parsed.nodes.map((n) => ({
 ...n,
 kind: ((n.kind as string) === "prompt" ? "text" : n.kind) as NodeKind,
-data: {...n.data, text: n.data.text?? n.data.prompt?? ""},
+data: (n.kind as string) === "prompt" ? {...n.data, text: n.data.text ?? n.data.prompt ?? ""} : n.data,
 }));
 return { nodes, edges: parsed.edges, viewport: parsed.viewport?? { x: 0, y: 0, k: 1}, projectName: parsed.projectName?? "未命名项目"};
 } catch { return emptyState();}
@@ -133,10 +134,11 @@ typeof window === "undefined"? 0: readQuotaUsed());
 const [saveWarn, setSaveWarn] = useState(false);
 const [notice, setNotice] = useState<string | null>(null);
 const [syncStatus, setSyncStatus] = useState("本地保存");
-const [syncConflict, setSyncConflict] = useState<{ version: number; state: CanvasState } | null>(null);
-const cloudVersionRef = useRef(0);
-const syncReadyRef = useRef(false);
-const lastSyncedRef = useRef("");
+const [syncConflict, setSyncConflict] = useState<Remote<CanvasState> | null>(null);
+const [localSaved, setLocalSaved] = useState(false);
+const [syncRetry, setSyncRetry] = useState(false);
+const replica = useRef<ReturnType<typeof canvasReplica<CanvasState>> | null>(null);
+const recordEdit = useRef<((next: CanvasState) => void) | null>(null);
 const [menu, setMenu] = useState<{ sx: number; sy: number; wx: number; wy: number} | null>(null);
 const [panel, setPanel] = useState<null | "nodes" | "square" | "assets" | "all" | "director" | "editor">(null);
 const [user, setUser] = useState<AuthUserInfo | null>(null);
@@ -241,108 +243,123 @@ setHot(Array.isArray(d)? d: (d.items?? []));
 const userId = user?.id ?? null;
 const loadedForRef = useRef<string | null | undefined>(undefined);
 useEffect(() => {
-if (loadedForRef.current === userId) return;
-loadedForRef.current = userId;
-historyRef.current.clear();
-if (debounceRef.current) { clearTimeout(debounceRef.current.timer); debounceRef.current = null;}
-bumpHist();
-setSelected(null); setPendingFrom(null); setMenu(null);
-setState(loadState(userId));
-try { const raw = localStorage.getItem(userStorageKey(HISTORY_KEY, userId)); setHistory(raw ? (JSON.parse(raw) as HistoryItem[]) : []); }
-catch { setHistory([]); }
-}, [userId, bumpHist]);
-useEffect(() => {
-if (loadedForRef.current !== userId) return;
-const t = setTimeout(() => {
-try {
-localStorage.setItem(userStorageKey(CANVAS_KEY, userId), JSON.stringify(state));
-setSaveWarn(false);
-} catch { setSaveWarn(true);}
-}, 400);
+  loadedForRef.current = userId;
+  historyRef.current.clear();
+  if (debounceRef.current) { clearTimeout(debounceRef.current.timer); debounceRef.current = null; }
+  bumpHist();
+  setSelected(null); setPendingFrom(null); setMenu(null);
+  setSyncConflict(null); setSyncRetry(false); setSaveWarn(false); setLocalSaved(false);
+  const key = userStorageKey(CANVAS_KEY, userId);
+  const initial = loadState(userId);
+  stateRef.current = initial;
+  setState(initial);
+  let pristine = false;
+  try {
+    pristine = localStorage.getItem(key) === null;
+    const raw = localStorage.getItem(userStorageKey(HISTORY_KEY, userId));
+    setHistory(raw ? (JSON.parse(raw) as HistoryItem[]) : []);
+  } catch { setHistory([]); }
 
-return () => clearTimeout(t);
+  // Capture the owner and immutable snapshot together; never flush A into B.
+  let pending: CanvasState | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    if (!pending) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(pending));
+      pending = undefined;
+      setLocalSaved(true);
+      setSaveWarn(false);
+    } catch { setSaveWarn(true); }
+  };
+  const hide = () => { if (document.hidden) flush(); };
+  const local = (next: CanvasState) => {
+    pending = next;
+    setLocalSaved(false);
+    clearTimeout(timer);
+    timer = setTimeout(flush, 400);
+  };
+  const abort = new AbortController();
+  const normalize = (v: CanvasState): CanvasState => ({
+    nodes: v.nodes, edges: v.edges, viewport: v.viewport ?? { x: 0, y: 0, k: 1 },
+    projectName: v.projectName || "未命名项目",
+  });
+  const send = async (path: string, body?: string) => {
+    const response = await fetch(path, {
+      method: body ? "PUT" : "GET", cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Canvas-Owner": userId ?? "" },
+      body, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(20000)]),
+    });
+    if (response.status === 401 || response.status === 412)
+      throw new SyncFailure("登录已变化，请导出本地项目并重新登录");
+    if (response.status === 413)
+      throw new SyncFailure("超出云同步大小限制，请导出 JSON 或减少图片后重试");
+    if (!response.ok && !(body && response.status === 409)) throw Error("sync");
+    return response;
+  };
+  const sync = userId ? canvasReplica<CanvasState>({
+    initial, pristine,
+    fingerprint: (value) => JSON.stringify(normalize(value)),
+    read: async () => {
+      const r = await send("/api/canvas/projects?id=default");
+      const { project } = await r.json();
+      if (project === null) return null;
+      if (!Number.isSafeInteger(project?.version) || project.version < 1 ||
+          !Array.isArray(project.state?.nodes) || !Array.isArray(project.state?.edges))
+        throw new SyncFailure("云端数据异常，请先导出本地项目");
+      return { version: project.version, state: normalize(project.state) };
+    },
+    write: async (snapshot, baseVersion) => {
+      const r = await send("/api/canvas/projects", JSON.stringify({
+        id: "default", name: snapshot.projectName, state: snapshot, baseVersion,
+      }));
+      if (r.status === 409) return "conflict";
+      return (await r.json()).version;
+    },
+    status: (msg, retry) => { setSyncStatus(msg || "云同步失败，保留本地编辑"); setSyncRetry(retry); },
+    conflict: (remote) => setSyncConflict(remote === undefined ? null : remote ?? { version: 0, state: emptyState() }),
+    accept: (next, manual) => {
+      if (manual) pushHistory();
+      setSelected(null); setPendingFrom(null); setMenu(null);
+      setState(next);
+    },
+  }) : null;
+  replica.current = sync;
+  const online = () => { void sync?.retry(); };
+  recordEdit.current = (next) => {
+    if (next === initial) return;
+    local(next);
+    sync?.change(next);
+  };
+  window.addEventListener("online", online);
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", hide);
+  if (sync) void sync.start();
+  else setSyncStatus("仅本地（登录后云同步）");
+  return () => {
+    sync?.close();
+    abort.abort();
+    recordEdit.current = null;
+    replica.current = null;
+    window.removeEventListener("online", online);
+    window.removeEventListener("pagehide", flush);
+    document.removeEventListener("visibilitychange", hide);
+    flush();
+  };
+}, [userId, bumpHist, pushHistory]);
+
+useEffect(() => {
+  if (loadedForRef.current === userId && stateRef.current === state) recordEdit.current?.(state);
 }, [state, userId]);
 
-// 云端同步：登录后拉取；本地空用云端，双边都有内容且不同则让用户选，
-// 不静默覆盖。变更防抖上传，失败保留本地并提示。未登录保持本地。
-useEffect(() => {
-syncReadyRef.current = false;
-cloudVersionRef.current = 0;
-lastSyncedRef.current = "";
-setSyncConflict(null);
-if (!userId) { setSyncStatus("本地保存（登录后云同步）"); return; }
-let cancelled = false;
-(async () => {
-try {
-const r = await fetch("/api/canvas/projects?id=default");
-if (!r.ok) throw new Error(String(r.status));
-const d = await r.json();
-if (cancelled) return;
-const proj = d.project as { version: number; state: CanvasState } | null;
-if (!proj) { syncReadyRef.current = true; setSyncStatus("云同步已开启"); return; }
-cloudVersionRef.current = proj.version;
-const local = loadState(userId);
-const cloudState: CanvasState = { nodes: proj.state.nodes ?? [], edges: proj.state.edges ?? [], viewport: proj.state.viewport ?? { x: 0, y: 0, k: 1 }, projectName: proj.state.projectName ?? "未命名项目" };
-const same = JSON.stringify(local.nodes) === JSON.stringify(cloudState.nodes) && JSON.stringify(local.edges) === JSON.stringify(cloudState.edges);
-if (same || local.nodes.length === 0) {
-lastSyncedRef.current = JSON.stringify(cloudState);
-setState(cloudState);
-syncReadyRef.current = true;
-setSyncStatus("已从云端同步");
-} else {
-setSyncConflict({ version: proj.version, state: cloudState });
-setSyncStatus("云端与本地冲突，待选择");
-}
-} catch { if (!cancelled) setSyncStatus("云同步失败，保留本地"); }
-})();
-return () => { cancelled = true; };
-}, [userId]);
-
-useEffect(() => {
-if (!userId || !syncReadyRef.current || syncConflict) return;
-const snapshot = JSON.stringify(state);
-if (snapshot === lastSyncedRef.current) return;
-const t = setTimeout(async () => {
-setSyncStatus("云同步中…");
-try {
-const r = await fetch("/api/canvas/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "default", name: state.projectName ?? "未命名项目", state, baseVersion: cloudVersionRef.current }) });
-const d = await r.json().catch(() => ({}));
-if (r.status === 409) {
-const g = await fetch("/api/canvas/projects?id=default").then((x) => x.json()).catch(() => null);
-if (g?.project) { setSyncConflict({ version: g.project.version, state: g.project.state }); setSyncStatus("云端与本地冲突，待选择"); }
-return;
-}
-if (!r.ok) throw new Error(d.error ?? String(r.status));
-cloudVersionRef.current = d.version;
-lastSyncedRef.current = snapshot;
-setSyncStatus("已云同步");
-} catch { setSyncStatus("云同步失败，保留本地"); }
-}, 1500);
-return () => clearTimeout(t);
-}, [state, userId, syncConflict]);
-
-async function resolveSyncConflict(useCloud: boolean) {
-if (!syncConflict) return;
-if (useCloud) {
-pushHistory();
-lastSyncedRef.current = JSON.stringify(syncConflict.state);
-cloudVersionRef.current = syncConflict.version;
-setState(syncConflict.state);
-setSyncConflict(null);
-syncReadyRef.current = true;
-setSyncStatus("已用云端版本");
-return;
-}
-try {
-const r = await fetch("/api/canvas/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "default", name: stateRef.current.projectName ?? "未命名项目", state: stateRef.current, baseVersion: syncConflict.version }) });
-const d = await r.json().catch(() => ({}));
-if (!r.ok) throw new Error(d.error ?? String(r.status));
-cloudVersionRef.current = d.version;
-lastSyncedRef.current = JSON.stringify(stateRef.current);
-setSyncConflict(null);
-syncReadyRef.current = true;
-setSyncStatus("已用本地覆盖云端");
-} catch { setNotice("覆盖云端失败，本地画布未改动，请稍后重试"); }
+function resolveSyncConflict(useCloud: boolean) {
+  if (!syncConflict) return;
+  if (useCloud && syncConflict.version && !window.confirm("用所示云端版本替换当前画布？可先导出本地副本。")) return;
+  if (!useCloud && !window.confirm(syncConflict.version
+    ? "以当前本地画布覆盖所示云端版本？其他设备的修改可能丢失。"
+    : "云端项目已不存在，确定用当前本地画布重新创建？")) return;
+  void replica.current?.resolve(useCloud);
 }
 
 // hist: now=立即入栈（离散改动）；debounce=文本输入防抖入栈；
@@ -661,8 +678,10 @@ form.append("aspect", node.data.aspect?? "9:16");
 form.append("model", node.data.model?? VIDEO_MODELS[0].id);
 form.append("resolution", node.data.resolution?? defaultResolution(node.data.model?? VIDEO_MODELS[0].id));
 form.append("expectedCredits", String(videoCredits(node.data.model?? VIDEO_MODELS[0].id, node.data.duration?? 5, node.data.resolution)));
+if (userId) form.set("expectedUserId", userId);
 const intent = await nodeRequestKeys.current.acquire(node.id + ":video",
-  JSON.stringify([image.data.imageDataUrl, ...Array.from(form.entries()).filter(([name]) => name !== "image")]));
+  JSON.stringify([userId, image.data.imageDataUrl, lastImage?.data.imageDataUrl ?? null,
+    ...Array.from(form.entries()).filter(([name]) => name !== "image" && name !== "lastImage")]));
 const res = await fetch("/api/generate", { method: "POST", body: form, headers: { "Idempotency-Key": intent.key }});
 const data = await res.json() as { id?: string; error?: string; mode?: string };
 if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "提交失败，请重试"}, "none"); return;}
@@ -762,33 +781,39 @@ onChange={(e) => { void onUploadFile(e.target.files?.[0]); e.target.value = "";}
 onChange={(e) => { void importProject(e.target.files?.[0]); e.target.value = "";}} />
 
 {/* 顶栏 */}
-<header className="z-30 flex items-center gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2">
+<header className="z-30 flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2">
 <Link href="/" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700">← 首页</Link>
 <input
 value={state.projectName?? "未命名项目"}
-onChange={(e) => { pushHistoryDebounced(); setState((s) => ({...s, projectName: e.target.value}));}}
-className="min-h-11 w-24 min-w-0 flex-1 bg-transparent text-base font-semibold outline-none focus:text-white sm:w-28 sm:flex-none"
+onChange={(e) => { const projectName = e.target.value; pushHistoryDebounced(); setState((s) => ({...s, projectName}));}}
+className="min-h-11 w-24 min-w-24 flex-1 bg-transparent text-base font-semibold outline-none focus:text-white sm:w-28 sm:flex-none"
 aria-label="项目名"
 />
 <span className="hidden whitespace-nowrap rounded-lg bg-slate-800 px-3 py-1.5 text-xs sm:inline">▦ 画布 1</span>
-<span className="hidden whitespace-nowrap text-xs text-slate-400 lg:inline" role="status">{syncStatus}</span>
+
 <button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-slate-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
 <button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导出项目 JSON 文件" onClick={exportProject}>导出</button>
 <button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导入项目 JSON 文件（覆盖当前画布）" onClick={() => importRef.current?.click()}>导入</button>
-<div className="ml-auto flex items-center gap-2">
-<span className={`hidden rounded-full px-3 py-1 text-xs sm:inline ${anyReal? "bg-emerald-500/20 text-emerald-300": "bg-blue-500/20 text-blue-300"}`}>
-{anyReal? "真实模式 · Seedance 2.5 720P · 90积分/次": "Seedance 2.5 720P · 已开放 · 90积分/次"}
-</span>
+<div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
 <span className="hidden whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs sm:inline">⚡ 今日免费 {remaining}/{DAILY_LIMIT}</span>
 <AuthBar user={user} onAuthChange={setUser} />
 </div>
 </header>
 
+<div className="z-20 flex shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-950 px-3 py-1 text-xs text-slate-300">
+  <span className="min-w-0 flex-1 break-words" role="status">
+    {syncStatus}{saveWarn ? " · 本地保存失败，请导出 JSON" : localSaved ? " · 已存本机" : ""}
+  </span>
+  {syncRetry && <button type="button" className="min-h-11 shrink-0 px-2 text-blue-300"
+    onClick={() => void replica.current?.retry()}>重试同步</button>}
+  {(syncRetry || saveWarn || syncConflict) && <button type="button"
+    className="min-h-11 shrink-0 px-2 text-blue-300" onClick={exportProject}>导出本地</button>}
+</div>
 {syncConflict && (
 <div className="z-30 flex flex-wrap items-center gap-2 border-b border-blue-700 bg-blue-950 px-3 py-2 text-sm text-blue-100" role="alert">
-<span>云端与本地画布不一致（云端 {syncConflict.state.nodes.length} 个节点 / 本地 {state.nodes.length} 个节点），请选择保留哪一份：</span>
-<button type="button" className="min-h-11 rounded-lg bg-blue-600 px-3 py-2" onClick={() => void resolveSyncConflict(true)}>用云端</button>
-<button type="button" className="min-h-11 rounded-lg bg-slate-700 px-3 py-2" onClick={() => void resolveSyncConflict(false)}>用本地覆盖云端</button>
+<span>{syncConflict.version ? "云端版本 " + syncConflict.version : "云端已删除"} · 云端 {syncConflict.state.nodes.length} 个节点 / 本地 {state.nodes.length} 个节点，请先导出再选择</span>
+<button type="button" className="min-h-11 rounded-lg bg-blue-600 px-3 py-2" onClick={() => void resolveSyncConflict(true)}>{syncConflict.version ? "用云端" : "暂留本地"}</button>
+<button type="button" className="min-h-11 rounded-lg bg-slate-700 px-3 py-2" onClick={() => void resolveSyncConflict(false)}>{syncConflict.version ? "用本地覆盖云端" : "重新创建"}</button>
 </div>
 )}
 <div className="relative flex flex-1 overflow-hidden">
