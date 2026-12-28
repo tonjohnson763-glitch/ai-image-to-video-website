@@ -18,6 +18,8 @@ import { upstreamHttpError } from "./upstream-error";
 // content[]/duration/ratio. NOT /v1/video/generations (that was wrong:
 // domain right, path wrong).
 import { EVA_CATALOG, type EvaModel } from "./eva-catalog";
+import { quoteFromCostMicro, yuanToMicro, type MoneyQuote } from "./money.ts";
+export type { MoneyQuote };
 export { EVA_CATALOG, type EvaModel };
 export const EVA_ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4", "adaptive"];
 export function evaModel(id?: string | null): EvaModel | null {
@@ -52,6 +54,7 @@ export const EVA_TEST_VIDEO_SPECS: Record<string, EvaVerifiedSpec> = {
   "eva-req-seedance-2-5-request-line-p": { resolution: "720P", aspect: "9:16", duration: 5 },
   "eva-req-seedance-2-6-request-line-p": { resolution: "720P", aspect: "9:16", duration: 5 },
   "eva-happywan": { resolution: "480P", aspect: "9:16", duration: 4 },
+  "eva-seedance-2-6-flash-second-line-v": { resolution: "480P", aspect: "9:16", duration: 4 },
   "eva-kling-4-5-preview-a": { resolution: "480P", aspect: "9:16", duration: 3 },
 };
 export function evaVideoVerified(id?: string | null): boolean {
@@ -70,13 +73,16 @@ export function evaUpstreamUnavailable(id?: string | null): boolean {
   return Boolean(m && (/^h3[-_]/i.test(m.upstream) || m.upstream.includes("H3")));
 }
 // Sale pricing: 1.8x purchase cost, 1 yuan = 10 credits.
-export function evaCreditsPerSecond(m: EvaModel, resolution: string): number | null {
+export function evaQuote(m: EvaModel, resolution: string, duration: number): MoneyQuote | null {
   const rate = m.rates[resolution];
-  return rate === undefined ? null : Math.ceil(rate * 18 * 10) / 10;
+  return rate === undefined ? null : quoteFromCostMicro(yuanToMicro(rate) * duration);
+}
+export function evaCreditsPerSecond(m: EvaModel, resolution: string): number | null {
+  const q = evaQuote(m, resolution, 1);
+  return q ? q.credits : null;
 }
 export function evaQuoteCredits(m: EvaModel, resolution: string, duration: number): number | null {
-  const rate = m.rates[resolution];
-  return rate === undefined ? null : Math.max(0.1, Math.ceil(rate * 18 * duration * 10 - 1e-9) / 10);
+  return evaQuote(m, resolution, duration)?.credits ?? null;
 }
 export function evaDefaultResolution(m: EvaModel): string {
   return "720P" in m.rates ? "720P" : Object.keys(m.rates)[0];
@@ -287,9 +293,12 @@ export function evaRequestUpstreamUnavailable(id?: string | null): boolean {
 }
 // Sale credits per request: cost ¥ x1.8, 1 yuan = 10 credits,
 // ceil to 0.1 credit, min 0.1.
-export function evaRequestQuoteCredits(m: EvaRequestModel, resolution: string): number | null {
+export function evaRequestQuote(m: EvaRequestModel, resolution: string): MoneyQuote | null {
   const price = m.prices[resolution];
-  return price === undefined ? null : Math.max(0.1, Math.ceil(price * 180 - 1e-9) / 10);
+  return price === undefined ? null : quoteFromCostMicro(yuanToMicro(price));
+}
+export function evaRequestQuoteCredits(m: EvaRequestModel, resolution: string): number | null {
+  return evaRequestQuote(m, resolution)?.credits ?? null;
 }
 export function evaRequestDefaultResolution(m: EvaRequestModel): string {
   return "720P" in m.prices ? "720P" : Object.keys(m.prices)[0];

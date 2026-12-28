@@ -26,8 +26,9 @@ export async function claimEvaBudget(db: Db, costFen: number): Promise<boolean> 
   }
 }
 // Sale credits -> purchase cost fen (sale = cost x1.8, 1 yuan = 10 cr).
+import { creditsTenthsToCostFen } from "./money.ts";
 export function creditsToCostFen(credits: number): number {
-  return Math.max(1, Math.ceil((credits / 18) * 100));
+  return creditsTenthsToCostFen(Math.round(credits * 10));
 }
 // Idempotent refund with ledger confirmation: returns true only when
 // the grant row exists after the attempt (pre-existing counts).

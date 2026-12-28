@@ -148,6 +148,7 @@ export default function Home() {
   // E-5.3: per-model availability from /api/mode (Mini off must not hide
   // the standard model). Real paid models display only when enabled.
   const [modelEnabled, setModelEnabled] = useState<Record<string,boolean>>({});
+  const testSpecs = useRef<Record<string,{resolution:string;aspect:string;duration:number}>>({});
   const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const [evaFamily, setEvaFamily] = useState("全部");
   const [evaReqFamily, setEvaReqFamily] = useState("全部");
@@ -157,6 +158,8 @@ export default function Home() {
   const lastModelByBilling = useRef<Partial<Record<BillingMode, string>>>({});
   function pickModel(m: VideoModel) {
     setModelId(m.id);
+    const spec = testSpecs.current[m.id];
+    if (spec) { setResolution(spec.resolution); setDuration(spec.duration); setAspect(spec.aspect); return; }
     setResolution(defaultResolution(m.id));
     setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d)));
     if (!m.aspects.includes(aspect)) setAspect("9:16");
@@ -237,11 +240,13 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/mode")
       .then((r) => r.json())
-      .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; evaModels?: {id:string;enabled?:boolean}[]; evaRequestModels?: {id:string;enabled?:boolean}[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; }) => {
+      .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; evaModels?: {id:string;enabled?:boolean;testSpec?:{resolution:string;aspect:string;duration:number}|null}[]; evaRequestModels?: {id:string;enabled?:boolean;testSpec?:{resolution:string;aspect:string;duration:number}|null}[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; }) => {
         if (d.videoModels) {
           setPrices(Object.fromEntries(d.videoModels.map(m=>[m.id,m.credits5s])));
           const enabled = Object.fromEntries([...d.videoModels, ...(d.evaModels??[]), ...(d.evaRequestModels??[])].map(m=>[m.id,!!m.enabled]));
           setModelEnabled(enabled);
+          testSpecs.current = Object.fromEntries([...(d.evaModels??[]), ...(d.evaRequestModels??[])]
+            .filter((m) => m.testSpec).map((m) => [m.id, m.testSpec!]));
           // If the selected real model just became unavailable, fall back.
           setModelId((prev) => {
             const def = VIDEO_MODELS.find((m) => m.id === prev);

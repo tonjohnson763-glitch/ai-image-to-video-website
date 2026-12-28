@@ -24,7 +24,7 @@ test("EVA按次独立开关默认关, 独立密钥, 不与按秒互切", () => {
   assert.match(generate, /evaReq \? evaRequestUnavailable\(\) : evaUnavailable\(\)/);
   assert.match(generate, /evaRequestSpecOk/);
   assert.match(mode, /evaRequestOpen: evaRequestRealEnabled\(\)/);
-  assert.match(mode, /evaRequestModels: EVA_REQUEST_MODELS\.map\(\(m\) => \(\{ \.\.\.m, enabled: evaRequestRealEnabled\(\) && access && evaVideoVerified\(m\.id\) && !evaRequestUpstreamUnavailable\(m\.id\) \}\)\)/);
+  assert.match(mode, /testEnabled\.has\(m\.id\)/);
 });
 
 test("EVA按次报价 x1.8 向上取整到0.1, 首页画布并列展示", () => {

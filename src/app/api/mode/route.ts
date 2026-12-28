@@ -11,7 +11,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
 import { evaLlmPublicModels, evaImagePublicModels, evaLlmRealEnabled, evaImageRealEnabled } from "@/lib/eva-llm";
-import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified } from "@/lib/eva";
+import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified, EVA_TEST_VIDEO_SPECS, EVA_VERIFIED_VIDEO_SPECS } from "@/lib/eva";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -41,6 +41,17 @@ async function handleGET(req: Request) {
     } catch {
       prices = [];
     }
+  }
+  // EVA-33: test-candidate availability comes from D1 (enabled row with
+  // remaining slot), fail-closed when the table is unreadable.
+  let testEnabled = new Set<string>();
+  if (db && schemaReady) {
+    try {
+      const rows = (await db.prepare(
+        "SELECT model_id FROM eva_test_limits WHERE business='video' AND enabled=1 AND consumed_requests<max_requests",
+      ).bind().all<{ model_id: string }>()).results;
+      testEnabled = new Set(rows.map((r) => r.model_id));
+    } catch { testEnabled = new Set(); }
   }
   const user = await getCurrentUser(req).catch(() => null);
   const access = paidAccessAllowed(user);
@@ -86,9 +97,13 @@ async function handleGET(req: Request) {
     database: await hasDatabase(),
     xpivot25GenerationOpen: xpivotReadyAny,
     evaGenerationOpen: evaRealEnabled(),
-    evaModels: EVA_MODELS.map((m) => ({ ...m, enabled: evaRealEnabled() && access && evaVideoVerified(m.id) && !evaUpstreamUnavailable(m.id) })),
+    evaModels: EVA_MODELS.map((m) => ({ ...m,
+      enabled: evaRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaUpstreamUnavailable(m.id),
+      testSpec: EVA_VERIFIED_VIDEO_SPECS[m.id] ?? EVA_TEST_VIDEO_SPECS[m.id] ?? null })),
     evaRequestOpen: evaRequestRealEnabled(),
-    evaRequestModels: EVA_REQUEST_MODELS.map((m) => ({ ...m, enabled: evaRequestRealEnabled() && access && evaVideoVerified(m.id) && !evaRequestUpstreamUnavailable(m.id) })),
+    evaRequestModels: EVA_REQUEST_MODELS.map((m) => ({ ...m,
+      enabled: evaRequestRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaRequestUpstreamUnavailable(m.id),
+      testSpec: EVA_TEST_VIDEO_SPECS[m.id] ?? null })),
     evaLlmOpen: evaLlmRealEnabled(),
     evaLlmModels: evaLlmPublicModels(),
     evaImageOpen: evaImageRealEnabled(),

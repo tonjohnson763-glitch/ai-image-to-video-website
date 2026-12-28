@@ -4,7 +4,7 @@
 // Image: EVA_IMAGE_* likewise, base api.eveapis.com. Sale price = cost x1.8.
 import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "./eva-llm-catalog";
 export { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG };
-export const EVA_SALE_MULTIPLIER = 1.8;
+import { quoteFromCostMicro, yuanToMicro } from "./money.ts";
 export function evaLlmModel(id?: string | null) {
   return EVA_LLM_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
 }
@@ -49,7 +49,10 @@ export function evaImageBaseUrl(): string | null {
 }
 // Credits: 1 yuan = 10 credits, sale = cost x1.8, ceil to 0.1, min 0.1.
 export function saleCredits(costYuan: number): number {
-  return Math.max(0.1, Math.ceil(costYuan * EVA_SALE_MULTIPLIER * 100 - 1e-9) / 10);
+  return quoteFromCostMicro(yuanToMicro(costYuan)).credits;
+}
+export function saleCreditsFromMicro(costMicro: number): number {
+  return quoteFromCostMicro(costMicro).credits;
 }
 export function evaLlmPriceKnown(m: { inputYuanPerM: number | null; outputYuanPerM: number | null; yuanPerCall: number | null }) {
   return m.yuanPerCall !== null || (m.inputYuanPerM !== null && m.outputYuanPerM !== null);
