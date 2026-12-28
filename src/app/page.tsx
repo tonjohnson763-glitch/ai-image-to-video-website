@@ -422,11 +422,11 @@ export default function Home() {
       for (let i = 0; i < count; i++) {
         requestKey.current ||= crypto.randomUUID();
         const res = await fetch("/api/generate", { method: "POST", body: buildForm(),
-          headers:{"Idempotency-Key":requestKey.current} });
+          headers:{"Idempotency-Key":requestKey.current}, signal: AbortSignal.timeout(60000) });
         const data = (await res.json()) as { id?: string; error?: string; mode?: string };
         if(res.status<500) requestKey.current="";
         if (!res.ok || !data.id) {
-          setGenerating(false);
+          setGenerating(false); setStatus(null);
           setError(i > 0 ? `已提交 ${i} 条，第 ${i + 1} 条失败：${data.error ?? "提交失败"}` : (data.error ?? "提交失败，请重试"));
           if (lastId) setTaskId(lastId);
           return;
@@ -447,13 +447,13 @@ export default function Home() {
       setQuotaUsed(used);
       setTaskId(lastId);
     } catch {
-      setGenerating(false);
-      setError("网络出错，请检查后重试");
+      setGenerating(false); setStatus(null);
+      setError("提交超时或网络出错，未建单请重试");
     }
   }
 
   const statusText = generating && !taskId ? "正在提交任务…"
-    : status === "queued" ? "已排队，等待生成…"
+    : status === "queued" && taskId ? "已排队，等待生成…"
     : status === "processing" ? `生成中… ${progress}%`
     : status === "completed" ? "生成完成"
     : status === "unknown" ? "提交异常待核账，积分仍冻结，请勿重复提交"
