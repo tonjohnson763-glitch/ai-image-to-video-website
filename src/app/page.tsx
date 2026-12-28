@@ -558,35 +558,13 @@ export default function Home() {
 
       {toast && <div role={toast.kind==="error"?"alert":"status"} aria-live="polite" className={`kl-toast fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full px-5 py-3 text-sm font-medium shadow-2xl ${toast.kind==="error"?"bg-[#EF4444] text-white":"bg-[#22C55E] text-white"}`}>{toast.msg}</div>}
 
-      {/* VIDEO03 即梦风格：问候 + 模板卡 */}
-      <section className="mx-auto w-full max-w-[1120px] px-4 pt-10 md:px-6 md:pt-14 lg:px-8">
-        <h2 className="text-center text-2xl font-semibold tracking-wide md:text-[28px]">你好，想创作什么？</h2>
-        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3 md:mt-8">
-          {TEMPLATE_CARDS.map((card, i) => (
-            <article key={card.title} className="overflow-hidden rounded-2xl border border-[#22304D] bg-[#0E1626]">
-              <div className="relative">
-                {hotPrompts[i]?.posterUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={hotPrompts[i].posterUrl} alt={card.title} loading="lazy" decoding="async" className="aspect-[16/10] w-full object-cover" />
-                ) : (
-                  <div className="flex aspect-[16/10] w-full items-center justify-center bg-slate-800 text-3xl">🎬</div>
-                )}
-                <span className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-xs text-white">▶</span>
-                <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/80 to-transparent p-3 pt-8">
-                  <h3 className="text-[15px] font-semibold text-white">{card.title}</h3>
-                  <button type="button" onClick={() => { setPrompt(card.prompt); setAspect(card.aspect); setDuration(card.duration); setError(null); document.getElementById("prompt-input")?.focus(); }}
-                    className="min-h-11 shrink-0 rounded-lg border border-white/50 px-3 py-1.5 text-sm text-white transition hover:bg-white/15">试一试</button>
-                </div>
-              </div>
-              <p className="p-3 text-[13px] leading-5 text-[#A9BCD6]">{card.desc}</p>
-            </article>
-          ))}
-        </div>
-        <p className="mt-4 text-center text-xs text-[#8FA3C0]" role="status" aria-live="polite">{statusText}</p>
-      </section>
-
       {/* VIDEO03 即梦式创作坞：上传 + 提示词 + 底部控件行 + 弹窗 */}
-      <section className="mx-auto w-full max-w-[1120px] px-4 pb-4 pt-4 md:px-6 lg:px-8">
+      <section className="mx-auto w-full max-w-[1280px] px-3 pb-4 pt-3 sm:px-4 md:px-6 lg:px-8">
+        <div className="mb-2 flex items-center justify-between gap-2 px-1">
+          <h2 className="text-base font-semibold md:text-lg">图生视频创作</h2>
+          <p className="truncate text-xs text-[#8FA3C0]" role="status" aria-live="polite">{statusText}</p>
+        </div>
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
         <div
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
@@ -595,11 +573,11 @@ export default function Home() {
         >
           <div className="flex gap-3">
             <button type="button" onClick={() => inputRef.current?.click()} aria-label="上传参考图片"
-              className="flex h-20 w-14 shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl bg-white/5 text-2xl text-slate-300 transition hover:bg-white/10">
+              className="flex h-24 w-16 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-2xl border border-dashed border-[#2A3A5C] bg-white/5 text-2xl text-slate-300 transition hover:bg-white/10 active:scale-[0.98]">
               {preview ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={preview} alt="参考图预览" className="h-full w-full object-cover" />
-              ) : "＋"}
+              ) : (<><span aria-hidden="true">＋</span><span className="text-[11px] leading-none text-[#8FA3C0]">参考图</span></>)}
             </button>
             <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickFile(e.target.files?.[0])} />
             <textarea
@@ -608,8 +586,8 @@ export default function Home() {
               placeholder="上传一张参考图，输入画面描述；点 @ 可插入 @图片1 引用参考图。例如：@图片1 中的人物在雪地里旋转跳舞，裙摆展开。"
               className="min-h-[84px] w-full resize-none bg-transparent p-1 text-base leading-relaxed outline-none placeholder:text-[#8FA3C0] md:text-[15px]"
             />
-            {modelLimit(modelId) && <p className="mt-1 text-xs text-[#8FA3C0]">模型限制：{modelLimit(modelId)}</p>}
           </div>
+          {modelLimit(modelId) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#8FA3C0]">模型限制：{modelLimit(modelId)}</p>}
           {imageFile && (
             <p className="mt-1 pl-[68px] text-xs text-[#A9BCD6]">
               已选参考图：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}{uploadNote ? ` · ${uploadNote}` : ""}
@@ -669,7 +647,7 @@ export default function Home() {
             </div>
           )}
           {openPanel === "reference" && (
-            <div className="absolute bottom-[76px] left-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl sm:left-auto sm:right-[420px]">
+            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] left-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl sm:left-auto sm:right-[420px]">
               {REFERENCE_MODES.map((m) => (
                 <button key={m.name} type="button" onClick={() => { setReferenceMode(m.name); setOpenPanel(null); }}
                   className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${referenceMode === m.name ? "bg-white/10 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>
@@ -680,7 +658,7 @@ export default function Home() {
             </div>
           )}
           {openPanel === "frame" && (
-            <div className="absolute bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
+            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
               <p className="text-sm text-slate-300">画面比例</p>
               <div className="mt-2 grid grid-cols-6 gap-1 rounded-2xl bg-black/30 p-1">
                 {(selectedModel?.aspects ?? ["9:16", "16:9"]).slice(0, 6).map((a) => (
@@ -714,7 +692,7 @@ export default function Home() {
             </div>
           )}
           {openPanel === "count" && (
-            <div className="absolute bottom-[76px] right-3 z-40 w-[min(360px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
+            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] right-3 z-40 w-[min(360px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
               <p className="text-sm text-slate-300">选择生成数量</p>
               <div className="mt-2 grid grid-cols-4 gap-1 rounded-2xl bg-black/30 p-1">
                 {[1, 2, 3, 4].map((n) => (
@@ -726,7 +704,7 @@ export default function Home() {
             </div>
           )}
           {openPanel === "duration" && (
-            <div className="absolute bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
+            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
               <p className="text-sm text-slate-300">选择视频生成时长</p>
               {(selectedModel?.maxDurationSec ?? 5) > (selectedModel?.minDuration ?? 5) ? (
                 <>
@@ -799,7 +777,7 @@ export default function Home() {
           )}
 
           {openPanel === "at" && (
-            <div className="absolute bottom-[76px] right-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl">
+            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] right-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl">
               <button type="button" className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm text-slate-200 hover:bg-white/5"
                 onClick={() => { setOpenPanel(null); if (!imageFile) { setError("先上传参考图，再用 @图片1 引用它"); inputRef.current?.click(); return; } setPrompt((p) => (p ? `${p} @图片1 ` : "@图片1 ")); document.getElementById("prompt-input")?.focus(); }}>
                 <span>@图片1<span className="block text-xs text-[#8FA3C0]">{imageFile ? "在提示词中引用已上传的参考图" : "尚未上传参考图，点此先上传"}</span></span>
@@ -847,19 +825,19 @@ export default function Home() {
               onClick={() => togglePanel("at")}
               className="flex min-h-11 items-center rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">@</button>
             <span className="ml-auto flex items-center gap-2 text-sm text-slate-200" title="本次消耗积分">
-              <span className="text-sky-300">✦</span>{selectedEnabled ? totalQuote : quote(modelId, duration, resolution)}
+              <span className="text-sky-300">✦</span>{totalQuote} 积分
               {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">已开放</span>}
             </span>
             <button type="button" onClick={handleGenerate} aria-busy={generating} aria-label="生成视频"
               disabled={generating}
               title={selectedEnabled ? "生成视频" : "登录后生成"}
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-semibold transition ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white hover:bg-[#3B82F6]"}`}>
-              {generating ? "…" : "↑"}
+              className={`flex min-h-12 flex-1 shrink-0 items-center justify-center gap-1 rounded-full px-5 text-[15px] font-semibold transition active:scale-[0.98] sm:flex-none ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white hover:bg-[#3B82F6]"}`}>
+              {generating ? "生成中…" : selectedEnabled ? `生成视频 · ${totalQuote} 积分` : `登录后生成 · ${totalQuote} 积分`}
             </button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8FA3C0]">
             <span>{selectedModel?.desc}</span>
-            <span>{prompt.length} / 500</span>
+            <span>{prompt.length} / 5000</span>
             <span>{selectedEnabled ? "先冻结积分，成功扣除，异常待核查 · 1 元 = 10 积分" : "已开放，登录后生成"}</span>
             <details className="w-full sm:w-auto">
               <summary className="cursor-pointer text-[#A9BCD6]">负面提示词</summary>
@@ -895,6 +873,61 @@ export default function Home() {
             )}
           </div>
         )}
+        {/* 右侧预览（桌面常驻 / 手机在创作坞下方） */}
+        <aside aria-label="预览与规格" className="rounded-3xl border border-[#22304D] bg-[#0E1626] p-4 lg:sticky lg:top-20">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-semibold">{status === "completed" && videoUrl ? "生成结果" : generating ? "生成进度" : "画幅预览"}</h3>
+            <span className="min-w-0 truncate text-xs text-[#8FA3C0]">{selectedModel?.name} · {aspect === "adaptive" ? "自适应" : aspect} · {resolution} · {duration}s</span>
+          </div>
+          {status === "completed" && videoUrl ? (
+            <button type="button" title="点击放大播放" onClick={() => setLightbox({ kind: "video", src: videoUrl })}
+              className="mt-3 block w-full cursor-zoom-in">
+              <video src={videoUrl} muted loop playsInline className="mx-auto max-h-[60vh] w-auto max-w-full rounded-xl bg-black object-contain" />
+            </button>
+          ) : preview ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={preview} alt="参考图大图预览" className="mx-auto mt-3 max-h-[52vh] w-auto max-w-full rounded-xl object-contain" />
+          ) : (
+            <div className="mt-3 grid h-44 place-items-center rounded-xl border border-dashed border-[#2A3A5C] bg-black/20 px-4 text-center text-sm text-[#8FA3C0] lg:h-72">
+              上传参考图后在这里预览<br />生成结果也会显示在这里
+            </div>
+          )}
+          <dl className="mt-3 grid grid-cols-2 gap-2 text-xs text-[#A9BCD6]">
+            <div className="rounded-xl bg-black/25 px-3 py-2">计费方式<br /><b className="text-sm text-slate-100">{billingMode === "second" ? "按秒生成" : "按次生成"}</b></div>
+            <div className="rounded-xl bg-black/25 px-3 py-2">本次消耗<br /><b className="text-sm text-sky-300">✦ {totalQuote} 积分</b>{count > 1 ? `（${count} 条）` : ""}</div>
+            <div className="rounded-xl bg-black/25 px-3 py-2">余额<br /><b className="text-sm text-slate-100">{user ? `${user.credits} 积分` : "登录后查看"}</b></div>
+            <div className="rounded-xl bg-black/25 px-3 py-2">状态<br /><b className="text-sm text-slate-100">{statusText}</b></div>
+          </dl>
+          <a href="#my-projects" className="mt-3 flex min-h-11 items-center justify-center rounded-xl bg-white/5 text-sm text-blue-300 hover:bg-white/10">最近生成 ↓</a>
+        </aside>
+        </div>
+      </section>
+
+      {/* VIDEO03 即梦风格：问候 + 模板卡 */}
+      <section className="mx-auto w-full max-w-[1120px] px-4 pt-6 md:px-6 md:pt-8 lg:px-8">
+        <h2 className="text-center text-2xl font-semibold tracking-wide md:text-[28px]">你好，想创作什么？</h2>
+        <div className="-mx-4 mt-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 md:mt-6">
+          {TEMPLATE_CARDS.map((card, i) => (
+            <article key={card.title} className="w-64 shrink-0 snap-start overflow-hidden rounded-2xl border border-[#22304D] bg-[#0E1626] sm:w-auto">
+              <div className="relative">
+                {hotPrompts[i]?.posterUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={hotPrompts[i].posterUrl} alt={card.title} loading="lazy" decoding="async" className="aspect-[16/10] w-full object-cover" />
+                ) : (
+                  <div className="flex aspect-[16/10] w-full items-center justify-center bg-slate-800 text-3xl">🎬</div>
+                )}
+                <span className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-xs text-white">▶</span>
+                <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/80 to-transparent p-3 pt-8">
+                  <h3 className="text-[15px] font-semibold text-white">{card.title}</h3>
+                  <button type="button" onClick={() => { setPrompt(card.prompt); setAspect(card.aspect); setDuration(card.duration); setError(null); document.getElementById("prompt-input")?.focus(); }}
+                    className="min-h-11 shrink-0 rounded-lg border border-white/50 px-3 py-1.5 text-sm text-white transition hover:bg-white/15">试一试</button>
+                </div>
+              </div>
+              <p className="p-3 text-[13px] leading-5 text-[#A9BCD6]">{card.desc}</p>
+            </article>
+          ))}
+        </div>
+        <p className="mt-4 text-center text-xs text-[#8FA3C0]" role="status" aria-live="polite">{statusText}</p>
       </section>
 
       {/* 创作精选：热门提示词网格 */}
@@ -995,6 +1028,17 @@ export default function Home() {
           ，付款后凭兑换码回本站兑换
         </footer>
       </section>
+      {/* 手机单手：底部常驻生成栏（避开底部导航与安全区） */}
+      <div className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 flex items-center gap-2 rounded-2xl border border-[#2A3A5C] bg-[#0F1A2E]/95 p-2 shadow-2xl backdrop-blur lg:hidden">
+        <button type="button" onClick={() => togglePanel("model")} className="min-h-11 min-w-0 flex-1 truncate rounded-xl px-2 text-left text-sm text-slate-100">
+          {selectedModel?.name}<span className="block truncate text-xs text-[#8FA3C0]">{aspect === "adaptive" ? "自适应" : aspect} · {resolution} · {duration}s · ✦{totalQuote}积分</span>
+        </button>
+        <button type="button" onClick={handleGenerate} disabled={generating} aria-busy={generating}
+          className={`min-h-12 shrink-0 rounded-xl px-5 font-semibold ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white active:scale-[0.98]"}`}>
+          {generating ? "生成中…" : "生成"}
+        </button>
+      </div>
+      <div aria-hidden="true" className="h-20 lg:hidden" />
       {lightbox && <Lightbox media={lightbox} onClose={() => setLightbox(null)} />}
     </main>
   );

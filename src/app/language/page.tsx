@@ -53,6 +53,11 @@ export default function LanguagePage() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stickBottom = useRef(true);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setModelMenu(false); setSidebarOpen(false); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const active = sessions.find((s) => s.id === activeId) ?? null;
   const msgs = useMemo(() => active?.msgs ?? [], [active]);
   const model = EVA_LLM_PUBLIC.find((m) => m.id === modelId) ?? null;
@@ -230,7 +235,7 @@ export default function LanguagePage() {
         className="mb-2 min-h-11 w-full rounded-xl border border-[#334764] bg-[#0E192B] px-3 text-sm text-[#EFF4FF] outline-none focus:border-[#9FC7FF]" />
       <div className="mb-2 flex flex-wrap gap-1.5">{families.map((f) => (
         <button key={f} type="button" onClick={() => setFamily(f)}
-          className={`min-h-9 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#9FC7FF] text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{f}</button>))}</div>
+          className={`min-h-11 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#9FC7FF] text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{f}</button>))}</div>
       <div className="overflow-y-auto pr-1">
         {!query && favorites.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">收藏</p>
           {favorites.map(byId).filter(Boolean).map((m) => modelRow(m!))}</>}
@@ -259,11 +264,11 @@ export default function LanguagePage() {
                 <button type="button" onClick={() => { setActiveId(s.id); setSidebarOpen(false); stickBottom.current = true; }}
                   className="min-h-11 flex-1 truncate text-left text-sm text-[#EFF4FF]">{s.pinned ? "📌 " : ""}{s.title}</button>
                 <button type="button" aria-label="置顶" onClick={() => patchSession(s.id, (x) => ({ ...x, pinned: !x.pinned }))}
-                  className="flex min-h-11 min-w-8 items-center justify-center text-xs text-[#9FACBF] hover:text-[#EFF4FF]">{s.pinned ? "取消置顶" : "置顶"}</button>
+                  className="flex min-h-11 min-w-11 items-center justify-center text-xs text-[#9FACBF] hover:text-[#EFF4FF]">{s.pinned ? "取消置顶" : "置顶"}</button>
                 <button type="button" aria-label="重命名" onClick={() => renameChat(s.id, s.title)}
-                  className="flex min-h-11 min-w-8 items-center justify-center text-xs text-[#9FACBF] hover:text-[#EFF4FF]">改名</button>
+                  className="flex min-h-11 min-w-11 items-center justify-center text-xs text-[#9FACBF] hover:text-[#EFF4FF]">改名</button>
                 <button type="button" aria-label="删除对话" onClick={() => deleteChat(s.id)}
-                  className="flex min-h-11 min-w-8 items-center justify-center text-xs text-red-300/80 hover:text-red-300">删除</button>
+                  className="flex min-h-11 min-w-11 items-center justify-center text-xs text-red-300/80 hover:text-red-300">删除</button>
               </div>))}
           </div>))}
         {histFiltered.length === 0 && <p className="px-2 py-4 text-sm text-[#9FACBF]">暂无历史对话</p>}
@@ -359,9 +364,9 @@ export default function LanguagePage() {
                   <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-[#1D2F4D] px-4 py-3 text-base leading-[1.7]">{m.content}</div>
                   <div className="mt-1 flex gap-1">
                     <button type="button" onClick={() => void copyText(m.content, `u${i}`)}
-                      className="min-h-9 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `u${i}` ? "已复制" : "复制"}</button>
+                      className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `u${i}` ? "已复制" : "复制"}</button>
                     <button type="button" onClick={() => { setEditingMsg(i); setEditText(m.content); }}
-                      className="min-h-9 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">编辑</button>
+                      className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">编辑</button>
                   </div></>)}
               </div>
             ) : (
@@ -370,13 +375,13 @@ export default function LanguagePage() {
                 <Markdown text={m.content} />
                 <div className="mt-2 flex flex-wrap gap-1">
                   <button type="button" onClick={() => void copyText(m.content, `a${i}`)}
-                    className="min-h-9 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `a${i}` ? "已复制" : "复制回复"}</button>
+                    className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `a${i}` ? "已复制" : "复制回复"}</button>
                   <button type="button" onClick={regenerate} disabled={busy}
-                    className="min-h-9 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5 disabled:opacity-40">重新生成</button>
+                    className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5 disabled:opacity-40">重新生成</button>
                   <a href={`/image?prompt=${encodeURIComponent(m.content.slice(0, 5000))}`}
-                    className="flex min-h-9 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到图片页</a>
+                    className="flex min-h-11 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到图片页</a>
                   <a href={`/?prompt=${encodeURIComponent(m.content.slice(0, 5000))}`}
-                    className="flex min-h-9 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到视频页</a>
+                    className="flex min-h-11 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到视频页</a>
                 </div>
               </div>
             ))}
