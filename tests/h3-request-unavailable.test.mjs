@@ -17,7 +17,7 @@ test("H3 per-request family open (Jordan 2026-12-28 all-open)", () => {
   const h3 = eva.EVA_REQUEST_CATALOG.filter((m) => /^h3[-_]/i.test(m.upstream));
   assert.ok(h3.length >= 13);
   for (const m of h3) assert.equal(eva.evaRequestUpstreamUnavailable(m.id), false, m.id);
-  const others = eva.EVA_REQUEST_CATALOG.filter((m) => !/^h3[-_]/i.test(m.upstream));
+  const others = eva.EVA_REQUEST_CATALOG.filter((m) => !/^h3[-_]/i.test(m.upstream) && !m.unavailable);
   for (const m of others) assert.equal(eva.evaRequestUpstreamUnavailable(m.id), false, m.id);
   assert.equal(eva.evaRequestUpstreamUnavailable("nope"), false);
 });
@@ -37,4 +37,17 @@ test("failed status keeps desensitized upstream reason visible in result area", 
   assert.match(page, /status === "failed" && error/);
   const status = readFileSync(new URL("../src/app/api/status/[id]/route.ts", import.meta.url), "utf8");
   assert.match(status, /failedError\(job\.reason\)/);
+});
+
+// 2026-12-29巡检: 5个按次上游ID从EVA pricing消失, 标暂不可用拒单不扣费。
+test("5 missing upstream models marked unavailable", () => {
+  const missing = ["seedance-2-6-flash-ac","seedance-2-5-special-ac","seedance-2-6-flash-limited-ac","happywan-special-ac","seedance-2-6-special-ac"];
+  for (const u of missing) {
+    assert.equal(eva.evaRequestUpstreamUnavailable(u), true, u);
+    assert.equal(eva.evaRequestUpstreamUnavailable("eva-req-" + u), true, u);
+  }
+  assert.equal(eva.EVA_REQUEST_CATALOG.filter((m) => m.unavailable).length, 5);
+  assert.equal(eva.EVA_REQUEST_CATALOG.length, 42);
+  const models = readFileSync(new URL("../src/lib/models.ts", import.meta.url), "utf8");
+  assert.match(models, /m\.unavailable \? "暂不可用" : "已开放"/);
 });
