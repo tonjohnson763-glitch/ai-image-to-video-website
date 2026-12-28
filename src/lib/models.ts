@@ -1,6 +1,7 @@
 import { EVA_CATALOG } from "./eva-catalog";
 import { EVA_REQUEST_CATALOG } from "./eva-request-catalog";
 import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "./eva-llm-catalog";
+import { supportsFirstLastFrame } from "./first-last-frame.ts";
 export { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG };
 // HappyWan 价格展示，实际冻结依据 D1 model_prices。
 
@@ -10,7 +11,7 @@ export interface VideoModel {
   family?: string; resolutions?: string[]; creditsPerSecond?: number;
   billing?: "second" | "request"; creditsByResolution?: Record<string, number>;
   resolution?: string; creditsPerSecondByResolution?: Record<string, number>;
-  maxDuration: string; audio: boolean;
+  maxDuration: string; audio: boolean; supportsFirstLastFrame?: boolean;
   minDuration: number; maxDurationSec: number; aspects: string[];
 }
 // Seedance 2.5 (per-request): any whole second 4-30, price per request
@@ -97,7 +98,7 @@ export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
   const byRes = Object.fromEntries(Object.entries(m.rates).map(([r,rate])=>[r, Math.round(rate*18*10000)/10000]));
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "second" as const,
-    desc: `EVA按秒 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 已开放`,
+    desc: `EVA按秒 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""} · 已开放`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
     credits5s: Math.max(0.1, Math.ceil(perSec * 50 - 1e-9) / 10), creditsPerSecond: perSec,
     resolution: res, creditsPerSecondByResolution: byRes,
     resolutions: Object.keys(m.rates),
@@ -113,7 +114,7 @@ export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
   const byRes = Object.fromEntries(Object.entries(m.prices).map(([r,price])=>[r, Math.max(0.1, Math.ceil(price*180 - 1e-9) / 10)]));
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "request" as const,
-    desc: `EVA按次 · ${Object.keys(m.prices).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按条计费时长不加价 · 已开放`,
+    desc: `EVA按次 · ${Object.keys(m.prices).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按条计费时长不加价${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""} · 已开放`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
     credits5s: byRes[res], creditsByResolution: byRes,
     resolution: res, resolutions: Object.keys(m.prices),
     maxDuration: `${m.minDuration}–${m.maxDurationSec} 秒`, audio: false,

@@ -58,6 +58,8 @@ type Job = {
 type Input = {
   imageBase64: string;
   imageMime: string;
+  lastImageBase64?: string;
+  lastImageMime?: string;
   prompt: string;
   negativePrompt?: string;
   resolution: string;
@@ -480,7 +482,10 @@ async function processEvaJob(env: Bindings, job: Job) {
     try {
       providerId = await adapter.submit({ ...input, modelId: job.model_id!,
         idempotencyKey: id,
-        ...(frameToken ? { imageUrl: `${origin}/api/frame/${id}?token=${frameToken}` } : {}) });
+        ...(frameToken ? { imageUrl: `${origin}/api/frame/${id}?token=${frameToken}`,
+          ...(input.lastImageBase64
+            ? { lastImageUrl: `${origin}/api/frame/${id}?token=${frameToken}&which=last` }
+            : {}) } : {}) });
     } catch (error) {
       if (isDefinitiveSubmitRejection(error)) return failRejected(env, id, error);
       const reason = uncertainReason("submit_uncertain", error);
