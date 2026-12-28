@@ -4,7 +4,7 @@ import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
 import { bindings } from "@/lib/paid-env";
-import { creditsToCostFen, refundOnce } from "@/lib/eva-budget";
+import { creditsToCostFen } from "@/lib/eva-budget";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
 import { yuanToMicro } from "@/lib/money.ts";
 import { evaImageModel, EVA_IMAGE_UNAVAILABLE, evaImageQuoteCredits, evaImageRealEnabled, evaImageSpecVerified } from "@/lib/eva-llm";
@@ -46,17 +46,28 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json(JSON.parse(String(existing.result_json)));
     if (existing.state === "failed_refunded")
       return NextResponse.json({ error: "上游调用失败，已退积分", code: "EVA_UPSTREAM_FAILED" }, { status: 502 });
+    if (existing.state === "refund_pending")
+      return NextResponse.json({ error: "退款待核对，请勿重复提交", code: "REFUND_PENDING" }, { status: 503 });
     const t = await db.prepare("SELECT id FROM image_tasks WHERE eva_call_id=?").bind(String(existing.id)).first<{ id: string }>().catch(() => null);
-    return NextResponse.json({ id: t?.id ?? null, status: "processing", images: [], pollAfterSeconds: 5 }, { status: 202 });
+    if (!t) return NextResponse.json({ error: "任务待核对，请勿重复提交" }, { status: 503 });
+    return NextResponse.json({ id: t.id, status: "processing", images: [], pollAfterSeconds: 5 }, { status: 202 });
   }
   const ref = "eva-img-" + crypto.randomUUID();
-  // One transaction (eva_calls trigger): test-limit + business budget
-  // + global budget + credit charge. Any abort = no charge at all.
+  const taskId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  // D1 batch rolls back both the budget/hold trigger and the task on error.
   try {
     const estMicro = yuanToMicro(evaImageModel(model)?.yuanPerImage ?? 0);
-    await db.prepare(`INSERT INTO eva_calls(id,user_id,business,model_id,idempotency_key,aspect,credits,reserved_cost_fen,request_fingerprint,estimated_cost_micro,created_at,updated_at)
-      VALUES(?,?,'image',?,?,?,?,?,?,?,?,?)`)
-      .bind(ref, user.id, model, idem, aspect, credits, creditsToCostFen(credits), fingerprint, estMicro, new Date().toISOString(), new Date().toISOString()).run();
+    await db.batch([
+      db.prepare(`INSERT INTO eva_calls(id,user_id,business,model_id,idempotency_key,aspect,credits,reserved_cost_fen,
+        request_fingerprint,estimated_cost_micro,created_at,updated_at,state,held_credits)
+        VALUES(?,?,'image',?,?,?,?,?,?,?,?,?,'held',?)`)
+        .bind(ref, user.id, model, idem, aspect, credits, creditsToCostFen(credits), fingerprint, estMicro, now, now, credits),
+      db.prepare(`INSERT INTO image_tasks
+        (id,prompt,aspect,speed,action,mode,status,images_json,error,user_id,eva_call_id,created_at,updated_at)
+        VALUES (?,?,?,?,'generate','eva','processing','[]',NULL,?,?,?,?)`)
+        .bind(taskId, prompt, aspect, modelName, user.id, ref, now, now),
+    ]);
   } catch (e) {
     const msg = String(e);
     if (msg.includes("UNIQUE") || msg.includes("unique")) return NextResponse.json({ error: "重复提交，已拦截未重复扣费", code: "duplicate" }, { status: 409 });
@@ -64,30 +75,14 @@ async function handlePOST(req: NextRequest) {
     if (msg.includes("budget")) return NextResponse.json({ error: "EVA 预算已用完，未扣积分", code: "EVA_BUDGET" }, { status: 429 });
     if (msg.includes("balance")) return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 });
     console.error(JSON.stringify({ event: "eva_image_insert_failed", error: msg.slice(0, 200) }));
-    return NextResponse.json({ error: "服务暂时不可用，未扣积分", code: "EVA_DB_UNAVAILABLE" }, { status: 503 });
+    return NextResponse.json({ error: "提交结果待确认，请使用原请求重试", code: "EVA_DB_UNAVAILABLE" }, { status: 503 });
   }
-  const taskId = crypto.randomUUID();
-  const now = new Date().toISOString();
-  try {
-    await db.prepare(`INSERT INTO image_tasks
-      (id,prompt,aspect,speed,action,mode,status,images_json,error,user_id,eva_call_id,created_at,updated_at)
-      VALUES (?,?,?,?,'generate','eva','processing','[]',NULL,?,?,?,?)`)
-      .bind(taskId, prompt, aspect, modelName, user.id, ref, now, now).run();
-  } catch {
-    const refunded = await refundOnce(db, user.id, ref, credits, model);
-    await db.prepare("UPDATE eva_calls SET state=?,error='record_write_failed',updated_at=? WHERE id=?")
-      .bind(refunded ? "failed_refunded" : "refund_pending", now, ref).run().catch(() => {});
-    return NextResponse.json({ error: "记录写入失败，未调用上游，已退积分", code: "RECORD_WRITE_FAILED" }, { status: 503 });
-  }
+  // A lost send acknowledgement can mean the consumer already started.
+  // The task is the durable outbox. Cron recovers it under the same claim.
   try {
     await bindings()!.WAN_QUEUE.send("eva-image:" + taskId);
   } catch {
-    const refunded = await refundOnce(db, user.id, ref, credits, model);
-    await db.prepare("UPDATE eva_calls SET state=?,error='queue_failed',updated_at=? WHERE id=?")
-      .bind(refunded ? "failed_refunded" : "refund_pending", now, ref).run().catch(() => {});
-    await db.prepare("UPDATE image_tasks SET status='failed',error='queue_failed',updated_at=? WHERE id=?")
-      .bind(now, taskId).run().catch(() => {});
-    return NextResponse.json({ error: "排队失败，已退积分", code: "QUEUE_FAILED" }, { status: 503 });
+    console.error(JSON.stringify({ event: "eva_image_dispatch_pending", taskId }));
   }
   return NextResponse.json({ id: taskId, status: "processing", images: [], credits,
     prompt, aspect, mode: "eva", model: modelName, createdAt: now, pollAfterSeconds: 5 }, { status: 202 });

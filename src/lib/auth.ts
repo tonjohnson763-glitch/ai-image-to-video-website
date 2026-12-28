@@ -32,6 +32,7 @@ export interface AuthUser {
 interface UserRow {
   id: string;
   email: string;
+  disabled?: number;
   password_hash: string;
   salt: string;
   credits: number;
@@ -116,6 +117,7 @@ export function ensureAuthSchema(): Promise<void> {
     if (!db || (await getDatabaseKind()) === "d1") return; // D1 schema changes are migration-only.
     const stmts = [
       "ALTER TABLE users ADD COLUMN email_verified_at TEXT",
+      "ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
       "ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1",
       "ALTER TABLE sessions ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1",
       `CREATE TABLE IF NOT EXISTS auth_tokens (
@@ -139,7 +141,7 @@ async function findUserByEmail(email: string): Promise<UserRow | null> {
   if (!db) return null;
   await ensureAuthSchema();
   return db
-    .prepare("SELECT id,email,password_hash,salt,credits,created_at,email_verified_at,auth_version FROM users WHERE email = ?")
+    .prepare("SELECT * FROM users WHERE email = ?")
     .bind(email)
     .first<UserRow>()
     .catch(() => null);
@@ -310,7 +312,7 @@ export async function loginUser(
   } else {
     ok = safeEqual(await hashPassword(password, row.salt), row.password_hash);
   }
-  if (!ok || !row) {
+  if (!ok || !row || row.disabled) {
     await rateRecordFailure(keys.pair, LOGIN_THRESHOLDS);
     await rateRecordFailure(keys.ipKey, IP_THRESHOLDS);
     return { error: "邮箱或密码错误", status: 401 };
@@ -459,8 +461,9 @@ export async function createSession(userId: string): Promise<string | null> {
   const db = await getDb();
   if (!db) return null;
   await ensureAuthSchema();
-  const user = await db.prepare("SELECT auth_version FROM users WHERE id=?")
-    .bind(userId).first<{ auth_version: number | null }>().catch(() => null);
+  const user = await db.prepare("SELECT * FROM users WHERE id=?")
+    .bind(userId).first<{ auth_version: number | null; disabled?: number }>().catch(() => null);
+  if (!user || user.disabled) return null;
   const token = randomHex(32);
   const now = new Date();
   const expires = new Date(now.getTime() + SESSION_DAYS * 24 * 3600 * 1000);
@@ -509,8 +512,7 @@ export async function getCurrentUser(req: Request): Promise<AuthUser | null> {
   await ensureAuthSchema();
   const row = await db
     .prepare(
-      `SELECT u.id,u.email,u.password_hash,u.salt,u.credits,u.created_at,
-              u.email_verified_at,u.auth_version
+      `SELECT u.*
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?
          AND COALESCE(s.auth_version,1) = COALESCE(u.auth_version,1)`,
@@ -518,7 +520,7 @@ export async function getCurrentUser(req: Request): Promise<AuthUser | null> {
     .bind(await sha256Hex(token), new Date().toISOString())
     .first<UserRow>()
     .catch(() => null);
-  return row ? toAuthUser(row) : null;
+  return row && !row.disabled ? toAuthUser(row) : null;
 }
 
 /**

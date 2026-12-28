@@ -11,9 +11,9 @@ test("SPEED-A 服务端轮询: processing重入队, 15/20/30秒自适应, Cron�
   assert.match(paid, /export function pollDelaySeconds/);
   assert.match(paid, /elapsed > 600 \? 30 : elapsed > 300 \? 20 : 15/);
   // xpivot + eva processing results re-queue instead of bare return
-  assert.equal((paid.match(/return requeuePoll\(env, job\)/g) ?? []).length, 2);
+  assert.equal((paid.match(/return requeuePoll\(env, job, due\)/g) ?? []).length, 3);
   // early messages re-queue for their due time (all three providers)
-  assert.equal((paid.match(/return requeueWhenDue\(env, job\)/g) ?? []).length, 3);
+  assert.equal((paid.match(/return requeueWhenDue\(env, job\)/g) ?? []).length, 4);
   assert.doesNotMatch(paid, /if \(!due\) return;/);
 });
 

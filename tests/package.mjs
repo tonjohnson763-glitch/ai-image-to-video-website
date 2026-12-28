@@ -121,6 +121,10 @@ const options = () => ({
       WAN_ADMISSION: defaultEntry ? "closed" : "open",
       ...(!defaultEntry && {
         APP_ORIGIN: "https://preview.example.invalid",
+        EVA_IMAGE_ENABLED:"true", EVA_IMAGE_ADMISSION:"open", EVA_IMAGE_API_KEY:"mock",
+        EVA_IMAGE_BUDGET_FEN:"100", EVA_IMAGE_MAX_REQUESTS:"10",
+        EVA_LLM_ENABLED:"true", EVA_LLM_ADMISSION:"open", EVA_LLM_API_KEY:"mock",
+        EVA_LLM_BUDGET_FEN:"100", EVA_LLM_MAX_REQUESTS:"10",
         DASHSCOPE_REGION: "cn-hongkong",
         DASHSCOPE_API_KEY: "mock",
         DASHSCOPE_WORKSPACE_ID: "ws-test",
@@ -139,6 +143,11 @@ const options = () => ({
     outboundService: async (req) => {
       if (defaultEntry) throw Error("unexpected egress");
       const url = new URL(req.url);
+      if (url.href === "https://api.eveapis.com/v1/images/generations")
+        return Response.json({data:[{b64_json:frame.toString("base64")}]});
+      if (url.href === "https://llm.eveapis.com/v1/chat/completions")
+        return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"usage":{"prompt_tokens":10,"completion_tokens":10}}\n\ndata: [DONE]\n\n',
+          {headers:{"content-type":"text/event-stream"}});
       if (url.origin === "https://video.invalid") {
         copies++;
         return new Response(movie, {
@@ -343,7 +352,6 @@ try {
     await request("/api/status/hw-unknown", 503, null, a);
     const demo = form();
     demo.set("mode", "demo");
-    demo.set("model", "seedance-2.5");
     const task = await (await request("/api/generate", 200, demo, a)).json();
     assert.equal(task.mode, "mock");
     await request("/api/status/" + task.id, 200, null, a);
@@ -381,6 +389,9 @@ async function paidFlow(a, b) {
     await new Promise((resolve) => process.on("SIGTERM", resolve));
   } else {
     const headers = { "idempotency-key": crypto.randomUUID() };
+    const switched = form();
+    switched.set("expectedUserId", "different-account");
+    await request("/api/generate", 409, switched, a, headers);
     const stale = form();
     stale.set("expectedCredits", "30");
     await request("/api/generate", 409, stale, a, headers);
@@ -468,6 +479,28 @@ async function paidFlow(a, b) {
     await trigger();
     await waitFor(third.id, "completed");
     assert.equal(posts, 3);
+    const image = {model:"eva-img-gemini-2.5-flash-image", prompt:"sunrise", aspect_ratio:"9:16"};
+    const imageKey = {"idempotency-key":crypto.randomUUID()};
+    const task = await (await request("/api/eva-image/generate",202,image,a,imageKey)).json();
+    for (let i=0; i<80; i++) {
+      if ((await first("SELECT status FROM image_tasks WHERE id=?",task.id)).status==="succeeded") break;
+      await sleep(250);
+    }
+    const replay = await (await request("/api/eva-image/generate",200,image,a,imageKey)).json();
+    assert.equal(replay.id,task.id);
+    assert.ok(Buffer.from(await (await request(replay.images[0],200,null,a)).arrayBuffer()).equals(frame));
+    const chat = await request("/api/eva-assistant/chat",200,
+      {model:"eva-llm-kimi-k3-1-pro-261024", message:"hello", stream:true},a,{"idempotency-key":crypto.randomUUID()});
+    assert.match(await chat.text(),/"done":true,"credits":0.1/);
+    assert.deepEqual(await first("SELECT credits,frozen FROM users WHERE email='localone@example.invalid'"),
+      {credits:74.3,frozen:0});
+    console.log("Local EVA image queue, delivery/replay and streamed token settlement OK");
+    const email = "localone@example.invalid";
+    await (await db()).prepare("UPDATE users SET disabled=1 WHERE email=?").bind(email).run();
+    await request("/api/auth/login",401,{ email, password });
+    await request("/api/eva-image/generate",401,image,a,imageKey);
+    await request("/api/generate",401,form(),a,headers);
+    console.log("Disabled account cannot log in or replay a paid generation with a previous cookie");
     console.log(
       "interrupted initial queue batch -> scheduled recovered queued order, 3 total submissions; duplicate cost confirmation delta 40",
     );

@@ -11,7 +11,7 @@ test("fullcheck: EVA job status/download/history chain", () => {
   assert.match(history, /t\.provider === "eva" \? "EVA"/);
   const page = read("src/app/page.tsx");
   assert.match(page, /taskId\.startsWith\("eva-"\)/);
-  assert.match(page, /lastId\.startsWith\("eva-"\)/);
+  assert.match(page, /batch\.current = videoBatch/);
 });
 
 test("fullcheck: MJ real path gated, mode counts EVA, no float tails", () => {
@@ -23,7 +23,7 @@ test("fullcheck: MJ real path gated, mode counts EVA, no float tails", () => {
 
 test("fullcheck: language billing, idempotency, timeouts, migration 0023", () => {
   const chat = read("src/app/api/eva-assistant/chat/route.ts");
-  assert.match(chat, /histChars/);
+  assert.match(chat, /billed_credits/);
   assert.match(chat, /Idempotency-Key/);
   assert.match(read("src/app/api/eva-image/generate/route.ts"), /Idempotency-Key/);
   const llm = read("src/lib/eva-llm.ts");

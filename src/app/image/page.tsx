@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RequestKeys, submitImage } from "@/lib/generation-client";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 
 interface ImgTask {
@@ -32,7 +33,7 @@ export default function ImagePage() {
   const [cloudHistory, setCloudHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const requestKey = useRef("");
+  const requests = useRef(new RequestKeys());
 
   useEffect(() => {
     fetch("/api/image/history").then(async r => {
@@ -69,26 +70,30 @@ export default function ImagePage() {
   async function generate() {
     if (!prompt.trim()) { setError("请填写提示词"); return; }
     setError(null); setBusy(true); setStatusText("提交中…");
-    try {
-      requestKey.current ||= crypto.randomUUID();
-      const r = await fetch("/api/eva-image/generate", {
-        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": requestKey.current },
-        body: JSON.stringify({ model: evaId, prompt: prompt.trim(), aspect_ratio: aspect }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (r.status < 500) requestKey.current = "";
-      if (r.status === 202 && d.id) {
-        setStatusText("生成中…");
-        poll(d.id, t => { setTask(t); setError(null); });
-        return;
-      }
-      if (r.ok && Array.isArray(d.images) && d.images.length) {
-        const t: ImgTask = { id: d.id, prompt: prompt.trim(), aspect, speed: d.model ?? EVA_IMAGE_PUBLIC.find(m => m.id === evaId)?.name ?? "eva", action: "generate",
-          mode: "eva", status: "succeeded", images: d.images, error: null,
-          createdAt: d.createdAt ?? new Date().toISOString(), demo: false };
-        setTask(t); remember(t); setError(null);
-      } else setError(d.error ?? "生成失败，未扣积分");
-    } catch { setError("网络出错，请稍后重试"); setBusy(false); setStatusText(null); }
+    await submitImage(async () => {
+      try {
+        const body = JSON.stringify({ model: evaId, prompt: prompt.trim(), aspect_ratio: aspect });
+        const intent = await requests.current.acquire("image", body);
+        const r = await fetch("/api/eva-image/generate", {
+          method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key },
+          body,
+        });
+        const d = await r.json().catch(() => ({}));
+        if ((r.ok && d.id) || d.code === "EVA_UPSTREAM_FAILED") intent.accept();
+        if (r.status === 202 && d.id) {
+          setStatusText("生成中…");
+          poll(d.id, t => { setTask(t); setError(null); });
+          return true;
+        }
+        if (r.ok && Array.isArray(d.images) && d.images.length) {
+          const t: ImgTask = { id: d.id, prompt: prompt.trim(), aspect, speed: d.model ?? EVA_IMAGE_PUBLIC.find(m => m.id === evaId)?.name ?? "eva", action: "generate",
+            mode: "eva", status: "succeeded", images: d.images, error: null,
+            createdAt: d.createdAt ?? new Date().toISOString(), demo: false };
+          setTask(t); remember(t); setError(null);
+        } else setError(d.error ?? "提交结果待确认，请先检查历史记录");
+      } catch { setError("网络出错，请使用相同内容重试"); }
+      return false;
+    }, () => { setBusy(false); setStatusText(null); });
   }
 
   async function upscale(index: number) {

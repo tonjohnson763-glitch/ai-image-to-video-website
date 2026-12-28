@@ -480,8 +480,10 @@ for (const reason of ["timeout", "lost", "malformed", "UNKNOWN", "missing url"])
         Response.json({ output: { task_status: "SUCCEEDED" } }),
       );
     mock.state = "UNKNOWN";
-    due();
-    await processJob(env, id);
+    for (let n = 0; n < 4; n++) {
+      due();
+      await processJob(env, id);
+    }
     await processJob(env, id);
     assert.equal(row(db).state, "unknown");
     assert.deepEqual(balances(), [425, 75]);
@@ -711,8 +713,11 @@ test("unknown can only recheck existing provider id, never POST again", async (t
   const { id } = await order(env, "a", key, input);
   await processJob(env, id);
   mock.state = "UNKNOWN";
-  due();
-  await processJob(env, id);
+  for (let n = 0; n < 4; n++) {
+    due();
+    await processJob(env, id);
+    assert.equal(row(db).state, n < 3 ? "polling" : "unknown");
+  }
   assert.ok((await adminAction(action(id, "wan-recheck"))).ok);
   mock.state = "SUCCEEDED";
   await processJob(env, id);
@@ -2039,4 +2044,33 @@ test("E-5.4A DB 0007: mode and admin degrade safely, no 500", async (t) => {
   assert.equal(o.xpivotStatus, "paused");
   assert.equal(o.databaseUpgradePending, true);
   assert.ok(!JSON.stringify(o).includes("xpivot-secret-sentinel"));
+});
+
+test("08/09 one transient query failure retries GET by provider id, then resumes the real cadence",async t=>{
+  const {env,db,balances,due,queue,calls,mock}=setup(t);
+  const {id}=await order(env,"a",key,input);
+  await processJob(env,id);
+  due();
+  globalThis.fetch.mock.mockImplementationOnce(async()=>{throw Error("transient timeout")});
+  await processJob(env,id);
+  assert.equal(row(db).state,"polling");
+  assert.equal(queue.at(-1)[1].delaySeconds,15);
+  assert.deepEqual(balances(),[425,75]);
+  mock.state="RUNNING";
+  for (const [age,seconds] of [[20,15],[301,20],[601,30]]) {
+    const now=row(db).created+age;
+    const clock=t.mock.method(Date,"now",()=>now*1000);
+    due();
+    await processJob(env,id);
+    assert.equal(queue.at(-1)[1].delaySeconds,seconds);
+    const wait=db.prepare("SELECT next_poll-unixepoch() s FROM wan_jobs").get().s;
+    assert.ok(wait>=seconds-1 && wait<=seconds);
+    clock.mock.restore();
+  }
+  mock.state="SUCCEEDED";
+  due();
+  await processJob(env,id);
+  assert.equal(row(db).state,"completed");
+  assert.equal(calls.filter(([,opts])=>opts.method==="POST").length,1);
+  assert.deepEqual(balances(),[425,0]);
 });

@@ -3,7 +3,8 @@ import { cleanExpired } from "./src/lib/retention";
 import app from "./.open-next/worker.js";
 export * from "./.open-next/worker.js";
 import { processJob, timeout } from "./src/lib/paid";
-import { processEvaImageJob } from "./src/lib/eva-image-job";
+import { reconcileCalls } from "./src/lib/eva-settlement";
+import { processEvaImageJob, recoverImages } from "./src/lib/eva-image-job";
 import { storageFromEnv } from "./src/lib/storage";
 // B2 default store; bound R2 VIDEOS overrides when present.
 function withStorage(env) {
@@ -46,21 +47,25 @@ const worker = {
     }
   },
   async scheduled(event, env) {
-    // Recover lost sends and flag ambiguous submissions without reordering.
-    const { results } = await env.DB.prepare(
-      `SELECT id FROM wan_jobs
-      WHERE (state IN ('sending','queued','polling','copying') AND coalesce(review_until,created+?)<=unixepoch())
-      OR (state IN ('polling','copying') AND next_poll<=unixepoch()-15)
-      OR (state='queued' AND created<=?-60) LIMIT 100`,
-    )
-      .bind(timeout, Math.floor(event.scheduledTime / 1000))
-      .all();
-    const bound = withStorage(env);
-    const imgs = await env.DB.prepare(
-      "SELECT id FROM image_tasks WHERE mode='eva' AND status='processing' AND created_at<=datetime('now','-2 minutes') LIMIT 20",
-    ).all().catch(() => ({ results: [] }));
-    await Promise.all([cleanExpired(bound), ...results.map(({ id }) => processJob(bound, id)),
-      ...imgs.results.map(({ id }) => processEvaImageJob(bound, id))]);
+    for (const [k, v] of Object.entries(env)) if (typeof v === "string") process.env[k] = v;
+    // Ledger reconciliation should also run when object storage is down.
+    const results = await Promise.allSettled([reconcileCalls(env.DB), recoverMedia(event, env)]);
+    for (const result of results) if (result.status === "rejected") throw result.reason;
   },
 };
 export default worker;
+
+async function recoverMedia(event, env) {
+  // Recover lost sends and flag ambiguous submissions without reordering.
+  const { results } = await env.DB.prepare(
+    `SELECT id FROM wan_jobs
+    WHERE (state IN ('sending','queued','polling','copying') AND coalesce(review_until,created+?)<=unixepoch())
+    OR (state IN ('polling','copying') AND next_poll<=unixepoch()-15)
+    OR (state='queued' AND created<=?-60) LIMIT 100`,
+  )
+    .bind(timeout, Math.floor(event.scheduledTime / 1000))
+    .all();
+  const bound = withStorage(env);
+  await Promise.all([cleanExpired(bound), ...results.map(({ id }) => processJob(bound, id)),
+    recoverImages(bound)]);
+}

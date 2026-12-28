@@ -30,9 +30,9 @@ const wrangler = () =>
       encoding: "utf8",
     },
   );
-assert.match(wrangler(), /0013_xpivot_models.sql.*✅/);
+assert.match(wrangler(), /0028_eva_settlement.sql.*✅/);
 assert.match(wrangler(), /No migrations to apply/);
-console.log("Wrangler local D1 0001–0013, second apply empty");
+console.log("Wrangler local D1 0001–0028, second apply empty");
 const bundle = await build({
   entryPoints: ["worker.js"],
   bundle: true,

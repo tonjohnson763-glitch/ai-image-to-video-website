@@ -37,7 +37,7 @@ test("idempotency strict + fingerprint + delivery_pending wiring",()=>{
  for(const f of ["src/app/api/eva-image/generate/route.ts","src/app/api/eva-assistant/chat/route.ts"]){
   const s=read(f)+(f.includes("eva-image")?read("src/lib/eva-image-job.ts"):"");
   assert.match(s,/validIdempotencyKey/); assert.match(s,/IDEMPOTENCY_KEY_REQUIRED/);
-  assert.match(s,/idempotency_conflict/); assert.match(s,/delivery_pending/);
+  assert.match(s,/idempotency_conflict/); assert.match(s, f.includes("eva-image") ? /refund_pending/ : /delivery_pending/);
   assert.doesNotMatch(s,/crypto\.randomUUID\(\).*idem|idem.*crypto\.randomUUID/);
  }
  for(const f of ["src/app/image/page.tsx","src/app/language/page.tsx","src/app/canvas/page.tsx"])

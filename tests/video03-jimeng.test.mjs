@@ -45,5 +45,5 @@ test("VIDEO03 保留计费与报价: 按秒/按次开关、清晰度积分、数
   assert.match(home, />按秒生成</); assert.match(home, />按次生成</); assert.doesNotMatch(home, /◎ 视频生成/);
     assert.match(home, /resolutionOptions\(modelId, duration\)/);
   assert.match(home, /const totalQuote/);
-  assert.match(home, /for \(let i = 0; i < count; i\+\+\)/);
+  assert.match(home, /videoBatch\(count,/);
 });

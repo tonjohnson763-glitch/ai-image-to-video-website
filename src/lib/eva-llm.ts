@@ -129,24 +129,31 @@ export async function* evaChatStream(modelId: string, messages: { role: string; 
   });
   if (!res.ok || !res.body) throw Error(`upstream ${res.status}`);
   const reader = res.body.getReader();
-  const dec = new TextDecoder();
+  const dec = new TextDecoder("utf-8", { fatal: true });
   let buf = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let i;
-    while ((i = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (data === "[DONE]") return;
-      try {
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) throw Error("stream_interrupted");
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (/^event:\s*error$/i.test(line)) throw Error("stream_error");
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") return;
         const j = JSON.parse(data);
-        const delta = j.choices?.[0]?.delta?.content ?? "";
-        if (delta) yield { delta: String(delta) };
+        const choice = j.choices?.[0];
+        if (j.error || (choice?.finish_reason && choice.finish_reason !== "stop"))
+          throw Error("stream_error");
+        const delta = choice?.delta?.content;
+        if (typeof delta === "string" && delta) yield { delta };
         if (j.usage) yield { usage: j.usage };
-      } catch { /* partial/non-JSON keepalive */ }
+      }
     }
+  } finally {
+    await reader.cancel().catch(() => {});
   }
 }

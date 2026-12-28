@@ -33,7 +33,7 @@ export function publicImageTask(t: ImageTask) {
   return {
     id: t.id, prompt: t.prompt, aspect: t.aspect, speed: t.speed,
     action: t.action, mode: t.mode,
-    status: t.status === "generating" ? "processing" : t.status,
+    status: (t.status === "generating" || t.status === "claimed") ? "processing" : t.status,
     images: t.images.map((img, i) => img.startsWith("b2:")
       ? `/api/image/download/${encodeURIComponent(t.id)}?index=${i}` : img), error: t.error, createdAt: t.createdAt,
     demo: t.mode === "mock",

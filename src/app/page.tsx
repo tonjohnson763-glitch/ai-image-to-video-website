@@ -8,6 +8,7 @@
 
 "use client";
 
+import { videoBatch } from "@/lib/generation-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CAMERA_MOTIONS,
@@ -181,7 +182,10 @@ export default function Home() {
     if (m?.provider === "eva") return videoCredits(id, seconds, res ?? resolution);
     return prices[id] ?? videoCredits(id, seconds, res);
   }
-  const requestKey = useRef("");
+  const pendingVideo = useRef<{ key: string; index: number; count: number; owner?: string } | null>(null);
+  const batch = useRef<ReturnType<typeof videoBatch> | null>(null);
+  const [batchLabel, setBatchLabel] = useState("");
+  useEffect(() => () => { batch.current?.stop(); }, []);
 
   const [generating, setGenerating] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -316,8 +320,11 @@ export default function Home() {
   useEffect(() => {
     if (!taskId || !generating) return;
     let stopped = false;
+    let checking = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
+      if (stopped || checking) return;
+      checking = true;
       try {
         const res = await fetch(`/api/status/${taskId}`);
         const data = (await res.json()) as {
@@ -332,16 +339,18 @@ export default function Home() {
           createdAt?: string;
           stageText?: string;
         };
+        if (stopped) return;
         if((taskId.startsWith("hw-")||taskId.startsWith("xp-")||taskId.startsWith("eva-")) && (data.status==="completed" || data.status==="failed"))
           void fetch("/api/auth/me").then(r=>r.json()).then(d=>handleAuthChange(d.user)).catch(()=>{});
         if(data.status==="unknown"){
+          batch.current?.stop();
           setStatus("unknown");setGenerating(false);setError("提交异常待核账，积分仍冻结，请勿重复提交");return;
         }
         if (data.status) setStatus(data.status);
         if (typeof data.progress === "number") setProgress(data.progress);
         if (data.stageText) setStageText(data.stageText);
         if (data.status === "completed") {
-          setGenerating(false); setToast({msg:"生成完成，可下载",kind:"info"});
+          stopped = true;
           if (data.videoUrl) {
             setVideoUrl(data.videoUrl);
             const item: HistoryItem = {
@@ -363,13 +372,17 @@ export default function Home() {
               });
             }
           }
+          if (batch.current?.complete(taskId)) return;
+          setGenerating(false); setToast({msg:"生成完成，可下载",kind:"info"});
         } else if (data.status === "failed") {
+          batch.current?.stop();
           setGenerating(false); setToast({msg:data.error ?? "生成失败，请重试",kind:"error"});
           setError(data.error ?? "生成失败，请重试");
         }
       } catch {
         // 网络抖动就等下一次轮询，不直接报错
       }
+      checking = false;
       if (!stopped) timer = setTimeout(tick, document.hidden ? 30000 : 8000);
     };
     timer = setTimeout(tick, 8000);
@@ -431,42 +444,45 @@ export default function Home() {
       return form;
     };
 
-    try {
-      // VIDEO03 生成数量 1–4：逐条提交（每条独立幂等键、独立扣费），
-      // 页面跟踪最后一条，其余在历史记录里查看。
-      let lastId = "";
-      let lastMode = "";
-      for (let i = 0; i < count; i++) {
-        requestKey.current ||= crypto.randomUUID();
-        const res = await fetch("/api/generate", { method: "POST", body: buildForm(),
-          headers:{"Idempotency-Key":requestKey.current}, signal: AbortSignal.timeout(60000) });
+    // Capture the quoted inputs for the entire batch. Never submit a later
+    // item while the previous order is pending, failed or under review.
+    const owner = userRef.current?.id;
+    // An acknowledgement lost on item 3 must resume at 3, never order
+    // another full batch. If quantity changed, only resolve the lost item.
+    const retry = pendingVideo.current?.owner === owner ? pendingVideo.current : null;
+    const first = retry ? (retry.count === count ? retry.index : count) : 1;
+    batch.current = videoBatch(count, async (index) => {
+      setBatchLabel(count > 1 ? `第 ${index}/${count} 条` : "");
+      setTaskId(null); setVideoUrl(null); setProgress(0); setStatus("queued");
+      try {
+        if (owner !== userRef.current?.id) throw Error("account changed");
+        const key = (index === first && retry) ? retry.key : crypto.randomUUID();
+        pendingVideo.current = { key, index, count, owner };
+        const form = buildForm();
+        if (owner) form.set("expectedUserId", owner);
+        const res = await fetch("/api/generate", { method: "POST", body: form,
+          headers:{"Idempotency-Key":key}, signal: AbortSignal.timeout(60000) });
         const data = (await res.json()) as { id?: string; error?: string; mode?: string };
-        if(res.status<500) requestKey.current="";
+        if (res.status < 500 && (data.id || !res.ok)) pendingVideo.current = null;
         if (!res.ok || !data.id) {
           setGenerating(false); setStatus(null);
-          setError(i > 0 ? `已提交 ${i} 条，第 ${i + 1} 条失败：${data.error ?? "提交失败"}` : (data.error ?? "提交失败，请重试"));
-          if (lastId) setTaskId(lastId);
-          return;
+          setError(`第 ${index} 条提交失败，后续已停止：${data.error ?? "请检查历史记录"}`);
+          return null;
         }
-        lastId = data.id;
-        lastMode = data.mode ?? "";
+        if (data.mode === "mock") {
+          const used = readQuotaUsed() + 1;
+          localStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used }));
+          setQuotaUsed(used);
+        }
+        setTaskId(data.id);
+        return data.id;
+      } catch {
+        setGenerating(false); setStatus(null);
+        setError(`第 ${index} 条提交结果待确认，后续已停止，请先查看历史记录`);
+        return null;
       }
-      if (lastId.startsWith("hw-") || lastId.startsWith("xp-") || lastId.startsWith("eva-") || lastMode === "bailian" || lastMode === "xpivot" || lastMode === "eva") {
-        setTaskId(lastId);
-        return;
-      }
-      // 提交成功才扣免费额度（按生成数量）
-      const used = readQuotaUsed() + count;
-      localStorage.setItem(
-        QUOTA_KEY,
-        JSON.stringify({ date: todayStr(), used }),
-      );
-      setQuotaUsed(used);
-      setTaskId(lastId);
-    } catch {
-      setGenerating(false); setStatus(null);
-      setError("提交超时或网络出错，未建单请重试");
-    }
+    }, first);
+    await batch.current.start();
   }
 
   const statusText = generating && !taskId ? "正在提交任务…"
@@ -688,7 +704,7 @@ export default function Home() {
                     className={`min-h-11 rounded-xl py-2.5 text-sm ${count === n ? "bg-white/15 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>{n}</button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-[#8FA3C0]">每条独立扣费，本次共 {totalQuote} 积分</p>
+              <p className="mt-2 text-xs text-[#8FA3C0]">逐条完成后再提交下一条，离开页面将停止后续提交。每条独立扣费，本次共 {totalQuote} 积分</p>
             </div>
           )}
           {openPanel === "duration" && (
@@ -831,7 +847,7 @@ export default function Home() {
                 <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-800" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
                   <div className="h-full bg-[#2563EB] transition-all" style={{ width: `${progress}%` }} />
                 </div>
-                {taskId && <p className="mt-2 text-xs text-[#8FA3C0]">任务号：{taskId}{count > 1 ? ` · 共提交 ${count} 条，其余在下方记录查看` : ""} · 真实生成通常 3-12 分钟，可离开页面稍后在记录查看</p>}
+                {taskId && <p className="mt-2 text-xs text-[#8FA3C0]">任务号：{taskId}{batchLabel ? ` · ${batchLabel}，请保持页面打开，离开后不再提交后续任务` : " · 真实生成通常 3-12 分钟，可稍后在记录查看"}</p>}
               </div>
             )}
             {status === "completed" && videoUrl && (
