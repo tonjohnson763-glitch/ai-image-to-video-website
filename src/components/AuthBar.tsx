@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { formatCredits } from "@/lib/credits";
 
 export interface AuthUserInfo {
   id: string;
@@ -150,7 +151,7 @@ export default function AuthBar({
           👤 {user.email}{user.emailVerified ? " ✓" : "（未验证）"}
         </span>
         <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-blue-300">
-          {user.credits} ⚡
+          {formatCredits(user.credits)} ⚡
         </span>
         {!user.emailVerified && (
           <button type="button" onClick={resendVerify} disabled={busy}

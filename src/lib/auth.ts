@@ -10,6 +10,7 @@
 //       blocked_until 期间不延长；另有 IP 维度计数（30次/15min→限15min）。
 // Turnstile：配了 TURNSTILE_SECRET_KEY 才校验，未配代码就绪但不阻断登录。
 
+import { roundCredits } from "@/lib/credits";
 import { getDb, getDatabaseKind } from "@/lib/db";
 import { enqueueMail, mailSendStats, siteUrl, type MailPurpose } from "@/lib/mail";
 
@@ -91,7 +92,7 @@ export function isValidEmail(email: string): boolean {
 
 function toAuthUser(row: UserRow): AuthUser {
   return {
-    id: row.id, email: row.email, credits: row.credits ?? 0,
+    id: row.id, email: row.email, credits: roundCredits(row.credits ?? 0),
     createdAt: row.created_at, emailVerified: Boolean(row.email_verified_at),
   };
 }
