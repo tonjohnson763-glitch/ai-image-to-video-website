@@ -622,7 +622,7 @@ export default function Home() {
                     className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-100">{m.name}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {modelEnabled[m.id] ? "已开放" : "待开启"}</span>
+                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {modelEnabled[m.id] ? "已开放" : m.desc.includes("上游暂不可用") ? "上游暂不可用" : "待开启"}</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>
@@ -821,6 +821,7 @@ export default function Home() {
             {status !== "completed" && (
               <div>
                 <p className="text-sm text-slate-200">{statusText}</p>
+                {status === "failed" && error && <p className="mt-2 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
                 <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-800" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
                   <div className="h-full bg-[#2563EB] transition-all" style={{ width: `${progress}%` }} />
                 </div>

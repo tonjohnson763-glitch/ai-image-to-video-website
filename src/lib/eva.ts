@@ -223,6 +223,16 @@ export function evaRequestModel(id?: string | null): EvaRequestModel | null {
 export function isEvaRequestModel(id?: string | null) {
   return typeof id === "string" && id.startsWith("eva-req-") && evaRequestModel(id) !== null;
 }
+// MiniMax H3 per-request lines (h3-*) rejected both real submits
+// 2026-12-28 (08:22 alias body, 08:31 minimal official body) with
+// HTTP 400 "Unsupported H3 parameters" via the 视频按次 key, while
+// EVA's route page for h3-reference binds the default group. Until a
+// default-group key / route spec is verified, mark the family
+// upstream-unavailable: server rejects before ordering, no charge.
+export function evaRequestUpstreamUnavailable(id?: string | null): boolean {
+  const m = evaRequestModel(id);
+  return Boolean(m && /^h3[-_]/i.test(m.upstream));
+}
 // Sale credits per request: cost ¥ x1.8, 1 yuan = 10 credits,
 // ceil to 0.1 credit, min 0.1.
 export function evaRequestQuoteCredits(m: EvaRequestModel, resolution: string): number | null {

@@ -11,7 +11,7 @@ import { order } from "@/lib/paid";
 import { ALL_VIDEO_MODELS } from "@/lib/models";
 import { routeModel } from "@/lib/provider-router";
 import { xpivotUnavailable } from "@/lib/xpivot";
-import { evaModel, evaSpecOk, evaUnavailable, evaRequestModel, evaRequestSpecOk, evaRequestUnavailable, isEvaRequestModel } from "@/lib/eva";
+import { evaModel, evaSpecOk, evaUnavailable, evaRequestModel, evaRequestSpecOk, evaRequestUnavailable, evaRequestUpstreamUnavailable, isEvaRequestModel } from "@/lib/eva";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
@@ -39,6 +39,8 @@ async function handlePOST(req: NextRequest) {
     const modelId = String(form.get("model") ?? "seedance-2.5");
     const modelDef = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
     if (!modelDef) return NextResponse.json({ error: "未知模型" }, { status: 400 });
+    if (evaRequestUpstreamUnavailable(modelId))
+      return NextResponse.json({ error: "该模型上游暂不可用，未扣积分", code: "EVA_REQUEST_NO_CHANNEL" }, { status: 503 });
 
     const evaReq = isEvaRequestModel(modelId);
     const fixed = routeModel(modelId)?.resolution ?? (modelDef.provider === "eva" ? (evaReq ? (evaRequestModel(modelId) && "720P" in evaRequestModel(modelId)!.prices ? "720P" : Object.keys(evaRequestModel(modelId)?.prices ?? {})[0]) : (evaModel(modelId) && "720P" in evaModel(modelId)!.rates ? "720P" : Object.keys(evaModel(modelId)?.rates ?? {})[0])) : modelId === "happywan-720" ? "720P" : "480P");
