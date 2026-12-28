@@ -91,7 +91,7 @@ test("01 image page unlocks after HTTP failures, network errors and successful r
   }
   const deps={"react/jsx-runtime":{jsx,jsxs:jsx},react:{useState,useRef:v=>useState({current:v})[0],useCallback:f=>f,useEffect:()=>{}},
     "@/lib/generation-client":client,"@/lib/eva-public-catalog":{EVA_IMAGE_PUBLIC:[{id:img.model,name:"mock",available:true}]},
-    "@/lib/shop":{CREDIT_SHOP_URL:"https://wzyp.cn/shop/ZAQ5SC0F"}};
+    "@/lib/shop":{CREDIT_SHOP_URL:"/buy"}};
   const mod={};
   Function("module","require",code)(mod,name=>deps[name]);
   function elements() {
