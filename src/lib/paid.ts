@@ -355,7 +355,7 @@ async function processXpivotJob(env: Bindings, job: Job) {
   } else if (job.state === "polling" || job.state === "copying") {
     const due = await db
       .prepare(
-        `UPDATE wan_jobs SET next_poll=unixepoch()+15 WHERE id=? AND state=?
+        `UPDATE wan_jobs SET next_poll=unixepoch()+75 WHERE id=? AND state=?
       AND next_poll<=unixepoch() RETURNING id`,
       )
       .bind(id, job.state)
@@ -458,7 +458,7 @@ async function processEvaJob(env: Bindings, job: Job) {
       WHERE id=? AND state='sending'`).bind(providerId, id).run();
   } else if (job.state === "polling" || job.state === "copying") {
     const due = await db.prepare(
-      `UPDATE wan_jobs SET next_poll=unixepoch()+15 WHERE id=? AND state=?
+      `UPDATE wan_jobs SET next_poll=unixepoch()+75 WHERE id=? AND state=?
       AND next_poll<=unixepoch() RETURNING id`).bind(id, job.state).first();
     if (!due) return requeueWhenDue(env, job);
     let result;
@@ -542,7 +542,7 @@ export async function processJob(env: Bindings, id: string) {
   } else if (job.state === "polling") {
     const due = await db
       .prepare(
-        `UPDATE wan_jobs SET next_poll=unixepoch()+15 WHERE id=? AND state='polling'
+        `UPDATE wan_jobs SET next_poll=unixepoch()+75 WHERE id=? AND state='polling'
       AND next_poll<=unixepoch() RETURNING id`,
       )
       .bind(id)
