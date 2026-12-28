@@ -26,6 +26,21 @@ export function evaModel(id?: string | null): EvaModel | null {
 export function isEvaModel(id?: string | null) {
   return typeof id === "string" && id.startsWith("eva-") && evaModel(id) !== null;
 }
+// EVA-VERIFY-01 (GPT 2026-12-28): only protocol-verified models may take
+// real paid submits. muse-video-2 verified against EVA public pricing
+// (groups default+视频按秒, ¥0.08/s, 720P 5s = ¥0.40, sale 7.2 credits)
+// and the official /v1/videos minimal body. Everything else stays
+// listed but server-rejected before ordering (no charge) until verified.
+// MiniMax H3 (per-second 5 + per-request family) paused entirely: both
+// real submits were rejected HTTP 400 "Unsupported H3 parameters".
+export const EVA_VERIFIED_VIDEO_MODELS = new Set(["eva-muse-video-2"]);
+export function evaVideoVerified(id?: string | null): boolean {
+  return Boolean(id && EVA_VERIFIED_VIDEO_MODELS.has(id));
+}
+export function evaUpstreamUnavailable(id?: string | null): boolean {
+  const m = evaModel(id);
+  return Boolean(m && (/^h3[-_]/i.test(m.upstream) || m.upstream.includes("H3")));
+}
 // Sale pricing: 1.8x purchase cost, 1 yuan = 10 credits.
 export function evaCreditsPerSecond(m: EvaModel, resolution: string): number | null {
   const rate = m.rates[resolution];
@@ -109,29 +124,52 @@ export function evaVideoBody(input: { prompt: string; imageBase64: string;
     || `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`;
   const aspect = input.aspect ?? "9:16";
   const resolution = input.resolution.replace(/P$/, "p");
-  if (/^h3[-_]/i.test(upstream) || upstream.includes("H3")) {
-    return {
-      model: upstream, prompt: input.prompt,
-      seconds: input.duration, resolution, aspect_ratio: aspect,
-      reference_images: [image],
-    };
-  }
-  return {
+  // One synonym only, one reference-material style only (official docs:
+  // same request uses a single reference field format). Fixed-duration
+  // lines (Veo) must not receive `seconds`.
+  const body: Record<string, unknown> = {
     model: upstream, prompt: input.prompt,
-    content: [
-      { type: "text", text: input.prompt },
-      { type: "image_url", image_url: { url: image }, role: "first_frame" },
-    ],
-    first_frame_image: image,
-    seconds: input.duration, duration: input.duration,
-    resolution,
-    aspect_ratio: aspect, ratio: aspect,
+    resolution, aspect_ratio: aspect,
+    reference_images: [image],
   };
+  if (!/^veo/i.test(upstream)) body.seconds = input.duration;
+  return body;
 }
 export type EvaSubmitInput = { modelId: string; imageBase64: string;
   imageMime: string; imageUrl?: string; idempotencyKey?: string;
   prompt: string; resolution: string; duration: number; aspect?: string };
 const mockVideo = new TextEncoder().encode("0000ftypisom");
+export async function downloadEvaContent(videoUrl: string, apiKey?: string): Promise<Uint8Array> {
+  if (evaMockEnabled()) {
+    if (videoUrl !== "mock://eva/video.mp4") throw Error("host");
+    return mockVideo;
+  }
+  if (!evaTransportEnabled() && !evaRequestKeyConfigured()) throw Error("disabled");
+  const url = evaDownloadUrl(videoUrl);
+  const isContent = url.hostname === "api.eveapis.com"
+    && /^\/v1\/videos\/[^/]+\/content$/.test(url.pathname);
+  const key = apiKey || process.env.EVA_API_KEY?.trim();
+  const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000),
+    ...(isContent && key ? { headers: { Authorization: `Bearer ${key}` } } : {}) });
+  if (res.status === 401 || res.status === 403 || res.status === 410) throw Error("expired");
+  if (res.status >= 300 && res.status < 400) throw Error("redirect");
+  const size = Number(res.headers.get("content-length"));
+  if (res.status !== 200 || res.redirected || !res.body
+    || !Number.isSafeInteger(size) || size < 12 || size > 32 * 1024 * 1024
+    || !/^video\/mp4(?:;|$)/i.test(res.headers.get("content-type") ?? ""))
+    throw Error("transfer");
+  const reader = res.body.getReader(), bytes = new Uint8Array(size);
+  let n = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (n + value.length > size) { await reader.cancel(); throw Error("oversize"); }
+    bytes.set(value, n); n += value.length;
+  }
+  if (n !== size || String.fromCharCode(...bytes.subarray(4, 8)) !== "ftyp")
+    throw Error("invalid mp4");
+  return bytes;
+}
 export const evaAdapter = {
   async submit(input: EvaSubmitInput): Promise<string> {
     const m = evaModel(input.modelId);
@@ -175,39 +213,17 @@ export const evaAdapter = {
     if (["completed", "succeeded", "success"].includes(status)) {
       const list = Array.isArray(data.data) ? data.data : [];
       const first = (list[0] ?? {}) as Record<string, unknown>;
-      const url = data.result_url ?? data.video_url ?? data.output_url ?? data.url ?? first.url ?? first.video_url;
-      if (typeof url !== "string" || !url) return { status: "unknown" as const };
-      evaDownloadUrl(url);
-      return { status: "completed" as const, videoUrl: url };
+      void first;
+      // Official gateway download: GET /v1/videos/{task_id}/content
+      // (24h retention), transferred to own B2 before settlement.
+      // Never trust/persist a direct CDN url from the query response.
+      return { status: "completed" as const,
+        videoUrl: `${evaBaseUrl()}/videos/${encodeURIComponent(providerId)}/content` };
     }
     return { status: "unknown" as const };
   },
   async download(videoUrl: string): Promise<Uint8Array> {
-    if (evaMockEnabled()) {
-      if (videoUrl !== "mock://eva/video.mp4") throw Error("host");
-      return mockVideo;
-    }
-    if (!evaTransportEnabled() && !evaRequestKeyConfigured()) throw Error("disabled");
-    const url = evaDownloadUrl(videoUrl);
-    const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000) });
-    if (res.status === 401 || res.status === 403 || res.status === 410) throw Error("expired");
-    if (res.status >= 300 && res.status < 400) throw Error("redirect");
-    const size = Number(res.headers.get("content-length"));
-    if (res.status !== 200 || res.redirected || !res.body
-      || !Number.isSafeInteger(size) || size < 12 || size > 32 * 1024 * 1024
-      || !/^video\/mp4(?:;|$)/i.test(res.headers.get("content-type") ?? ""))
-      throw Error("transfer");
-    const reader = res.body.getReader(), bytes = new Uint8Array(size);
-    let n = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (n + value.length > size) { await reader.cancel(); throw Error("oversize"); }
-      bytes.set(value, n); n += value.length;
-    }
-    if (n !== size || String.fromCharCode(...bytes.subarray(4, 8)) !== "ftyp")
-      throw Error("invalid mp4");
-    return bytes;
+    return downloadEvaContent(videoUrl, process.env.EVA_API_KEY?.trim());
   },
 };
 
@@ -308,14 +324,16 @@ export const evaRequestAdapter = {
     if (["completed", "succeeded", "success"].includes(status)) {
       const list = Array.isArray(data.data) ? data.data : [];
       const first = (list[0] ?? {}) as Record<string, unknown>;
-      const url = data.result_url ?? data.video_url ?? data.output_url ?? data.url ?? first.url ?? first.video_url;
-      if (typeof url !== "string" || !url) return { status: "unknown" as const };
-      evaDownloadUrl(url);
-      return { status: "completed" as const, videoUrl: url };
+      void first;
+      // Official gateway download: GET /v1/videos/{task_id}/content
+      // (24h retention), transferred to own B2 before settlement.
+      // Never trust/persist a direct CDN url from the query response.
+      return { status: "completed" as const,
+        videoUrl: `${evaBaseUrl()}/videos/${encodeURIComponent(providerId)}/content` };
     }
     return { status: "unknown" as const };
   },
   async download(videoUrl: string): Promise<Uint8Array> {
-    return evaAdapter.download(videoUrl);
+    return downloadEvaContent(videoUrl, process.env.EVA_REQUEST_API_KEY?.trim());
   },
 };

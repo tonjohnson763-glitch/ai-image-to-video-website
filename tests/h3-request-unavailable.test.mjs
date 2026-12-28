@@ -25,7 +25,7 @@ test("H3 per-request family marked upstream unavailable", () => {
 test("generate route rejects unavailable H3 before ordering, mode disables it", () => {
   const gen = readFileSync(new URL("../src/app/api/generate/route.ts", import.meta.url), "utf8");
   assert.match(gen, /evaRequestUpstreamUnavailable\(modelId\)/);
-  assert.match(gen, /EVA_REQUEST_NO_CHANNEL/);
+  assert.match(gen, /EVA_MODEL_PAUSED/);
   const mode = readFileSync(new URL("../src/app/api/mode/route.ts", import.meta.url), "utf8");
   assert.match(mode, /!evaRequestUpstreamUnavailable\(m\.id\)/);
   const models = readFileSync(new URL("../src/lib/models.ts", import.meta.url), "utf8");

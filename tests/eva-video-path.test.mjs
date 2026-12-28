@@ -40,12 +40,13 @@ test("EVA submit/query use official /v1/videos path and fields", async () => {
     const body = JSON.parse(calls[0].init.body);
     assert.equal(body.model, "muse-video-2");
     assert.equal(body.seconds, 5);
-    assert.equal(body.duration, 5);
+    assert.equal(body.duration, undefined);
     assert.equal(body.resolution, "720p");
     assert.equal(body.aspect_ratio, "9:16");
-    assert.equal(body.ratio, "9:16");
-    assert.equal(body.first_frame_image, "https://keylife.cyou/api/frame/x?token=y");
-    assert.equal(body.content[1].image_url.url, body.first_frame_image);
+    assert.equal(body.ratio, undefined);
+    assert.equal(body.first_frame_image, undefined);
+    assert.equal(body.reference_images.length, 1);
+    assert.equal(body.content, undefined);
     assert.equal(body.url, undefined);
     assert.equal(body.image, undefined);
 
@@ -60,7 +61,7 @@ test("EVA submit/query use official /v1/videos path and fields", async () => {
     });
     assert.equal(calls[2].url, "https://api.eveapis.com/v1/videos");
     const reqBody = JSON.parse(calls[2].init.body);
-    assert.match(reqBody.first_frame_image, /^data:image\/jpeg;base64,/);
+    assert.match(reqBody.reference_images[0], /^data:image\/jpeg;base64,/);
     await eva.evaRequestAdapter.query("t-2");
     assert.equal(calls[3].url, "https://api.eveapis.com/v1/videos/t-2");
   } finally {

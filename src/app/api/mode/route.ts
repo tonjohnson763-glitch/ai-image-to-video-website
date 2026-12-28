@@ -11,7 +11,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
 import { evaLlmPublicModels, evaImagePublicModels, evaLlmRealEnabled, evaImageRealEnabled } from "@/lib/eva-llm";
-import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable } from "@/lib/eva";
+import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified } from "@/lib/eva";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -86,9 +86,9 @@ async function handleGET(req: Request) {
     database: await hasDatabase(),
     xpivot25GenerationOpen: xpivotReadyAny,
     evaGenerationOpen: evaRealEnabled(),
-    evaModels: EVA_MODELS.map((m) => ({ ...m, enabled: evaRealEnabled() && access })),
+    evaModels: EVA_MODELS.map((m) => ({ ...m, enabled: evaRealEnabled() && access && evaVideoVerified(m.id) && !evaUpstreamUnavailable(m.id) })),
     evaRequestOpen: evaRequestRealEnabled(),
-    evaRequestModels: EVA_REQUEST_MODELS.map((m) => ({ ...m, enabled: evaRequestRealEnabled() && access && !evaRequestUpstreamUnavailable(m.id) })),
+    evaRequestModels: EVA_REQUEST_MODELS.map((m) => ({ ...m, enabled: evaRequestRealEnabled() && access && evaVideoVerified(m.id) && !evaRequestUpstreamUnavailable(m.id) })),
     evaLlmOpen: evaLlmRealEnabled(),
     evaLlmModels: evaLlmPublicModels(),
     evaImageOpen: evaImageRealEnabled(),

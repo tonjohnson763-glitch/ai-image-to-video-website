@@ -9,10 +9,10 @@ const src = readFileSync("src/lib/upstream-error.ts", "utf8");
 const paid = readFileSync("src/lib/paid.ts", "utf8");
 const catalog = readFileSync("src/lib/eva-catalog.ts", "utf8");
 
-test("definitive rejection: 4xx and no-channel 503 refund, generic 5xx stays unknown", () => {
+test("definitive rejection: plain 4xx refunds; 409/429/5xx stays unknown (EVA-FIX-01)", () => {
   assert.match(src, /isDefinitiveSubmitRejection/);
   assert.match(src, /status >= 400 && status < 500/);
-  assert.match(src, /model_not_found\|无可用渠道/);
+  assert.match(src, /\[408, 409, 425, 429\]/);
   // paid.ts: all three submit paths (xpivot/eva/happywan) auto-refund
   assert.equal((paid.match(/isDefinitiveSubmitRejection\(error\)\) return failRejected/g) || []).length, 3);
   assert.match(paid, /state='failed',manual_ref=\?,reason=\?/);
