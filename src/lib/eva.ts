@@ -192,18 +192,19 @@ export type EvaSubmitInput = { modelId: string; imageBase64: string;
   imageMime: string; imageUrl?: string; idempotencyKey?: string;
   prompt: string; resolution: string; duration: number; aspect?: string };
 const mockVideo = new TextEncoder().encode("0000ftypisom");
-export async function downloadEvaContent(videoUrl: string, apiKey?: string): Promise<Uint8Array> {
+async function downloadEvaContent(videoUrl: string, keyName: "EVA_API_KEY" | "EVA_REQUEST_API_KEY"): Promise<Uint8Array> {
   if (evaMockEnabled()) {
     if (videoUrl !== "mock://eva/video.mp4") throw Error("host");
     return mockVideo;
   }
-  if (!evaTransportEnabled() && !evaRequestKeyConfigured()) throw Error("disabled");
+  const key = process.env[keyName]?.trim();
+  if (!key) throw Error(`missing ${keyName}`);
+  if (keyName === "EVA_API_KEY" && !evaTransportEnabled()) throw Error("disabled");
   const url = evaDownloadUrl(videoUrl);
   const isContent = url.hostname === "api.eveapis.com"
     && /^\/v1\/videos\/[^/]+\/content$/.test(url.pathname);
-  const key = apiKey || process.env.EVA_API_KEY?.trim();
   const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60000),
-    ...(isContent && key ? { headers: { Authorization: `Bearer ${key}` } } : {}) });
+    ...(isContent ? { headers: { Authorization: `Bearer ${key}` } } : {}) });
   if (res.status === 401 || res.status === 403 || res.status === 410) throw Error("expired");
   if (res.status >= 300 && res.status < 400) throw Error("redirect");
   const size = Number(res.headers.get("content-length"));
@@ -276,7 +277,7 @@ export const evaAdapter = {
     return { status: "unknown" as const };
   },
   async download(videoUrl: string): Promise<Uint8Array> {
-    return downloadEvaContent(videoUrl, process.env.EVA_API_KEY?.trim());
+    return downloadEvaContent(videoUrl, "EVA_API_KEY");
   },
 };
 
@@ -387,6 +388,6 @@ export const evaRequestAdapter = {
     return { status: "unknown" as const };
   },
   async download(videoUrl: string): Promise<Uint8Array> {
-    return downloadEvaContent(videoUrl, process.env.EVA_REQUEST_API_KEY?.trim());
+    return downloadEvaContent(videoUrl, "EVA_REQUEST_API_KEY");
   },
 };

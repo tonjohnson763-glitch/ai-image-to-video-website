@@ -83,3 +83,32 @@ test("migration 0024 seeds eva_budget and claims in reserve trigger", () => {
   assert.match(sql, /UPDATE eva_budget SET consumed_fen=consumed_fen\+NEW\.reserved_cost_fen/);
   assert.match(sql, /NEW\.provider='eva' AND changes\(\)<>1/);
 });
+
+const contentUrl = "https://api.eveapis.com/v1/videos/task/content";
+for (const [adapter, keyName, expected] of [
+  [eva.evaAdapter, "EVA_API_KEY", "second"],
+  [eva.evaRequestAdapter, "EVA_REQUEST_API_KEY", "request"],
+]) {
+  test(`download uses only ${keyName}`, async (t) => {
+    const original = process.env;
+    t.after(() => { process.env = original; });
+    process.env = { ...original, EVA_ENABLED: "true", EVA_MOCK: "0",
+      EVA_BASE_URL: "", EVA_DOWNLOAD_HOSTS: "", EVA_API_KEY: " second ",
+      EVA_REQUEST_API_KEY: " request " };
+    const bytes = new TextEncoder().encode("0000ftyp0000");
+    const fetchMock = t.mock.method(globalThis, "fetch", async (_url, init) => {
+      assert.equal(init.headers.Authorization, "Bearer " + expected);
+      return new Response(bytes, { headers: {
+        "content-type": "video/mp4", "content-length": String(bytes.length),
+      } });
+    });
+    assert.deepEqual(await adapter.download(contentUrl), bytes);
+    assert.equal(fetchMock.mock.callCount(), 1);
+    for (const value of [undefined, "", "   "]) {
+      if (value === undefined) delete process.env[keyName];
+      else process.env[keyName] = value;
+      await assert.rejects(adapter.download(contentUrl), new RegExp("missing " + keyName));
+    }
+    assert.equal(fetchMock.mock.callCount(), 1);
+  });
+}
