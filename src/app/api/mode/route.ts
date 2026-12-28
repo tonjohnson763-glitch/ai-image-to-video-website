@@ -21,38 +21,76 @@ type PriceRow = {
   credits: number; enabled: number;
 };
 
-async function handleGET(req: Request) {
+// 2026-12-28 domestic speed test: /api/mode took ~1s because it ran five
+// sequential D1 round trips per request. The DB-derived snapshot (prices,
+// health pauses, test slots) changes rarely, so cache it in-isolate for
+// 30s and fetch the queries in parallel on a miss. Display may lag a
+// switch/price change by up to 30s; generation admission still re-checks
+// server-side per order. Per-user access is never cached.
+type ModeSnapshot = {
+  schemaReady: boolean;
+  prices: PriceRow[];
+  wanPaused: boolean;
+  xpivotPaused: boolean;
+  testEnabled: Set<string>;
+  database: boolean;
+};
+const SNAPSHOT_TTL_MS = 30_000;
+let snapshotCache: { db: unknown; at: number; value: ModeSnapshot } | null = null;
+
+// Test hook: production code never calls this; tests that mutate the DB
+// between requests use it to simulate cache expiry.
+export function __resetModeSnapshotCache() { snapshotCache = null; }
+
+async function modeSnapshot(): Promise<ModeSnapshot> {
   const env = resources();
   const db = env.DB;
+  // Keyed by the DB binding identity so a different database (tests,
+  // preview) never reads another database's snapshot.
+  if (snapshotCache && snapshotCache.db === db &&
+      Date.now() - snapshotCache.at < SNAPSHOT_TTL_MS) {
+    return snapshotCache.value;
+  }
   const schemaReady = db ? await paidSchemaReady(db).catch(() => false) : false;
   let prices: PriceRow[] = [];
   let wanPaused = true;
   let xpivotPaused = true;
-  if (db && schemaReady) {
-    try {
-      prices = (await db
-        .prepare("SELECT provider,model,resolution,credits,enabled FROM model_prices WHERE duration=5")
-        .bind()
-        .all<PriceRow>()).results;
-      wanPaused = (await db.prepare("SELECT paused FROM wan_health WHERE id=1").bind()
-        .first<{ paused: number }>())?.paused !== 0;
-      xpivotPaused = (await db.prepare("SELECT paused FROM xpivot_health WHERE id=1").bind()
-        .first<{ paused: number }>())?.paused !== 0;
-    } catch {
-      prices = [];
-    }
-  }
   // EVA-33: test-candidate availability comes from D1 (enabled row with
   // remaining slot), fail-closed when the table is unreadable.
   let testEnabled = new Set<string>();
   if (db && schemaReady) {
-    try {
-      const rows = (await db.prepare(
+    const settle = async <T,>(run: () => Promise<T>, fallback: T): Promise<T> => {
+      try { return await run(); } catch { return fallback; }
+    };
+    const [priceRows, wanRow, xpivotRow, testRows] = await Promise.all([
+      settle(async () => (await db.prepare(
+        "SELECT provider,model,resolution,credits,enabled FROM model_prices WHERE duration=5",
+      ).bind().all<PriceRow>()).results, [] as PriceRow[]),
+      settle(async () => db.prepare("SELECT paused FROM wan_health WHERE id=1").bind()
+        .first<{ paused: number }>(), null),
+      settle(async () => db.prepare("SELECT paused FROM xpivot_health WHERE id=1").bind()
+        .first<{ paused: number }>(), null),
+      settle(async () => (await db.prepare(
         "SELECT model_id FROM eva_test_limits WHERE business='video' AND enabled=1 AND consumed_requests<max_requests",
-      ).bind().all<{ model_id: string }>()).results;
-      testEnabled = new Set(rows.map((r) => r.model_id));
-    } catch { testEnabled = new Set(); }
+      ).bind().all<{ model_id: string }>()).results, [] as { model_id: string }[]),
+    ]);
+    prices = priceRows;
+    wanPaused = wanRow?.paused !== 0;
+    xpivotPaused = xpivotRow?.paused !== 0;
+    testEnabled = new Set(testRows.map((r) => r.model_id));
   }
+  const value: ModeSnapshot = {
+    schemaReady, prices, wanPaused, xpivotPaused, testEnabled,
+    database: await hasDatabase().catch(() => false),
+  };
+  snapshotCache = { db, at: Date.now(), value };
+  return value;
+}
+
+async function handleGET(req: Request) {
+  const env = resources();
+  const { schemaReady, prices, wanPaused, xpivotPaused, testEnabled, database } =
+    await modeSnapshot();
   const user = await getCurrentUser(req).catch(() => null);
   const access = paidAccessAllowed(user);
   // Per-model availability (E-5.3 P1-01): each real model is judged on its
@@ -96,7 +134,7 @@ async function handleGET(req: Request) {
       // for old clients. The Cloudflare production Secret is untouched.
       deepseek: false,
     },
-    database: await hasDatabase(),
+    database,
     xpivot25GenerationOpen: xpivotReadyAny,
     evaGenerationOpen: evaRealEnabled(),
     evaModels: !want("video") ? [] : EVA_MODELS.map((m) => ({ ...m,
