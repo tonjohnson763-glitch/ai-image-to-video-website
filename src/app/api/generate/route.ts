@@ -11,7 +11,7 @@ import { order } from "@/lib/paid";
 import { ALL_VIDEO_MODELS } from "@/lib/models";
 import { routeModel } from "@/lib/provider-router";
 import { xpivotUnavailable } from "@/lib/xpivot";
-import { evaModel, evaSpecOk, evaUnavailable, evaRequestModel, evaRequestSpecOk, evaRequestUnavailable, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified, isEvaRequestModel } from "@/lib/eva";
+import { evaModel, evaSpecOk, evaUnavailable, evaRequestModel, evaRequestSpecOk, evaRequestUnavailable, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoSpecVerified, evaVideoTestSpec, isEvaRequestModel } from "@/lib/eva";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
@@ -41,8 +41,6 @@ async function handlePOST(req: NextRequest) {
     if (!modelDef) return NextResponse.json({ error: "未知模型" }, { status: 400 });
     if (evaRequestUpstreamUnavailable(modelId) || evaUpstreamUnavailable(modelId))
       return NextResponse.json({ error: "该模型上游暂不可用，未扣积分", code: "EVA_MODEL_PAUSED" }, { status: 503 });
-    if (modelDef.provider === "eva" && !evaVideoVerified(modelId))
-      return NextResponse.json({ error: "该模型协议待核实，暂未开放真实生成，未扣积分", code: "EVA_MODEL_UNVERIFIED" }, { status: 503 });
 
     const evaReq = isEvaRequestModel(modelId);
     const fixed = routeModel(modelId)?.resolution ?? (modelDef.provider === "eva" ? (evaReq ? (evaRequestModel(modelId) && "720P" in evaRequestModel(modelId)!.prices ? "720P" : Object.keys(evaRequestModel(modelId)?.prices ?? {})[0]) : (evaModel(modelId) && "720P" in evaModel(modelId)!.rates ? "720P" : Object.keys(evaModel(modelId)?.rates ?? {})[0])) : modelId === "happywan-720" ? "720P" : "480P");
@@ -70,6 +68,13 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json(
         { error: flex25 ? "Seedance 2.5 支持 4–30 秒整数时长与所列画面比例" : "该模型仅支持固定 5 秒、9:16 / 16:9" },
         { status: 400 });
+    // Spec-level whitelist: verified exact spec, or a test-candidate
+    // exact spec (D1 eva_test_limits row must also be enabled, claimed
+    // atomically in the reserve trigger). Anything else 503 no charge.
+    if (modelDef.provider === "eva" &&
+      !evaVideoSpecVerified(modelId, resolution, durNum, aspectRaw) &&
+      !evaVideoTestSpec(modelId, resolution, durNum, aspectRaw))
+      return NextResponse.json({ error: "该模型/规格协议待核实，暂未开放真实生成，未扣积分", code: "EVA_MODEL_UNVERIFIED" }, { status: 503 });
     if (!prompt) {
       return NextResponse.json({ error: "请填写画面描述（提示词）" }, { status: 400 });
     }
@@ -216,6 +221,7 @@ async function handlePOST(req: NextRequest) {
           conflict: [409, "价格或请求已变更，请刷新确认"],
           budget: [429, "今日预算已用完"],
           balance: [402, "可用积分不足"],
+          unverified: [503, "该模型/规格未开放或本轮测试次数已用完，未扣积分"],
         };
         const [status, error] = errors[e instanceof Error ? e.message : ""] ?? [503, "提交异常，请重试"];
         return NextResponse.json({ error }, { status });

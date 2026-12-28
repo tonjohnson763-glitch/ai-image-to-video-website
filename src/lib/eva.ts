@@ -34,8 +34,36 @@ export function isEvaModel(id?: string | null) {
 // MiniMax H3 (per-second 5 + per-request family) paused entirely: both
 // real submits were rejected HTTP 400 "Unsupported H3 parameters".
 export const EVA_VERIFIED_VIDEO_MODELS = new Set(["eva-muse-video-2"]);
+// Spec-level whitelist (GPT first-success review): a model is verified
+// only for the exact spec that really succeeded (Muse2 720P/9:16/5s,
+// 2026-12-28, EVA actual ¥0.40). Other specs -> 503, no charge.
+// Test candidates: exact spec for one controlled real test each;
+// they stay blocked until their eva_test_limits row is enabled in D1
+// (migration 0025 seeds them enabled=0, max 1 request).
+export interface EvaVerifiedSpec { resolution: string; aspect: string; duration: number }
+export const EVA_VERIFIED_VIDEO_SPECS: Record<string, EvaVerifiedSpec> = {
+  "eva-muse-video-2": { resolution: "720P", aspect: "9:16", duration: 5 },
+};
+// Jordan 2026-12-28: test these four classes first (Muse variants
+// deferred). Verified in EVA public pricing 2026-12-28: SD2.5/SD2.6
+// 官转 line P groups [视频按次,default] (our per-request key hits),
+// HappyWan/Kling4.5 groups [视频按秒,default] (per-second key hits).
+export const EVA_TEST_VIDEO_SPECS: Record<string, EvaVerifiedSpec> = {
+  "eva-req-seedance-2-5-request-line-p": { resolution: "720P", aspect: "9:16", duration: 5 },
+  "eva-req-seedance-2-6-request-line-p": { resolution: "720P", aspect: "9:16", duration: 5 },
+  "eva-happywan": { resolution: "480P", aspect: "9:16", duration: 4 },
+  "eva-kling-4-5-preview-a": { resolution: "480P", aspect: "9:16", duration: 3 },
+};
 export function evaVideoVerified(id?: string | null): boolean {
   return Boolean(id && EVA_VERIFIED_VIDEO_MODELS.has(id));
+}
+export function evaVideoSpecVerified(id: string, resolution: string, duration: number, aspect: string): boolean {
+  const s = EVA_VERIFIED_VIDEO_SPECS[id];
+  return Boolean(s && s.resolution === resolution && s.duration === duration && s.aspect === aspect);
+}
+export function evaVideoTestSpec(id: string, resolution: string, duration: number, aspect: string): boolean {
+  const s = EVA_TEST_VIDEO_SPECS[id];
+  return Boolean(s && s.resolution === resolution && s.duration === duration && s.aspect === aspect);
 }
 export function evaUpstreamUnavailable(id?: string | null): boolean {
   const m = evaModel(id);
@@ -132,6 +160,14 @@ export function evaVideoBody(input: { prompt: string; imageBase64: string;
     resolution, aspect_ratio: aspect,
     reference_images: [image],
   };
+  // Family minimal-body rules (EVA pricing descriptions 2026-12-28):
+  // Seedance 官转 line P: first-frame aspect only "auto".
+  // Kling 4.5: first_frame field, omit ratio/aspect with an image.
+  if (/^seedance-2-[56]-request-line-p$/.test(upstream)) body.aspect_ratio = "auto";
+  if (/^kling-4\.5/.test(upstream)) {
+    delete body.aspect_ratio; delete body.reference_images;
+    body.first_frame = image;
+  }
   if (!/^veo/i.test(upstream)) body.seconds = input.duration;
   return body;
 }
