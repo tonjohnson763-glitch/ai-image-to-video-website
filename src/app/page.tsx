@@ -143,7 +143,8 @@ export default function Home() {
   const [prompt, setPrompt] = useState(() =>
     typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("prompt") ?? ""));
   const [negativePrompt, setNegativePrompt] = useState(DEFAULT_NEGATIVE_PROMPT);
-  const [camera, setCamera] = useState(CAMERA_MOTIONS[1].name);
+  // 默认不指定运镜：不自动往提示词拼运镜词，用户主动选择才加。
+  const [camera, setCamera] = useState("不指定运镜");
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<LightboxMedia | null>(null);
