@@ -182,7 +182,7 @@ export async function order(
         ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
       ).bind(id, user, key, fingerprint, storedRes, input.duration, input.aspect ?? "9:16",
         input.duration, credits, costFen, reserved, reserved, 2000,
-        route.priceModel, req ? "per_request" : "per_second", costFen, m.upstream, input.prompt.slice(0, 500))
+        route.priceModel, req ? "per_request" : "per_second", costFen, m.upstream, input.prompt.slice(0, 5000))
         .first<Job>();
     } catch (error) {
       for (const code of ["budget", "paused", "concurrency", "unverified"])
@@ -213,7 +213,7 @@ export async function order(
         WHERE model=? AND resolution=? AND duration=5 AND (? IS NULL OR credits=?)
         ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
       )
-        .bind(id, user, key, fingerprint, input.duration, input.aspect ?? "9:16", input.duration, route.provider, input.prompt.slice(0, 500), route.priceModel, input.resolution, expected ?? null, expected ?? null)
+        .bind(id, user, key, fingerprint, input.duration, input.aspect ?? "9:16", input.duration, route.provider, input.prompt.slice(0, 5000), route.priceModel, input.resolution, expected ?? null, expected ?? null)
         .first<Job>();
     } catch (error) {
       for (const code of ["budget", "paused", "concurrency"])

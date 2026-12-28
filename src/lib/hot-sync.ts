@@ -96,7 +96,7 @@ export async function syncHotPromptsIfStale(force = false): Promise<HotSyncResul
       const code = item.id!;
       const curated = CURATED_CODES.has(code);
       const fallback = HOT_PROMPTS_FALLBACK.find((h) => h.code === code);
-      const prompt = (item.text ?? "").slice(0, 500);
+      const prompt = (item.text ?? "").slice(0, 5000);
       const blocked = moderatePrompt(`${item.title_zh ?? ""} ${prompt}`).blocked;
       if (blocked) result.blocked += 1;
       const poster = curated

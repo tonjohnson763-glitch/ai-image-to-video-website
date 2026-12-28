@@ -276,7 +276,7 @@ export default function Home() {
   }, []);
 
   function applyHotPrompt(item: HotPrompt) {
-    setPrompt(item.prompt.slice(0, 500));
+    setPrompt(item.prompt.slice(0, 5000));
     setDuration(Math.min(30, Math.max(4, item.duration || 10)));
     setAspect(item.aspect || "9:16");
     if (item.modelId && ALL_VIDEO_MODELS.some((m) => m.id === item.modelId)) { setModelId(item.modelId); setBillingMode(billingModeOf(item.modelId)); }
@@ -435,7 +435,7 @@ export default function Home() {
     const referenceSuffix = REFERENCE_MODES.find((m) => m.name === referenceMode)?.suffix ?? "";
     const colorSuffix = COLOR_PRESETS.find((c) => c.name === colorPreset)?.suffix ?? "";
     const styleSuffix = STYLE_PRESETS.find((s) => s.name === stylePreset)?.suffix ?? "";
-    const finalPrompt = (prompt.trim() + referenceSuffix + colorSuffix + styleSuffix + cameraSuffix).slice(0, 500);
+    const finalPrompt = (prompt.trim() + referenceSuffix + colorSuffix + styleSuffix + cameraSuffix).slice(0, 5000);
     const buildForm = () => {
       const form = new FormData();
       form.append("image", imageFile);
@@ -601,7 +601,7 @@ export default function Home() {
             <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickFile(e.target.files?.[0])} />
             <textarea
               id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
-              maxLength={500} rows={3}
+              maxLength={5000} rows={3}
               placeholder="上传一张参考图，输入画面描述；点 @ 可插入 @图片1 引用参考图。例如：@图片1 中的人物在雪地里旋转跳舞，裙摆展开。"
               className="min-h-[84px] w-full resize-none bg-transparent p-1 text-base leading-relaxed outline-none placeholder:text-[#8FA3C0] md:text-[15px]"
             />
