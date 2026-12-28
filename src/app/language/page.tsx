@@ -1,80 +1,163 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EVA_LLM_PUBLIC } from "@/lib/eva-public-catalog";
+import { EVA_LLM_PUBLIC, type EvaLlmPublicModel } from "@/lib/eva-public-catalog";
 import { modelLimit } from "@/lib/model-limits";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
+import Markdown from "@/components/Markdown";
 import { userStorageKey } from "@/lib/user-storage";
+import {
+  SESSIONS_KEY, PREFS_KEY, LEGACY_KEY, titleFromText, newSession,
+  parseSessions, migrateLegacy, groupSessions, parsePrefs, touchRecent,
+  type ChatMsg, type ChatSession,
+} from "@/lib/language-chat";
 
-// EVA-03 语言页：39 个 EVA 语言模型，搜索/系列筛选/切换、多轮对话、
-// 提示词优化/脚本/分镜预设，可发送到图片/视频页。开关默认关闭，
-// 关闭时发送返回未开启提示、不扣积分；价格未核实模型不开放收费。
+// 语言页 V2.0：ChatGPT 式多模型对话工作台。业务逻辑不变（原 API、
+// 积分冻结结算、Idempotency-Key、SSE/JSON 兼容、账号隔离）。
 const PRESETS = [
   { label: "提示词优化", text: "把下面这段视频提示词优化成首尾帧描述，保留主体、服装、场景和运镜：\n" },
   { label: "脚本创作", text: "帮我写一个 30 秒短视频脚本，包含分镜、台词和运镜，主题是：\n" },
   { label: "分镜生成", text: "把下面这个故事拆成分镜表，每镜包含景别、动作、时长和画面描述：\n" },
   { label: "文案创作", text: "帮我写一段短视频发布文案，简洁有吸引力，主题是：\n" },
 ];
-
-interface Msg { role: "user" | "assistant"; content: string }
-const CHAT_KEY = "language-chat-v1"; // suffixed per account via userStorageKey
-function readChat(userId: string | null): Msg[] {
-  try {
-    const p = JSON.parse(localStorage.getItem(userStorageKey(CHAT_KEY, userId)) ?? "[]");
-    return Array.isArray(p) ? p.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string") : [];
-  } catch { return []; }
-}
+const saleText = (m: EvaLlmPublicModel) => m.creditsPerCall !== null
+  ? `${m.creditsPerCall} ⚡/次`
+  : m.priceKnown ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token` : "价格待核实";
 
 export default function LanguagePage() {
+  const [user, setUser] = useState<AuthUserInfo | null>(null);
+  const userId = user?.id ?? null;
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeId, setActiveId] = useState<string>("");
   const [modelId, setModelId] = useState(EVA_LLM_PUBLIC.find((m) => m.available)?.id ?? EVA_LLM_PUBLIC[0]?.id ?? "");
-  const [query, setQuery] = useState("");
-  const [family, setFamily] = useState("全部");
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [recent, setRecent] = useState<string[]>([]);
   const [input, setInput] = useState("");
-  const [msgs, setMsgs] = useState<Msg[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [user, setUser] = useState<AuthUserInfo | null>(null);
-  const pendingRequest = useRef<{key: string; text: string; model: string; messages: Msg[]} | null>(null);
-  // Account isolation: conversation is stored per account; switching or
-  // logging out loads only the current account's chat (guest when logged out).
-  const userId = user?.id ?? null;
+  const [notice, setNotice] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [modelMenu, setModelMenu] = useState(false);
+  const [query, setQuery] = useState("");
+  const [family, setFamily] = useState("全部");
+  const [histQuery, setHistQuery] = useState("");
+  const [editingMsg, setEditingMsg] = useState<number | null>(null);
+  const [editText, setEditText] = useState("");
+  const [showBottom, setShowBottom] = useState(false);
+  const [copiedAt, setCopiedAt] = useState<string | null>(null);
+  const pendingRequest = useRef<{ key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const loadedFor = useRef<string | null | undefined>(undefined);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const stickBottom = useRef(true);
+
+  const active = sessions.find((s) => s.id === activeId) ?? null;
+  const msgs = useMemo(() => active?.msgs ?? [], [active]);
+  const model = EVA_LLM_PUBLIC.find((m) => m.id === modelId) ?? null;
+
+  // Load per-account sessions/prefs; migrate legacy v1 read-only.
   useEffect(() => {
     if (loadedFor.current === userId) return;
     loadedFor.current = userId;
-    pendingRequest.current = null; setError(null); setInput("");
-    setMsgs(readChat(userId));
+    pendingRequest.current = null; setError(null); setInput(""); setBusy(false);
+    let list: ChatSession[] = [];
+    try {
+      list = parseSessions(localStorage.getItem(userStorageKey(SESSIONS_KEY, userId))) ?? [];
+      if (!list.length) list = migrateLegacy(localStorage.getItem(userStorageKey(LEGACY_KEY, userId)));
+      const prefs = parsePrefs(localStorage.getItem(userStorageKey(PREFS_KEY, userId)));
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- load per-account local data on account change
+      setFavorites(prefs.favorites); setRecent(prefs.recent);
+      if (prefs.modelId && EVA_LLM_PUBLIC.some((m) => m.id === prefs.modelId)) setModelId(prefs.modelId);
+      setInput(localStorage.getItem(userStorageKey("language-draft-v2", userId)) ?? "");
+    } catch { /* storage unavailable */ }
+    if (!list.length) list = [newSession()];
+    setSessions(list); setActiveId(list[0].id);
   }, [userId]);
   useEffect(() => {
+    if (loadedFor.current !== userId || !sessions.length) return;
+    try { localStorage.setItem(userStorageKey(SESSIONS_KEY, userId), JSON.stringify(sessions.slice(0, 100))); } catch { /* ignore */ }
+  }, [sessions, userId]);
+  useEffect(() => {
     if (loadedFor.current !== userId) return;
-    try { localStorage.setItem(userStorageKey(CHAT_KEY, userId), JSON.stringify(msgs.slice(-50))); } catch { /* 忽略 */ }
-  }, [msgs, userId]);
+    try {
+      localStorage.setItem(userStorageKey(PREFS_KEY, userId), JSON.stringify({ modelId, favorites, recent }));
+      localStorage.setItem(userStorageKey("language-draft-v2", userId), input);
+    } catch { /* ignore */ }
+  }, [modelId, favorites, recent, input, userId]);
 
-  const families = useMemo(
-    () => ["全部", ...Array.from(new Set(EVA_LLM_PUBLIC.map((m) => m.family)))], []);
-  const models = [...EVA_LLM_PUBLIC].sort((a, b) => Number(b.available ?? false) - Number(a.available ?? false)).filter((m) =>
-    (family === "全部" || m.family === family) &&
-    m.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const model = EVA_LLM_PUBLIC.find((m) => m.id === modelId) ?? null;
-  const lastAssistant = [...msgs].reverse().find((m) => m.role === "assistant")?.content ?? "";
+  // Auto-grow input (max 8 lines) + auto-scroll only when stuck to bottom.
+  useEffect(() => {
+    const el = inputRef.current; if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 8 * 27) + "px";
+  }, [input, msgs.length]);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && stickBottom.current) el.scrollTop = el.scrollHeight;
+  }, [msgs, busy]);
 
-  async function send() {
-    const text = input.trim();
-    if (!text || busy) return;
+  function patchSession(id: string, fn: (s: ChatSession) => ChatSession) {
+    setSessions((prev) => prev.map((s) => (s.id === id ? fn(s) : s)));
+  }
+  function createChat() {
+    const s = newSession();
+    setSessions((prev) => [s, ...prev]); setActiveId(s.id);
+    setInput(""); setError(null); setSidebarOpen(false); stickBottom.current = true;
+  }
+  function deleteChat(id: string) {
+    if (!window.confirm("删除这个对话？删除后无法恢复。")) return;
+    setSessions((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      if (!next.length) { const s = newSession(); setActiveId(s.id); return [s]; }
+      if (id === activeId) setActiveId(next[0].id);
+      return next;
+    });
+  }
+  function renameChat(id: string, title: string) {
+    const t = window.prompt("重命名对话", title)?.trim();
+    if (t) patchSession(id, (s) => ({ ...s, title: t.slice(0, 60) }));
+  }
+  function pickModel(id: string) {
+    setModelId(id); setRecent((r) => touchRecent(r, id)); setModelMenu(false);
+  }
+  async function copyText(text: string, mark: string) {
+    try { await navigator.clipboard.writeText(text); setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); } catch { /* ignore */ }
+  }
+
+  async function send(rawText?: string, baseMsgs?: ChatMsg[]) {
+    const text = (rawText ?? input).trim();
+    if (!text || busy || !active) return;
+    const sessionId = active.id;
+    const ownerAtSend = userId;
     const previous = pendingRequest.current;
-    const intent = previous && previous.text === text && previous.model === modelId ? previous :
-      { key: crypto.randomUUID(), text, model: modelId, messages: [...msgs, { role: "user" as const, content: text }] };
+    const intent = previous && previous.text === text && previous.model === modelId && previous.sessionId === sessionId ? previous
+      : { key: crypto.randomUUID(), text, model: modelId, sessionId,
+          messages: [...(baseMsgs ?? msgs), { role: "user" as const, content: text, ts: Date.now() }] };
     pendingRequest.current = intent;
     const next = intent.messages;
-    setMsgs(next); setInput(""); setError(null); setBusy(true);
+    const modelName = model?.name ?? modelId;
+    patchSession(sessionId, (s) => ({
+      ...s, msgs: next, updatedAt: Date.now(),
+      title: s.msgs.length === 0 ? titleFromText(text) : s.title,
+    }));
+    if (rawText === undefined) setInput("");
+    setError(null); setBusy(true); stickBottom.current = true;
+    const ac = new AbortController(); abortRef.current = ac;
+    const writeAssistant = (content: string) => {
+      if (loadedFor.current !== ownerAtSend) return; // account switched: never write into another account
+      patchSession(sessionId, (s) => ({ ...s, updatedAt: Date.now(), msgs: [...next, { role: "assistant", content, model: modelName, ts: Date.now() }] }));
+    };
     try {
       const r = await fetch("/api/eva-assistant/chat", {
-        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key },
+        method: "POST", signal: ac.signal,
+        headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key },
         body: JSON.stringify({ model: modelId, message: text, messages: next, stream: true }),
       });
       if (r.ok && r.body && (r.headers.get("content-type") ?? "").includes("text/event-stream")) {
-        let terminal = false;
-        let acc = ""; const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+        let terminal = false; let acc = "";
+        const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
         for (;;) {
           const { done, value } = await reader.read(); if (done) break;
           buf += dec.decode(value, { stream: true });
@@ -83,7 +166,7 @@ export default function LanguagePage() {
             const line = chunk.split("\n").find((l) => l.startsWith("data:"));
             if (!line) continue;
             try { const d = JSON.parse(line.slice(5));
-              if (d.delta) { acc += d.delta; setMsgs([...next, { role: "assistant", content: acc }]); }
+              if (d.delta) { acc += d.delta; writeAssistant(acc); }
               if (d.done || d.error) terminal = true;
               if (d.done || d.code === "EVA_UPSTREAM_FAILED") pendingRequest.current = null;
               if (d.error) setError(d.error);
@@ -95,81 +178,219 @@ export default function LanguagePage() {
         const d = await r.json().catch(() => ({}));
         if (r.status === 401) { pendingRequest.current = null; setError("请先登录后发送，未扣积分"); openAuth("login"); }
         if (r.ok || d.code === "EVA_UPSTREAM_FAILED" || (r.status < 500 && r.status !== 409)) pendingRequest.current = null;
-        if (r.ok && d.text) setMsgs([...next, { role: "assistant", content: String(d.text) }]);
-        else setError(d.error ?? "结果待核对，请勿重复提交");
+        if (r.ok && d.text) writeAssistant(String(d.text));
+        else if (r.status !== 401) setError(d.error ?? "结果待核对，请勿重复提交");
       }
-    } catch { setError("连接中断，请用原内容查询，避免重复提交"); }
-    setBusy(false);
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") setNotice("已停止接收。服务端可能已生成并计费，请在余额中核对，勿重复提交。");
+      else setError("连接中断，请用原内容查询，避免重复提交");
+    }
+    abortRef.current = null; setBusy(false);
+  }
+  function regenerate() {
+    const lastUserIdx = [...msgs].map((m, i) => (m.role === "user" ? i : -1)).filter((i) => i >= 0).pop();
+    if (lastUserIdx === undefined || busy) return;
+    if (!window.confirm("重新生成属于新的生成请求，可能再次扣除积分，确定继续？")) return;
+    pendingRequest.current = null;
+    void send(msgs[lastUserIdx].content, msgs.slice(0, lastUserIdx));
+  }
+  function resendEdited() {
+    if (editingMsg === null || busy) return;
+    if (!window.confirm("编辑后重新发送可能产生新的积分费用，确定继续？")) return;
+    const idx = editingMsg; const text = editText;
+    setEditingMsg(null); pendingRequest.current = null;
+    void send(text, msgs.slice(0, idx));
   }
 
-  return <main className="min-h-screen bg-[#0A1222] text-slate-100">
-    <div className="mx-auto max-w-5xl px-4 py-8 md:px-6 lg:px-8">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div>
-      <p className="text-xs tracking-[0.3em] text-blue-400">LANGUAGE / 语言助手</p>
-      <h1 className="mt-1 text-3xl font-bold">语言助手</h1>
-      <p className="mt-1 text-sm text-slate-400">
-        EVA 语言模型 39 个，用于提示词优化、脚本与分镜创作、文案和自由对话。
-        按量模型先冻结预计额度，按实际用量结算并退回差额。单次最低 0.1 积分。
-        积分不足可<a href={CREDIT_SHOP_URL} className="text-blue-400 hover:underline">购买积分</a>，付款后凭兑换码回首页兑换。
-      </p></div><AuthBar user={user} onAuthChange={setUser} /></div>
+  const families = useMemo(() => ["全部", ...Array.from(new Set(EVA_LLM_PUBLIC.map((m) => m.family)))], []);
+  const filtered = EVA_LLM_PUBLIC.filter((m) =>
+    (family === "全部" || m.family === family) &&
+    (m.name.toLowerCase().includes(query.trim().toLowerCase()) || m.family.toLowerCase().includes(query.trim().toLowerCase())));
+  const byId = (id: string) => EVA_LLM_PUBLIC.find((m) => m.id === id);
+  const histFiltered = sessions.filter((s) => !histQuery.trim() || s.title.toLowerCase().includes(histQuery.trim().toLowerCase())
+    || s.msgs.some((m) => m.content.toLowerCase().includes(histQuery.trim().toLowerCase())));
+  const isMobile = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
 
-      <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
-        <h2 className="mb-3 font-semibold">选择模型</h2>
-        <input value={query} onChange={(e) => setQuery(e.target.value)}
-          placeholder="搜索模型名" aria-label="搜索模型"
-          className="mb-3 min-h-11 w-full rounded-xl border border-white/10 bg-slate-900 px-3 text-sm outline-none focus:border-blue-400" />
-        <div className="mb-3 flex flex-wrap gap-2">{families.map((f) => (
-          <button key={f} type="button" onClick={() => setFamily(f)}
-            className={`min-h-11 rounded-full px-3 py-1.5 text-xs ${family === f ? "bg-blue-500 text-white" : "bg-slate-800"}`}>{f}</button>))}</div>
-        <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-          {models.map((m) => (
-            <button key={m.id} type="button" onClick={() => setModelId(m.id)}
-              className={`min-h-11 rounded-xl border p-3 text-left ${modelId === m.id ? "border-blue-400 bg-blue-400/10" : "border-white/10 bg-slate-900"}`}>
-              <span className="font-medium">{m.name}</span>
-              <span className="mt-1 block text-xs text-slate-400">
-                {m.family} · {m.creditsPerCall !== null
-                  ? `${m.creditsPerCall} ⚡/次`
-                  : m.priceKnown
-                    ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token`
-                    : "已开放"} · 可用
-              </span>
-            </button>))}
-          {models.length === 0 && <p className="text-sm text-slate-400">没有匹配的模型</p>}
-        </div>
-      </section>
-
-      <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
-        <div className="mb-3 flex flex-wrap gap-2">{PRESETS.map((p) => (
-          <button key={p.label} type="button" onClick={() => setInput(p.text)}
-            className="min-h-11 rounded-full bg-slate-800 px-4 py-2 text-sm">{p.label}</button>))}</div>
-        {msgs.length > 0 && <div className="mb-4 space-y-3">
-          {msgs.map((m, i) => (
-            <div key={i} className={`rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap ${m.role === "user" ? "ml-8 bg-blue-500/15" : "mr-8 bg-slate-900"}`}>
-              <span className="mb-1 block text-xs text-slate-500">{m.role === "user" ? "我" : (model?.name ?? "助手")}</span>
-              {m.content}
-            </div>))}
-        </div>}
-        <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={4} maxLength={4000}
-          placeholder="输入问题，例如：帮我把这段视频提示词优化成首尾帧描述"
-          className="w-full resize-none rounded-xl border border-white/10 bg-slate-900 p-3 text-base outline-none focus:border-blue-400" />
-        {modelLimit(modelId) && <p className="mt-1 text-xs text-slate-400">模型限制：{modelLimit(modelId)}</p>}
-        <button type="button" onClick={send} disabled={busy || !input.trim()}
-          className="mt-4 min-h-11 w-full rounded-xl bg-blue-500 py-3 font-semibold text-white disabled:bg-slate-700 disabled:text-slate-400">
-          {busy ? "发送中…" : `发送 · ${model?.name ?? ""} · ${model?.priceKnown ? "已开放" : "已开放"}`}</button>
-        {error && <p className="mt-3 rounded-lg bg-blue-500/15 px-3 py-2 text-sm text-blue-200">{error}</p>}
-        {msgs.length > 0 && <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" onClick={() => { setMsgs([]); setError(null); pendingRequest.current = null; }}
-            className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">清空对话</button>
-          {lastAssistant && <button type="button" onClick={() => { void navigator.clipboard.writeText(lastAssistant).catch(() => {}); }}
-            className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">复制回复</button>}
-        </div>}
-        {lastAssistant && <div className="mt-4 flex flex-wrap gap-2">
-          <a href={`/image?prompt=${encodeURIComponent(lastAssistant.slice(0, 5000))}`}
-            className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">发送到图片页</a>
-          <a href={`/?prompt=${encodeURIComponent(lastAssistant.slice(0, 5000))}`}
-            className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">发送到视频页</a>
-        </div>}
-      </section>
+  const modelRow = (m: EvaLlmPublicModel) => (
+    <div key={m.id} className={`flex items-center gap-2 rounded-xl px-3 py-2 transition hover:bg-white/5 ${modelId === m.id ? "bg-[#9FC7FF]/10" : ""}`}>
+      <button type="button" onClick={() => pickModel(m.id)} className="min-h-11 flex-1 text-left">
+        <span className="block text-sm font-medium text-[#EFF4FF]">{m.name} <span className="text-xs text-emerald-300">可用</span></span>
+        <span className="block text-xs text-[#9FACBF]">{m.family} · {m.creditsPerCall !== null ? "按次计费" : "按 Token 计费"} · {saleText(m)}</span>
+        {modelLimit(m.id) && <span className="block text-xs text-[#9FACBF]/80">{modelLimit(m.id)}</span>}
+      </button>
+      <button type="button" aria-label={favorites.includes(m.id) ? "取消收藏" : "收藏模型"}
+        onClick={() => setFavorites((f) => f.includes(m.id) ? f.filter((x) => x !== m.id) : [m.id, ...f])}
+        className="flex min-h-11 min-w-11 items-center justify-center text-lg text-[#9FC7FF] active:scale-95">
+        {favorites.includes(m.id) ? "★" : "☆"}</button>
     </div>
+  );
+  const modelPanel = (
+    <div className="flex max-h-[70vh] flex-col">
+      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
+        className="mb-2 min-h-11 w-full rounded-xl border border-[#334764] bg-[#0E192B] px-3 text-sm text-[#EFF4FF] outline-none focus:border-[#9FC7FF]" />
+      <div className="mb-2 flex flex-wrap gap-1.5">{families.map((f) => (
+        <button key={f} type="button" onClick={() => setFamily(f)}
+          className={`min-h-9 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#9FC7FF] text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{f}</button>))}</div>
+      <div className="overflow-y-auto pr-1">
+        {!query && favorites.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">收藏</p>
+          {favorites.map(byId).filter(Boolean).map((m) => modelRow(m!))}</>}
+        {!query && recent.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">最近使用</p>
+          {recent.map(byId).filter(Boolean).map((m) => modelRow(m!))}</>}
+        <p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">全部模型（{EVA_LLM_PUBLIC.length}）</p>
+        {filtered.map(modelRow)}
+        {filtered.length === 0 && <p className="px-3 py-4 text-sm text-[#9FACBF]">没有匹配的模型</p>}
+      </div>
+    </div>
+  );
+  const sidebar = (
+    <div className="flex h-full flex-col bg-[#0E192B]">
+      <div className="p-3">
+        <button type="button" onClick={createChat}
+          className="min-h-11 w-full rounded-xl bg-[#9FC7FF] font-semibold text-[#0B1321] transition hover:brightness-110 active:scale-[0.98]">＋ 新建对话</button>
+        <input value={histQuery} onChange={(e) => setHistQuery(e.target.value)} placeholder="搜索历史对话" aria-label="搜索历史对话"
+          className="mt-2 min-h-11 w-full rounded-xl border border-[#334764] bg-[#0B1321] px-3 text-sm text-[#EFF4FF] outline-none focus:border-[#9FC7FF]" />
+      </div>
+      <div className="flex-1 overflow-y-auto px-2 pb-3">
+        {groupSessions(histFiltered).map(({ group, items }) => (
+          <div key={group}>
+            <p className="px-2 pb-1 pt-3 text-xs text-[#9FACBF]">{group}</p>
+            {items.map((s) => (
+              <div key={s.id} className={`group flex items-center gap-1 rounded-xl px-2 transition hover:bg-white/5 ${s.id === activeId ? "bg-[#9FC7FF]/10" : ""}`}>
+                <button type="button" onClick={() => { setActiveId(s.id); setSidebarOpen(false); stickBottom.current = true; }}
+                  className="min-h-11 flex-1 truncate text-left text-sm text-[#EFF4FF]">{s.pinned ? "📌 " : ""}{s.title}</button>
+                <button type="button" aria-label="置顶" onClick={() => patchSession(s.id, (x) => ({ ...x, pinned: !x.pinned }))}
+                  className="flex min-h-11 min-w-8 items-center justify-center text-xs text-[#9FACBF] hover:text-[#EFF4FF]">{s.pinned ? "取消置顶" : "置顶"}</button>
+                <button type="button" aria-label="重命名" onClick={() => renameChat(s.id, s.title)}
+                  className="flex min-h-11 min-w-8 items-center justify-center text-xs text-[#9FACBF] hover:text-[#EFF4FF]">改名</button>
+                <button type="button" aria-label="删除对话" onClick={() => deleteChat(s.id)}
+                  className="flex min-h-11 min-w-8 items-center justify-center text-xs text-red-300/80 hover:text-red-300">删除</button>
+              </div>))}
+          </div>))}
+        {histFiltered.length === 0 && <p className="px-2 py-4 text-sm text-[#9FACBF]">暂无历史对话</p>}
+      </div>
+    </div>
+  );
+  const composer = (
+    <div className="w-full">
+      <div className="rounded-[24px] border border-[#334764] bg-[#152237] p-2 shadow-lg transition focus-within:border-[#9FC7FF]">
+        <textarea ref={inputRef} value={input} maxLength={4000} rows={1}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="输入问题，或描述你想要的画面…"
+          aria-label="输入问题"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !isMobile) {
+              e.preventDefault(); void send();
+            }
+          }}
+          className="max-h-[216px] w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-base leading-[1.7] text-[#EFF4FF] outline-none placeholder:text-[#9FACBF]" />
+        <div className="flex items-center justify-between gap-2 px-1 pb-1">
+          <span className="truncate text-xs text-[#9FACBF]">
+            {model?.name} · {model ? saleText(model) : ""}{user ? ` · 余额 ${user.credits} ⚡` : ""}
+            {" · "}<a href={CREDIT_SHOP_URL} className="text-[#9FC7FF] hover:underline">购买积分</a>
+            {input.length > 3500 ? ` · ${input.length}/4000` : ""}
+          </span>
+          {busy
+            ? <button type="button" onClick={() => abortRef.current?.abort()} aria-label="停止接收"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-400/90 text-sm font-bold text-white transition active:scale-95">■</button>
+            : <button type="button" onClick={() => void send()} disabled={!input.trim()} aria-label="发送"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#9FC7FF] text-lg font-bold text-[#0B1321] transition hover:brightness-110 active:scale-95 disabled:opacity-30">↑</button>}
+        </div>
+      </div>
+      {model && modelLimit(model.id) && <p className="mt-1 px-2 text-xs text-[#9FACBF]/80">模型限制：{modelLimit(model.id)}</p>}
+    </div>
+  );
+
+  return <main className="flex h-[100dvh] bg-[#0B1321] text-[#EFF4FF] md:pl-16">
+    <style>{`@keyframes lang-fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+      @keyframes lang-breathe{0%,100%{opacity:.35}50%{opacity:1}}
+      .lang-msg{animation:lang-fade .2s ease both}.lang-breathe{animation:lang-breathe 1.2s ease-in-out infinite}
+      .lang-menu{animation:lang-fade .18s ease both}`}</style>
+    {/* Desktop sidebar */}
+    {!sidebarCollapsed && <aside className="hidden w-64 shrink-0 border-r border-[#334764]/60 transition-all duration-200 md:block">{sidebar}</aside>}
+    {/* Mobile drawer */}
+    {sidebarOpen && <div className="fixed inset-0 z-40 md:hidden">
+      <button type="button" aria-label="关闭历史" className="absolute inset-0 bg-black/60" onClick={() => setSidebarOpen(false)} />
+      <aside className="lang-menu absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-[#334764]">{sidebar}</aside>
+    </div>}
+    <section className="relative flex min-w-0 flex-1 flex-col pb-[calc(60px+env(safe-area-inset-bottom))] md:pb-0">
+      <header className="relative z-20 flex items-center gap-2 border-b border-[#334764]/60 px-3 py-2">
+        <button type="button" aria-label="历史对话" onClick={() => { if (window.innerWidth < 768) setSidebarOpen(true); else setSidebarCollapsed((v) => !v); }}
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-lg text-[#9FACBF] transition hover:bg-white/5 active:scale-95">☰</button>
+        <div className="relative">
+          <button type="button" onClick={() => setModelMenu((v) => !v)}
+            className="flex min-h-11 items-center gap-1 rounded-xl px-3 font-semibold transition hover:bg-white/5 active:scale-[0.98]">
+            {model?.name ?? "选择模型"} <span className="text-xs text-[#9FACBF]">▾</span></button>
+          {modelMenu && <div className="lang-menu fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border border-[#334764] bg-[#0E192B] p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl md:absolute md:inset-x-auto md:bottom-auto md:left-0 md:top-full md:mt-1 md:w-[420px] md:rounded-2xl md:pb-3">
+            {modelPanel}</div>}
+        </div>
+        <span className="hidden text-xs text-[#9FACBF] sm:block">{EVA_LLM_PUBLIC.length} 个模型</span>
+        <div className="ml-auto"><AuthBar user={user} onAuthChange={setUser} /></div>
+      </header>
+      {modelMenu && <button type="button" aria-label="关闭模型菜单" className="fixed inset-0 z-10 cursor-default" onClick={() => setModelMenu(false)} />}
+
+      {msgs.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4">
+          <h1 className="lang-msg mb-6 text-center text-3xl font-bold">今天想创作什么？</h1>
+          <div className="w-full max-w-[800px]">{composer}</div>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">{PRESETS.map((p) => (
+            <button key={p.label} type="button" onClick={() => { setInput(p.text); inputRef.current?.focus(); }}
+              className="min-h-11 rounded-full border border-[#334764] bg-[#152237] px-4 text-sm transition hover:border-[#9FC7FF] active:scale-95">{p.label}</button>))}</div>
+          {error && <p className="mt-4 max-w-[800px] rounded-xl bg-red-400/10 px-4 py-2 text-sm text-red-200">{error}</p>}
+          {notice && <p className="mt-4 max-w-[800px] rounded-xl bg-[#9FC7FF]/10 px-4 py-2 text-sm">{notice}</p>}
+        </div>
+      ) : (<>
+        <div ref={scrollRef} className="flex-1 overflow-y-auto px-4"
+          onScroll={(e) => { const el = e.currentTarget;
+            const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+            stickBottom.current = near; setShowBottom(!near); }}>
+          <div className="mx-auto w-full max-w-[800px] py-6">
+            {msgs.map((m, i) => m.role === "user" ? (
+              <div key={i} className="lang-msg mb-5 flex flex-col items-end">
+                {editingMsg === i ? (
+                  <div className="w-full max-w-[85%]">
+                    <textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={3} maxLength={4000}
+                      className="w-full rounded-2xl border border-[#334764] bg-[#152237] p-3 text-base outline-none focus:border-[#9FC7FF]" />
+                    <div className="mt-2 flex justify-end gap-2">
+                      <button type="button" onClick={() => setEditingMsg(null)} className="min-h-11 rounded-full bg-white/5 px-4 text-sm">取消</button>
+                      <button type="button" onClick={resendEdited} disabled={!editText.trim() || busy}
+                        className="min-h-11 rounded-full bg-[#9FC7FF] px-4 text-sm font-semibold text-[#0B1321] disabled:opacity-30">重新发送</button>
+                    </div>
+                  </div>
+                ) : (<>
+                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-[#1D2F4D] px-4 py-3 text-base leading-[1.7]">{m.content}</div>
+                  <div className="mt-1 flex gap-1">
+                    <button type="button" onClick={() => void copyText(m.content, `u${i}`)}
+                      className="min-h-9 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `u${i}` ? "已复制" : "复制"}</button>
+                    <button type="button" onClick={() => { setEditingMsg(i); setEditText(m.content); }}
+                      className="min-h-9 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">编辑</button>
+                  </div></>)}
+              </div>
+            ) : (
+              <div key={i} className="lang-msg mb-6">
+                <p className="mb-1 text-xs text-[#9FACBF]">{m.model ?? "助手"}</p>
+                <Markdown text={m.content} />
+                <div className="mt-2 flex flex-wrap gap-1">
+                  <button type="button" onClick={() => void copyText(m.content, `a${i}`)}
+                    className="min-h-9 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `a${i}` ? "已复制" : "复制回复"}</button>
+                  <button type="button" onClick={regenerate} disabled={busy}
+                    className="min-h-9 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5 disabled:opacity-40">重新生成</button>
+                  <a href={`/image?prompt=${encodeURIComponent(m.content.slice(0, 5000))}`}
+                    className="flex min-h-9 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到图片页</a>
+                  <a href={`/?prompt=${encodeURIComponent(m.content.slice(0, 5000))}`}
+                    className="flex min-h-9 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到视频页</a>
+                </div>
+              </div>
+            ))}
+            {busy && <p className="lang-breathe mb-4 text-sm text-[#9FACBF]">正在生成…（停止接收后服务端可能仍计费）</p>}
+            {error && <p className="mb-4 rounded-xl bg-red-400/10 px-4 py-2 text-sm text-red-200">{error}</p>}
+            {notice && <p className="mb-4 rounded-xl bg-[#9FC7FF]/10 px-4 py-2 text-sm">{notice}</p>}
+          </div>
+        </div>
+        {showBottom && <button type="button" aria-label="回到底部"
+          onClick={() => { stickBottom.current = true; const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; setShowBottom(false); }}
+          className="lang-menu absolute bottom-36 left-1/2 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full border border-[#334764] bg-[#152237] shadow-lg transition active:scale-95">↓</button>}
+        <div className="px-4 pb-3 pt-1"><div className="mx-auto w-full max-w-[800px]">{composer}</div></div>
+      </>)}
+    </section>
   </main>;
 }

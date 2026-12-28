@@ -26,7 +26,7 @@ test("P1-2 browser data is keyed per account with a guest key", () => {
     assert.match(page, /loadedFor/);
   }
   assert.match(image, /userStorageKey\(KEY, userId\)/);
-  assert.match(language, /userStorageKey\(CHAT_KEY, userId\)/);
+  assert.match(language, /userStorageKey\(SESSIONS_KEY, userId\)/); // V2 sessions, per-account
   assert.match(canvas, /userStorageKey\(CANVAS_KEY, userId\)/);
   // No fixed-key writes remain for the isolated stores.
   assert.doesNotMatch(canvas, /localStorage\.setItem\(CANVAS_KEY,/);
