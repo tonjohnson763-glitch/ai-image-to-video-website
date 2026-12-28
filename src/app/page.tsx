@@ -17,6 +17,7 @@ import {
 } from "@/lib/presets";
 import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
+import { CREDIT_SHOP_URL } from "@/lib/shop";
 import {
   HOT_PROMPTS_FALLBACK,
   HOT_PROMPTS_SOURCE,
@@ -514,7 +515,7 @@ export default function Home() {
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-lg font-black text-white">K</span>
           <div>
             <h1 className="truncate text-[15px] font-semibold leading-tight md:text-lg">未命名项目 · 图生视频</h1>
-            <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台 · 兑换积分，未接支付</p>
+            <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台 · 链动小铺购买积分，兑换码回本站兑换</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -528,6 +529,10 @@ export default function Home() {
           <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-slate-200 md:inline-flex">
             ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
           </span>
+          <a href={CREDIT_SHOP_URL} target="_blank" rel="noopener noreferrer"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-emerald-400 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300 sm:px-4">
+            购买积分
+          </a>
           {user && <button type="button" onClick={async()=>{
             const code=window.prompt("输入一次性积分兑换码（1 元 = 10 积分）");
             if(!code) return;
@@ -949,7 +954,9 @@ export default function Home() {
           </details>
         </div>
         <footer className="mt-6 text-center text-xs leading-relaxed text-slate-600">
-          Seedance 2.5 720P · 90积分/次 · 1080P 126 · 2K 144 · 4K 180积分/次 · 1 元 = 10 积分 · 未接在线支付
+          Seedance 2.5 720P · 90积分/次 · 1080P 126 · 2K 144 · 4K 180积分/次 · 1 元 = 10 积分 ·{" "}
+          <a href={CREDIT_SHOP_URL} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">链动小铺购买积分</a>
+          ，付款后凭兑换码回本站兑换
         </footer>
       </section>
     </main>

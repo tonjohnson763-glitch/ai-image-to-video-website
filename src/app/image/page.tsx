@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RequestKeys, submitImage } from "@/lib/generation-client";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
+import { CREDIT_SHOP_URL } from "@/lib/shop";
 
 interface ImgTask {
   id: string; prompt: string; aspect: string; speed: string; action: string;
@@ -119,6 +120,7 @@ export default function ImagePage() {
     <h1 className="mt-1 text-3xl font-bold">把画面画出来</h1>
     <p className="mt-1 text-sm text-slate-400">
       EVA 生图模型（27 个）在此选择。售价积分/张已标注，1 元 = 10 积分，单次最低 0.1 积分；全部可用。
+      积分不足可<a href={CREDIT_SHOP_URL} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">到链动小铺购买积分</a>，付款后凭兑换码回首页兑换。
     </p>
     <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
       <h2 className="mb-3 font-semibold">选择模型</h2>

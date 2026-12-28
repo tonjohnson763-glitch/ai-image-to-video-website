@@ -90,7 +90,8 @@ test("01 image page unlocks after HTTP failures, network errors and successful r
     return [slots[n],x=>{slots[n]=typeof x==="function"?x(slots[n]):x;}];
   }
   const deps={"react/jsx-runtime":{jsx,jsxs:jsx},react:{useState,useRef:v=>useState({current:v})[0],useCallback:f=>f,useEffect:()=>{}},
-    "@/lib/generation-client":client,"@/lib/eva-public-catalog":{EVA_IMAGE_PUBLIC:[{id:img.model,name:"mock",available:true}]}};
+    "@/lib/generation-client":client,"@/lib/eva-public-catalog":{EVA_IMAGE_PUBLIC:[{id:img.model,name:"mock",available:true}]},
+    "@/lib/shop":{CREDIT_SHOP_URL:"https://wzyp.cn/shop/ZAQ5SC0F"}};
   const mod={};
   Function("module","require",code)(mod,name=>deps[name]);
   function elements() {

@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC } from "@/lib/eva-public-catalog";
+import { CREDIT_SHOP_URL } from "@/lib/shop";
 
 // EVA-03 语言页：39 个 EVA 语言模型，搜索/系列筛选/切换、多轮对话、
 // 提示词优化/脚本/分镜预设，可发送到图片/视频页。开关默认关闭，
@@ -82,6 +83,7 @@ export default function LanguagePage() {
       <p className="mt-1 text-sm text-slate-400">
         EVA 语言模型 39 个，用于提示词优化、脚本与分镜创作、文案和自由对话。
         按量模型先冻结预计额度，按实际用量结算并退回差额。单次最低 0.1 积分。
+        积分不足可<a href={CREDIT_SHOP_URL} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">到链动小铺购买积分</a>，付款后凭兑换码回首页兑换。
       </p>
 
       <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
