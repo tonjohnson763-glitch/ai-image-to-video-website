@@ -6,6 +6,7 @@ import { modelLimit } from "@/lib/model-limits";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
+import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
 
 interface ImgTask {
   id: string; prompt: string; aspect: string; speed: string; action: string;
@@ -34,6 +35,7 @@ export default function ImagePage() {
   const [history, setHistory] = useState<ImgTask[]>(() => typeof window === "undefined" ? [] : readLocal(null));
   const [cloudHistory, setCloudHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<LightboxMedia | null>(null);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requests = useRef(new RequestKeys());
@@ -63,6 +65,20 @@ export default function ImagePage() {
       if (!cloudHistory) { try { localStorage.setItem(userStorageKey(KEY, userId), JSON.stringify(next)); } catch { /* 忽略 */ } }
       return next;
     });
+  }, [cloudHistory, userId]);
+
+  const removeHistory = useCallback(async (h: ImgTask) => {
+    if (!window.confirm("删除这条生成记录？图片将一并删除，不可恢复。")) return;
+    if (cloudHistory) {
+      const r = await fetch(`/api/image/history?id=${encodeURIComponent(h.id)}`, { method: "DELETE" }).catch(() => null);
+      if (!r?.ok) { setError("删除失败，请稍后重试"); return; }
+    }
+    setHistory(old => {
+      const next = old.filter(x => x.id !== h.id);
+      if (!cloudHistory) { try { localStorage.setItem(userStorageKey(KEY, userId), JSON.stringify(next)); } catch { /* 忽略 */ } }
+      return next;
+    });
+    setTask(t => (t?.id === h.id ? null : t));
   }, [cloudHistory, userId]);
 
   const poll = useCallback((id: string, onDone: (t: ImgTask) => void) => {
@@ -157,10 +173,10 @@ export default function ImagePage() {
       {task && task.images.length > 0 && <div className="mt-5">
         <div className={`grid gap-3 ${task.images.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>{task.images.map((img, i) => (
           <div key={i} className="overflow-hidden rounded-xl border border-white/10 bg-slate-900">
-            <a href={img} target="_blank" rel="noreferrer" title="点击看大图" className="block">
+            <button type="button" title="点击放大预览" onClick={() => setPreview({ kind: "image", src: img, alt: `生成图 ${i + 1}` })} className="block w-full cursor-zoom-in">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={img} alt={`生成图 ${i + 1}`} className="mx-auto max-h-[80vh] w-auto max-w-full object-contain" />
-            </a>
+            </button>
             <div className="flex gap-2 p-2">
               <a href={downloadHref(task.id, i)} download
                 className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 py-2 text-center text-sm font-semibold text-white">下载</a>
@@ -177,7 +193,9 @@ export default function ImagePage() {
       <ul className="space-y-2">{history.map(h => <li key={h.id} className="flex items-center gap-3 rounded-xl bg-slate-900 px-4 py-3 text-sm">
         {h.images[0]
           // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={h.images[0]} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+          ? <button type="button" title="点击放大预览" onClick={() => setPreview({ kind: "image", src: h.images[0], alt: h.prompt })} className="shrink-0 cursor-zoom-in">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={h.images[0]} alt="" className="h-12 w-12 rounded-lg object-cover" /></button>
           : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-xs text-slate-500">{h.status}</span>}
         <span className="min-w-0 flex-1 truncate">{h.prompt}</span>
         <button type="button" onClick={() => { setPrompt(h.prompt); setAspect(h.aspect); window.scrollTo({ top: 0, behavior: "smooth" }); }}
@@ -187,7 +205,9 @@ export default function ImagePage() {
           <a key={i} href={downloadHref(h.id, i)} download
             className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-emerald-500/15 px-3 py-2 text-sm font-semibold text-emerald-300 hover:bg-emerald-500/25">
             下载{h.images.length > 1 ? i + 1 : ""}</a>))}
+        <button type="button" onClick={() => removeHistory(h)}
+          className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-red-500/40">删除</button>
       </li>)}</ul>}
     </section>
-  </div></main>;
+  </div>{preview && <Lightbox media={preview} onClose={() => setPreview(null)} />}</main>;
 }
