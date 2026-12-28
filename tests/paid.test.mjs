@@ -237,6 +237,9 @@ registerHooks({
 const { POST } = await import("../src/app/api/generate/route.ts");
 const { GET } = await import("../src/app/api/status/[id]/route.ts");
 const mode = await import("../src/app/api/mode/route.ts");
+// /api/mode caches its DB snapshot for 30s; tests mutate the DB between
+// calls, so reset the snapshot to simulate cache expiry.
+const modeGET = (...args) => { mode.__resetModeSnapshotCache(); return mode.GET(...args); };
 const { adminOverview } = await import("../src/lib/admin.ts");
 const credits = await import("../src/app/api/credits/route.ts");
 const { default: sharp } = await import("sharp");
@@ -265,7 +268,7 @@ test("unconfigured route returns demo and reports disconnected", async (t) => {
   const { env, calls } = setup(t);
   globalThis.fixture = env;
   delete process.env.DASHSCOPE_WORKSPACE_ID;
-  assert.equal((await (await mode.GET(new Request("https://localhost/api/mode"))).json()).providers.wan, false);
+  assert.equal((await (await modeGET(new Request("https://localhost/api/mode"))).json()).providers.wan, false);
   assert.equal((await generate()).status, 503);
   assert.equal((await (await generate({ mode: "demo" })).json()).mode, "mock");
   assert.equal(calls.length, 0);
@@ -357,7 +360,7 @@ test("720P quote comes from D1, payload ignores client parameters", async (t) =>
   const { env, db, balances, calls } = setup(t);
   globalThis.fixture = env;
   db.exec("UPDATE model_prices SET credits=155 WHERE resolution='720P'");
-  const catalog = await (await mode.GET(new Request("https://localhost/api/mode"))).json();
+  const catalog = await (await modeGET(new Request("https://localhost/api/mode"))).json();
   assert.equal(catalog.videoModels.find((m) => m.id === "happywan-720").credits5s, 155);
   const { id } = await (
     await generate({
@@ -1131,7 +1134,7 @@ test("origin required before hold, invalid origins and request-host substitution
   ]) {
     process.env.APP_ORIGIN = origin;
     assert.equal((await generate({ mode: "real" }, headers)).status, 503);
-    assert.equal((await (await mode.GET(new Request("https://localhost/api/mode"))).json()).providers.wan, false);
+    assert.equal((await (await modeGET(new Request("https://localhost/api/mode"))).json()).providers.wan, false);
   }
   assert.deepEqual(balances(), [500, 0]);
   assert.equal(row(db), undefined);
@@ -1199,7 +1202,7 @@ test("incomplete paid schema with all bindings fails closed, demo remains availa
   const before = db.prepare("PRAGMA schema_version").get().schema_version;
   assert.equal((await generate()).status, 503);
   assert.equal((await credits.POST(new Request("https://local.invalid"))).status, 503);
-  assert.equal((await (await mode.GET(new Request("https://localhost/api/mode"))).json()).mode, "mock");
+  assert.equal((await (await modeGET(new Request("https://localhost/api/mode"))).json()).mode, "mock");
   assert.equal((await (await generate({ mode: "demo" })).json()).mode, "mock");
   assert.equal(db.prepare("PRAGMA schema_version").get().schema_version, before);
   assert.deepEqual(balances(), [500, 0]);
@@ -1891,7 +1894,7 @@ test("E-5.3 /api/mode per-model availability and effective price", async (t) => 
   process.env.XPIVOT_ADMISSION = "open";
   process.env.XPIVOT_API_KEY = "test-only";
   const catalog = async () =>
-    (await (await mode.GET(new Request("https://localhost/api/mode"))).json());
+    (await (await modeGET(new Request("https://localhost/api/mode"))).json());
   const byId = (c, id) => c.videoModels.find((m) => m.id === id);
   let c = await catalog();
   assert.equal(byId(c, "xpivot-seedance-mini-480").enabled, true);
@@ -1926,7 +1929,7 @@ function xpivotOn() {
   process.env.XPIVOT_API_KEY = "xpivot-secret-sentinel";
 }
 const modeJson = async () =>
-  (await (await mode.GET(new Request("https://localhost/api/mode"))).json());
+  (await (await modeGET(new Request("https://localhost/api/mode"))).json());
 // adminOverview queries some tables without bind(); widen the fixture.
 function adminFixture(env) {
   const raw = env.DB.prepare;
@@ -2034,7 +2037,7 @@ test("E-5.4A DB 0007: mode and admin degrade safely, no 500", async (t) => {
   };
   globalThis.fixture = env;
   xpivotOn(); // switches on but schema not migrated
-  const res = await mode.GET(new Request("https://localhost/api/mode"));
+  const res = await modeGET(new Request("https://localhost/api/mode"));
   assert.equal(res.status, 200); // 11: mode 200 mock on 0007
   const c = await res.json();
   assert.equal(c.mode, "mock");
