@@ -25,15 +25,21 @@ async function handlePOST(req: NextRequest) {
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
   if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
-  const mod = moderatePrompt(message);
+  const rawHist0 = Array.isArray(body.messages) ? body.messages : [];
+  const normalizedMessages = rawHist0.slice(-20)
+    .filter((m): m is { role: string; content: string } =>
+      !!m && typeof m === "object" &&
+      ((m as { role?: unknown }).role === "user" || (m as { role?: unknown }).role === "assistant") &&
+      typeof (m as { content?: unknown }).content === "string")
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+  const sendMessages = normalizedMessages.length ? normalizedMessages : [{ role: "user", content: message }];
+  const mod = moderatePrompt(sendMessages.map((m) => m.content).join("\n"));
   if (mod.blocked) return NextResponse.json({ error: mod.message, code: "moderation_blocked" }, { status: 400 });
   // Charge sale price (cost x1.8) up front, refund on upstream
   // failure. Per-call models fixed; token models by estimated tokens.
   // Ceil to 0.1 credit, single-charge minimum 0.1 credit.
-  const rawHist = Array.isArray(body.messages) ? body.messages : [];
-  const histChars = rawHist.slice(-20).reduce((n, m) =>
-    n + (m && typeof m === "object" && typeof (m as { content?: unknown }).content === "string"
-      ? Math.min(4000, ((m as { content: string }).content).length) : 0), 0);
+  const rawHist = normalizedMessages;
+  const histChars = normalizedMessages.reduce((n, m) => n + m.content.length, 0);
   const estIn = Math.max(message.length, histChars);
   const estMicro = def.yuanPerCall !== null
     ? yuanToMicro(def.yuanPerCall)
@@ -70,22 +76,17 @@ async function handlePOST(req: NextRequest) {
     return NextResponse.json({ error: "服务暂时不可用，未扣积分", code: "EVA_DB_UNAVAILABLE" }, { status: 503 });
   }
   try {
-    const raw = Array.isArray(body.messages) ? body.messages : [];
-    const history = raw.slice(-20)
-      .filter((m): m is { role: string; content: string } =>
-        !!m && typeof m === "object" &&
-        ((m as { role?: unknown }).role === "user" || (m as { role?: unknown }).role === "assistant") &&
-        typeof (m as { content?: unknown }).content === "string")
-      .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
-    const r = await evaChat(model, history.length ? history : [{ role: "user", content: message }]);
+    const r = await evaChat(model, sendMessages);
     const usage = (r.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
     if (!r.text.trim()) throw Error("empty_result"); // empty = no charge
     // Estimated cost from usage stays in estimated_cost_micro;
     // actual_cost_fen remains NULL until EVA billing confirms it.
     const usageMicro = def.yuanPerCall !== null
       ? yuanToMicro(def.yuanPerCall)
-      : ceilDiv(yuanToMicro(def.inputYuanPerM!) * (usage.prompt_tokens ?? 0)
-        + yuanToMicro(def.outputYuanPerM!) * (usage.completion_tokens ?? 0), 1_000_000);
+      : (usage.prompt_tokens == null && usage.completion_tokens == null)
+        ? estMicro
+        : ceilDiv(yuanToMicro(def.inputYuanPerM!) * (usage.prompt_tokens ?? 0)
+          + yuanToMicro(def.outputYuanPerM!) * (usage.completion_tokens ?? 0), 1_000_000);
     const payload = { text: r.text, usage: r.usage, credits };
     try {
       await db.prepare(`UPDATE eva_calls SET state='succeeded',actual_cost_fen=NULL,estimated_cost_micro=?,result_json=?,

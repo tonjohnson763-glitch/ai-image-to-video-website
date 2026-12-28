@@ -9,14 +9,13 @@ const eva = await import("../src/lib/eva.ts");
 const budget = await import("../src/lib/eva-budget.ts");
 
 // EVA-VERIFY-01 / EVA-FIX-01 behaviour tests (GPT 2026-12-28).
-test("whitelist: only muse-video-2 verified; H3 paused both lines", () => {
-  assert.equal(eva.evaVideoVerified("eva-muse-video-2"), true);
-  assert.equal(eva.evaVideoVerified("eva-h3-video"), false);
-  for (const m of eva.EVA_CATALOG.filter((x) => /h3/i.test(x.upstream)))
-    assert.equal(eva.evaUpstreamUnavailable(m.id), true, m.id);
-  assert.equal(eva.EVA_CATALOG.filter((x) => eva.evaUpstreamUnavailable(x.id)).length, 5);
-  for (const m of eva.EVA_REQUEST_CATALOG.filter((x) => /^h3-/i.test(x.upstream)))
-    assert.equal(eva.evaRequestUpstreamUnavailable(m.id), true, m.id);
+test("open-all: every catalog model verified, none paused (Jordan 2026-12-28)", () => {
+  for (const m of [...eva.EVA_CATALOG, ...eva.EVA_REQUEST_CATALOG]) {
+    assert.equal(eva.evaVideoVerified(m.id), true, m.id);
+    assert.equal(eva.evaUpstreamUnavailable(m.id), false, m.id);
+    assert.equal(eva.evaRequestUpstreamUnavailable(m.id), false, m.id);
+  }
+  assert.equal(eva.evaVideoVerified("nope"), false);
 });
 
 test("Muse2 quote: 720P 5s = 7.2 credits (cost ¥0.40)", () => {
