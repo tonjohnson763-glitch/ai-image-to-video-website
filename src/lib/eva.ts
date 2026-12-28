@@ -97,12 +97,25 @@ export function evaDownloadUrl(raw: string): URL {
 // content[]/duration/ratio aliases for Seedance line-V; resolution
 // lowercase p ("720p", 4K kept). First frame as public URL when the
 // caller supplies one, else data URI fallback.
+// MiniMax H3 lines strictly validate parameters: sending alias fields
+// (content[] + first_frame_image, seconds + duration, aspect_ratio +
+// ratio) was rejected 2026-12-28 with HTTP 400 "Unsupported H3
+// parameters. Submit one video at a time". H3 gets only the official
+// minimal body with a single reference_images entry.
 export function evaVideoBody(input: { prompt: string; imageBase64: string;
   imageMime: string; imageUrl?: string; resolution: string;
   duration: number; aspect?: string }, upstream: string) {
   const image = input.imageUrl
     || `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`;
   const aspect = input.aspect ?? "9:16";
+  const resolution = input.resolution.replace(/P$/, "p");
+  if (/^h3[-_]/i.test(upstream) || upstream.includes("H3")) {
+    return {
+      model: upstream, prompt: input.prompt,
+      seconds: input.duration, resolution, aspect_ratio: aspect,
+      reference_images: [image],
+    };
+  }
   return {
     model: upstream, prompt: input.prompt,
     content: [
@@ -111,7 +124,7 @@ export function evaVideoBody(input: { prompt: string; imageBase64: string;
     ],
     first_frame_image: image,
     seconds: input.duration, duration: input.duration,
-    resolution: input.resolution.replace(/P$/, "p"),
+    resolution,
     aspect_ratio: aspect, ratio: aspect,
   };
 }

@@ -17,6 +17,19 @@ import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
 
+/** 失败原因脱敏展示：只留上游 message，去 request id，限长。 */
+function failedError(reason: string | null): string {
+  const base = "生成失败，积分已退还";
+  if (!reason) return base;
+  const m = reason.match(/"message"\s*:\s*"([^"]{1,200})"/);
+  const detail = (m?.[1] ?? "")
+    .replace(/\s*\(request id:[^)]*\)/i, "")
+    .replace(/Bearer\s+\S+/gi, "")
+    .trim()
+    .slice(0, 160);
+  return detail ? `${base}（上游：${detail}）` : base;
+}
+
 function respond(task: Task) {
   return NextResponse.json({
     id: task.id,
@@ -55,7 +68,7 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
       user &&
       env.DB &&
       (await env.DB.prepare(
-        "SELECT state,created,resolution,duration,aspect,video_expires_at,provider,model_id FROM wan_jobs WHERE id=? AND user_id=?",
+        "SELECT state,created,resolution,duration,aspect,video_expires_at,provider,model_id,reason FROM wan_jobs WHERE id=? AND user_id=?",
       )
         .bind(id, user.id)
         .first<{
@@ -63,7 +76,7 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
           resolution: string; duration: number; aspect: string;
           created: number;
           video_expires_at: number | null;
-          provider: string; model_id: string;
+          provider: string; model_id: string; reason: string | null;
         }>());
     if (!job) return new Response(null, { status: 404 });
     const complete = job.state === "completed";
@@ -96,7 +109,7 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
       createdAt: new Date(job.created * 1000).toISOString(),
       expiresAt: job.video_expires_at,
       videoUrl: complete && !expired ? `/api/status/${id}?download=1` : null,
-      error: job.state === "failed" ? "生成失败，积分已退还" : null,
+      error: job.state === "failed" ? failedError(job.reason) : null,
     });
   }
   let task = getTask(id);
