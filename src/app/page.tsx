@@ -21,6 +21,11 @@ import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import {
+  clearVideoPromptDraft,
+  readVideoPromptDraft,
+  writeVideoPromptDraft,
+} from "@/lib/prompt-draft";
+import {
   HOT_PROMPTS_FALLBACK,
   HOT_PROMPTS_SOURCE,
   type HotPrompt,
@@ -246,6 +251,60 @@ export default function Home() {
   }, [loadCloudHistory, setHistory, setUser]);
   const inputRef = useRef<HTMLInputElement>(null);
   const userRef = useRef<AuthUserInfo | null>(null);
+
+  // 提示词草稿保护：按账号存 localStorage，刷新/切页/切账号后恢复
+  // 各自草稿；生成成功不清草稿，只有用户点「清空提示词」才清。
+  // 带 ?prompt= 打开时以链接提示词为准，并存为当前账号草稿。
+  const draftUserId = user?.id ?? null;
+  const draftLoadedForRef = useRef<string | null | undefined>(undefined);
+  const urlPromptRef = useRef(
+    typeof window === "undefined"
+      ? ""
+      : (new URLSearchParams(window.location.search).get("prompt") ?? ""),
+  );
+  const promptRef = useRef(prompt);
+  useEffect(() => { promptRef.current = prompt; }, [prompt]);
+  useEffect(() => {
+    if (draftLoadedForRef.current === draftUserId) return;
+    const first = draftLoadedForRef.current === undefined;
+    draftLoadedForRef.current = draftUserId;
+    if (urlPromptRef.current) {
+      const keepUrlPrompt =
+        first || !readVideoPromptDraft(localStorage, draftUserId);
+      if (keepUrlPrompt) {
+        if (!first) urlPromptRef.current = "";
+        return;
+      }
+      urlPromptRef.current = "";
+    }
+    setPrompt(readVideoPromptDraft(localStorage, draftUserId));
+  }, [draftUserId]);
+  useEffect(() => {
+    if (draftLoadedForRef.current !== draftUserId) return;
+    const t = setTimeout(
+      () => writeVideoPromptDraft(localStorage, draftUserId, prompt),
+      300,
+    );
+    return () => clearTimeout(t);
+  }, [prompt, draftUserId]);
+  useEffect(() => {
+    const flush = () => {
+      if (draftLoadedForRef.current !== undefined) {
+        writeVideoPromptDraft(
+          localStorage,
+          draftLoadedForRef.current,
+          promptRef.current,
+        );
+      }
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, []);
+  function clearPromptDraft() {
+    setPrompt("");
+    clearVideoPromptDraft(localStorage, draftUserId);
+    document.getElementById("prompt-input")?.focus();
+  }
 
   // 只读运行模式（异步请求后才 setState，不触发 lint 规则）
   useEffect(() => {
@@ -839,6 +898,13 @@ export default function Home() {
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8FA3C0]">
             <span>{selectedModel?.desc}</span>
             <span>{prompt.length} / 5000</span>
+            {prompt && (
+              <>
+                <span>草稿自动保存</span>
+                <button type="button" onClick={clearPromptDraft}
+                  className="min-h-11 rounded-full px-2 text-red-300 hover:underline">清空提示词</button>
+              </>
+            )}
             <span>{selectedEnabled ? "先冻结积分，成功扣除，异常待核查 · 1 元 = 10 积分" : "已开放，登录后生成"}</span>
             <details className="w-full sm:w-auto">
               <summary className="cursor-pointer text-[#A9BCD6]">负面提示词</summary>

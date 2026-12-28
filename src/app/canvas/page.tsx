@@ -16,6 +16,7 @@ import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
+import { UndoHistory, buildCanvasExport, parseCanvasImport } from "@/lib/canvas-history";
 
 const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
@@ -148,13 +149,72 @@ const containerRef = useRef<HTMLDivElement>(null);
 const pointersRef = useRef(new Map<number, { x: number; y: number}>());
 const panRef = useRef<{ startX: number; startY: number; vp: Viewport} | null>(null);
 const pinchRef = useRef<{ dist: number; vp: Viewport; cx: number; cy: number} | null>(null);
-const dragRef = useRef<{ id: string; startX: number; startY: number; nx: number; ny: number} | null>(null);
+const dragRef = useRef<{ id: string; startX: number; startY: number; nx: number; ny: number; moved?: boolean} | null>(null);
 const uploadRef = useRef<HTMLInputElement>(null);
 const uploadPosRef = useRef<{ x: number; y: number} | null>(null);
+const importRef = useRef<HTMLInputElement>(null);
 
 const { nodes, edges, viewport} = state;
 const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
 const anyReal = providers.xpivot || providers.bailian || providers.eva;
+
+// 撤销/重做：节点/连线变更前把完整快照入栈（上限 50）；
+// 拖拽一次只入栈一次，文本输入防抖合并为一次；生成状态轮询不入栈。
+const historyRef = useRef(new UndoHistory<CanvasState>());
+const [, setHistTick] = useState(0);
+const stateRef = useRef(state);
+useEffect(() => { stateRef.current = state; }, [state]);
+const debounceRef = useRef<{ snapshot: CanvasState; timer: ReturnType<typeof setTimeout>} | null>(null);
+const bumpHist = useCallback(() => setHistTick((t) => t + 1), []);
+const flushDebounce = useCallback(() => {
+const pending = debounceRef.current;
+if (!pending) return;
+clearTimeout(pending.timer);
+debounceRef.current = null;
+historyRef.current.push(pending.snapshot);
+bumpHist();
+}, [bumpHist]);
+const pushHistory = useCallback(() => {
+flushDebounce();
+historyRef.current.push(stateRef.current);
+bumpHist();
+}, [flushDebounce, bumpHist]);
+const pushHistoryDebounced = useCallback(() => {
+if (!debounceRef.current) {
+debounceRef.current = { snapshot: stateRef.current, timer: setTimeout(() => {
+const pending = debounceRef.current;
+debounceRef.current = null;
+if (pending) { historyRef.current.push(pending.snapshot); bumpHist();}
+}, 700)};
+return;
+}
+clearTimeout(debounceRef.current.timer);
+debounceRef.current.timer = setTimeout(() => {
+const pending = debounceRef.current;
+debounceRef.current = null;
+if (pending) { historyRef.current.push(pending.snapshot); bumpHist();}
+}, 700);
+}, [bumpHist]);
+const undoCanvas = useCallback(() => {
+flushDebounce();
+const prev = historyRef.current.undo(stateRef.current);
+if (!prev) return;
+setState({...prev, viewport: stateRef.current.viewport});
+setSelected((sel) => sel && prev.nodes.some((n) => n.id === sel)? sel: null);
+setPendingFrom(null);
+bumpHist();
+}, [flushDebounce, bumpHist]);
+const redoCanvas = useCallback(() => {
+flushDebounce();
+const next = historyRef.current.redo(stateRef.current);
+if (!next) return;
+setState({...next, viewport: stateRef.current.viewport});
+setSelected((sel) => sel && next.nodes.some((n) => n.id === sel)? sel: null);
+setPendingFrom(null);
+bumpHist();
+}, [flushDebounce, bumpHist]);
+const canUndo = historyRef.current.canUndo;
+const canRedo = historyRef.current.canRedo;
 
 useEffect(() => {
 fetch("/api/mode").then((r) => r.json())
@@ -178,11 +238,14 @@ const loadedForRef = useRef<string | null | undefined>(undefined);
 useEffect(() => {
 if (loadedForRef.current === userId) return;
 loadedForRef.current = userId;
+historyRef.current.clear();
+if (debounceRef.current) { clearTimeout(debounceRef.current.timer); debounceRef.current = null;}
+bumpHist();
 setSelected(null); setPendingFrom(null); setMenu(null);
 setState(loadState(userId));
 try { const raw = localStorage.getItem(userStorageKey(HISTORY_KEY, userId)); setHistory(raw ? (JSON.parse(raw) as HistoryItem[]) : []); }
 catch { setHistory([]); }
-}, [userId]);
+}, [userId, bumpHist]);
 useEffect(() => {
 if (loadedForRef.current !== userId) return;
 const t = setTimeout(() => {
@@ -194,9 +257,13 @@ setSaveWarn(false);
 return () => clearTimeout(t);
 }, [state, userId]);
 
-const updateNode = useCallback((id: string, patch: Partial<NodeData>) => {
+// hist: now=立即入栈（离散改动）；debounce=文本输入防抖入栈；
+// none=生成状态/进度/报错等系统更新，不入栈。
+const updateNode = useCallback((id: string, patch: Partial<NodeData>, hist: "now" | "debounce" | "none" = "now") => {
+if (hist === "now") pushHistory();
+else if (hist === "debounce") pushHistoryDebounced();
 setState((s) => ({...s, nodes: s.nodes.map((n) => n.id === id? {...n, data: {...n.data,...patch}}: n)}));
-}, []);
+}, [pushHistory, pushHistoryDebounced]);
 
 // 轮询生成中的视频/图片节点
 const genKey = nodes
@@ -219,7 +286,7 @@ updateNode(nodeId, {
 status: data.status, progress: data.progress?? 0,
 videoUrl: data.videoUrl?? undefined, demo: data.demo,
 error: data.status === "failed"? (data.error?? "生成失败，请重试"): undefined,
-});
+}, "none");
 } else if (kind === "image") {
 const data = await (await fetch(`/api/image/status/${taskId}`)).json() as {
 status?: string; images?: string[]; error?: string | null; demo?: boolean;
@@ -230,7 +297,7 @@ images: data.images?.length? data.images: undefined,
 imageDataUrl: data.images?.[0],
 demo: data.demo,
 error: data.status === "failed"? (data.error?? "出图失败，请重试"): undefined,
-});
+}, "none");
 }
 } catch { /* 下次轮询 */}
 }
@@ -240,6 +307,16 @@ return () => clearInterval(timer);
 
 useEffect(() => {
 function onKey(e: KeyboardEvent) {
+if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+e.preventDefault();
+if (e.shiftKey) redoCanvas(); else undoCanvas();
+return;
+}
+if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+e.preventDefault();
+redoCanvas();
+return;
+}
 if (e.key === "Escape") { setMenu(null); setPanel(null); setPendingFrom(null); return;}
 if ((e.key!== "Delete" && e.key!== "Backspace") ||!selected) return;
 const t = e.target as HTMLElement | null;
@@ -249,7 +326,7 @@ deleteNode(selected);
 window.addEventListener("keydown", onKey);
 return () => window.removeEventListener("keydown", onKey);
 // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [selected]);
+}, [selected, undoCanvas, redoCanvas]);
 
 function centerWorld() {
 const el = containerRef.current;
@@ -263,6 +340,7 @@ function addNode(kind: NodeKind, at?: { x: number; y: number}, data?: NodeData):
 const c = at?? centerWorld();
 const offset = at? 0: (nodes.length % 5) * 36;
 const node: CNode = { id: uid(), kind, x: c.x + offset, y: c.y + offset, data: data?? defaultData(kind)};
+pushHistory();
 setState((s) => ({...s, nodes: [...s.nodes, node]}));
 setSelected(node.id);
 setMenu(null);
@@ -270,6 +348,7 @@ return node.id;
 }
 
 function deleteNode(id: string) {
+pushHistory();
 setState((s) => ({
 ...s,
 nodes: s.nodes.filter((n) => n.id!== id),
@@ -284,12 +363,14 @@ const copy: CNode = {
 id: uid(), kind: node.kind, x: node.x + 40, y: node.y + 40,
 data: node.kind === "video"? {...defaultData("video"), prompt: node.data.prompt}: {...node.data, taskId: undefined, status: undefined},
 };
+pushHistory();
 setState((s) => ({...s, nodes: [...s.nodes, copy]}));
 setSelected(copy.id);
 }
 
 function clearCanvas() {
-if (!window.confirm("确定清空整个画布吗？节点和连线都会删除。")) return;
+if (!window.confirm("确定清空整个画布吗？节点和连线都会删除（可撤销恢复）。")) return;
+pushHistory();
 setState((s) => ({...emptyState(), projectName: s.projectName}));
 setSelected(null); setPendingFrom(null); setMenu(null);
 }
@@ -298,6 +379,7 @@ function onPortClick(nodeId: string, side: "in" | "out") {
 if (side === "out") { setPendingFrom(nodeId); setNotice("已选中输出端，再点目标节点左侧圆点完成连线"); return;}
 if (!pendingFrom) { setNotice("先点源节点右侧圆点，再点目标节点左侧圆点"); return;}
 if (pendingFrom === nodeId) { setPendingFrom(null); return;}
+if (!stateRef.current.edges.some((e) => e.from === pendingFrom && e.to === nodeId)) pushHistory();
 setState((s) => s.edges.some((e) => e.from === pendingFrom && e.to === nodeId)? s
 : {...s, edges: [...s.edges, { id: uid(), from: pendingFrom, to: nodeId}]});
 setPendingFrom(null);
@@ -380,6 +462,7 @@ const drag = dragRef.current;
 if (!drag) return;
 const dx = (e.clientX - drag.startX) / viewport.k;
 const dy = (e.clientY - drag.startY) / viewport.k;
+if (!drag.moved && (dx !== 0 || dy !== 0)) { drag.moved = true; pushHistory();}
 setState((s) => ({...s, nodes: s.nodes.map((n) => n.id === drag.id? {...n, x: drag.nx + dx, y: drag.ny + dy}: n)}));
 }
 
@@ -399,11 +482,11 @@ return c.toDataURL("image/jpeg", 0.85);
 
 async function pickImage(nodeId: string, file: File | undefined | null) {
 if (!file) return;
-if (!file.type.startsWith("image/")) { updateNode(nodeId, { error: "请选择图片（JPG / PNG / WebP）"}); return;}
-if (file.size > 10 * 1024 * 1024) { updateNode(nodeId, { error: "图片不能超过 10MB"}); return;}
+if (!file.type.startsWith("image/")) { updateNode(nodeId, { error: "请选择图片（JPG / PNG / WebP）"}, "none"); return;}
+if (file.size > 10 * 1024 * 1024) { updateNode(nodeId, { error: "图片不能超过 10MB"}, "none"); return;}
 try {
 updateNode(nodeId, { imageDataUrl: await fileToDataUrl(file), imageName: file.name, images: undefined, error: undefined});
-} catch { updateNode(nodeId, { error: "图片读取失败，请换一张"});}
+} catch { updateNode(nodeId, { error: "图片读取失败，请换一张"}, "none");}
 }
 
 async function onUploadFile(file: File | undefined | null) {
@@ -434,8 +517,8 @@ async function generateImage(node: CNode) {
 const promptText = (node.data.prompt?? "").trim()
 || connectedInputs(node.id).find((n) => n.kind === "text" || n.kind === "script")?.data.text?.trim()
 || "";
-if (!promptText) { updateNode(node.id, { error: "请填写出图提示词，或连一个文本/脚本节点进来"}); return;}
-updateNode(node.id, { error: undefined, taskId: undefined, status: "processing", images: undefined});
+if (!promptText) { updateNode(node.id, { error: "请填写出图提示词，或连一个文本/脚本节点进来"}, "none"); return;}
+updateNode(node.id, { error: undefined, taskId: undefined, status: "processing", images: undefined}, "none");
 try {
 const body = JSON.stringify({ model: node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id,
   prompt: promptText.slice(0, 5000), aspect_ratio: node.data.aspect?? "9:16"});
@@ -446,7 +529,7 @@ const res = await fetch("/api/eva-image/generate", {
 const data = await res.json() as { id?: string; code?: string; status?: string; images?: string[]; error?: string; demo?: boolean};
 if (!res.ok ||!data.id) {
   if (data.code === "EVA_UPSTREAM_FAILED") intent.accept();
-  updateNode(node.id, { status: "failed", error: data.error?? "出图提交失败"}); return;
+  updateNode(node.id, { status: "failed", error: data.error?? "出图提交失败"}, "none"); return;
 }
 intent.accept();
 updateNode(node.id, {
@@ -454,8 +537,8 @@ taskId: data.id, demo: data.demo,
 status: data.status === "succeeded"? "succeeded": "processing",
 images: data.images?.length? data.images: undefined,
 imageDataUrl: data.images?.[0]?? node.data.imageDataUrl,
-});
-} catch { updateNode(node.id, { status: "failed", error: "网络出错，请重试"});}
+}, "none");
+} catch { updateNode(node.id, { status: "failed", error: "网络出错，请重试"}, "none");}
 }
 
 async function generateVideo(node: CNode) {
@@ -465,10 +548,10 @@ const image = inputs.find((n) => n.kind === "image" && n.data.imageDataUrl)
 const promptText = (node.data.prompt?? "").trim()
 || inputs.find((n) => n.kind === "text" || n.kind === "script")?.data.text?.trim()
 || "";
-if (!image?.data.imageDataUrl) { updateNode(node.id, { error: "请先添加图片节点上传/生成图片，并连线到视频节点"}); return;}
-if (!promptText) { updateNode(node.id, { error: "请填写视频提示词，或连一个文本/脚本节点进来"}); return;}
-if (!anyReal && readQuotaUsed() >= DAILY_LIMIT) { updateNode(node.id, { error: `今日免费次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用）`}); return;}
-updateNode(node.id, { error: undefined, taskId: undefined, status: "queued", progress: 0, videoUrl: undefined});
+if (!image?.data.imageDataUrl) { updateNode(node.id, { error: "请先添加图片节点上传/生成图片，并连线到视频节点"}, "none"); return;}
+if (!promptText) { updateNode(node.id, { error: "请填写视频提示词，或连一个文本/脚本节点进来"}, "none"); return;}
+if (!anyReal && readQuotaUsed() >= DAILY_LIMIT) { updateNode(node.id, { error: `今日免费次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用）`}, "none"); return;}
+updateNode(node.id, { error: undefined, taskId: undefined, status: "queued", progress: 0, videoUrl: undefined}, "none");
 const cameraSuffix = CAMERA_MOTIONS.find((c) => c.name === node.data.camera)?.suffix?? "";
 try {
 const blob = await (await fetch(image.data.imageDataUrl)).blob();
@@ -485,15 +568,15 @@ const intent = await nodeRequestKeys.current.acquire(node.id + ":video",
   JSON.stringify([image.data.imageDataUrl, ...Array.from(form.entries()).filter(([name]) => name !== "image")]));
 const res = await fetch("/api/generate", { method: "POST", body: form, headers: { "Idempotency-Key": intent.key }});
 const data = await res.json() as { id?: string; error?: string; mode?: string };
-if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "提交失败，请重试"}); return;}
+if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "提交失败，请重试"}, "none"); return;}
 intent.accept();
 if (data.mode === "mock") {
   const used = readQuotaUsed() + 1;
   try { localStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used})); } catch { setSaveWarn(true); }
   setQuotaUsed(used);
 }
-updateNode(node.id, { taskId: data.id, status: "processing", progress: 0});
-} catch { updateNode(node.id, { status: "failed", error: "网络出错，请重试"});}
+updateNode(node.id, { taskId: data.id, status: "processing", progress: 0}, "none");
+} catch { updateNode(node.id, { status: "failed", error: "网络出错，请重试"}, "none");}
 }
 
 function aiCreate() {
@@ -502,6 +585,41 @@ if (!text) return;
 addNode("video", undefined, {...defaultData("video"), prompt: text});
 setAiInput("");
 setNotice("已创建视频节点并填入提示词，再连一个图片节点即可生成");
+}
+
+// 项目导出：下载 JSON 文件（含节点/连线/视图/项目名）。
+function exportProject() {
+const file = buildCanvasExport(stateRef.current);
+const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json"});
+const url = URL.createObjectURL(blob);
+const a = document.createElement("a");
+const safeName = (stateRef.current.projectName || "画布项目").replace(/[\\/:*?"<>|]/g, "_").slice(0, 60);
+a.href = url;
+a.download = `${safeName}.keylife-canvas.json`;
+a.click();
+URL.revokeObjectURL(url);
+setNotice(`已导出项目 JSON（${file.nodes.length} 个节点、${file.edges.length} 条连线）`);
+}
+
+// 项目导入：先校验结构，失败不改动现有画布；成功需二次确认覆盖，
+// 覆盖前入历史栈，可用撤销恢复导入前的画布。
+async function importProject(file: File | undefined | null) {
+if (!file) return;
+if (file.size > 20 * 1024 * 1024) { setNotice("导入失败：文件超过 20MB，当前画布未改动"); return;}
+let text: string;
+try { text = await file.text(); }
+catch { setNotice("导入失败：文件读取出错，当前画布未改动"); return;}
+const result = parseCanvasImport(text);
+if (!result.ok) { setNotice(`导入失败：${result.error}，当前画布未改动`); return;}
+const imported = result.state;
+if (!window.confirm(`导入将覆盖当前画布（现有 ${stateRef.current.nodes.length} 个节点 → 导入 ${imported.nodes.length} 个节点、${imported.edges.length} 条连线）。确定继续吗？导入后可用撤销恢复。`)) {
+setNotice("已取消导入，当前画布未改动");
+return;
+}
+pushHistory();
+setState({ nodes: imported.nodes as CNode[], edges: imported.edges, viewport: imported.viewport, projectName: imported.projectName});
+setSelected(null); setPendingFrom(null); setMenu(null); setPanel(null);
+setNotice(`导入成功：${imported.projectName}（${imported.nodes.length} 个节点、${imported.edges.length} 条连线）`);
 }
 
 const toolBtn = (active: boolean) =>
@@ -543,18 +661,22 @@ return (
 <main className="flex h-[calc(100dvh-60px-env(safe-area-inset-bottom))] flex-col overflow-hidden bg-slate-950 text-slate-100 md:h-dvh">
 <input ref={uploadRef} type="file" accept="image/*,audio/*" className="hidden"
 onChange={(e) => { void onUploadFile(e.target.files?.[0]); e.target.value = "";}} />
+<input ref={importRef} type="file" accept=".json,application/json" className="hidden" aria-label="导入画布项目 JSON"
+onChange={(e) => { void importProject(e.target.files?.[0]); e.target.value = "";}} />
 
 {/* 顶栏 */}
 <header className="z-30 flex items-center gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2">
 <Link href="/" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700">← 首页</Link>
 <input
 value={state.projectName?? "未命名项目"}
-onChange={(e) => setState((s) => ({...s, projectName: e.target.value}))}
+onChange={(e) => { pushHistoryDebounced(); setState((s) => ({...s, projectName: e.target.value}));}}
 className="min-h-11 w-24 min-w-0 flex-1 bg-transparent text-base font-semibold outline-none focus:text-white sm:w-28 sm:flex-none"
 aria-label="项目名"
 />
 <span className="hidden whitespace-nowrap rounded-lg bg-slate-800 px-3 py-1.5 text-xs sm:inline">▦ 画布 1</span>
 <button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-slate-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
+<button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导出项目 JSON 文件" onClick={exportProject}>导出</button>
+<button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导入项目 JSON 文件（覆盖当前画布）" onClick={() => importRef.current?.click()}>导入</button>
 <div className="ml-auto flex items-center gap-2">
 <span className={`hidden rounded-full px-3 py-1 text-xs sm:inline ${anyReal? "bg-emerald-500/20 text-emerald-300": "bg-blue-500/20 text-blue-300"}`}>
 {anyReal? "真实模式 · Seedance 2.5 720P · 90积分/次": "Seedance 2.5 720P · 已开放 · 90积分/次"}
@@ -574,6 +696,8 @@ aria-label="项目名"
 <button type="button" className={toolBtn(panel === "all")} onClick={() => setPanel(panel === "all"? null: "all")}><span className="text-lg">☰</span>全部功能</button>
 <button type="button" className={toolBtn(panel === "director")} onClick={() => setPanel(panel === "director"? null: "director")}><span className="text-lg">◎</span>导演台</button>
 <button type="button" className={toolBtn(panel === "editor")} onClick={() => setPanel(panel === "editor"? null: "editor")}><span className="text-lg">✂</span>剪辑器</button>
+<button type="button" className={`${toolBtn(false)} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canUndo} title="撤销（Ctrl+Z）" onClick={undoCanvas}><span className="text-lg">↩</span>撤销</button>
+<button type="button" className={`${toolBtn(false)} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canRedo} title="重做（Ctrl+Shift+Z / Ctrl+Y）" onClick={redoCanvas}><span className="text-lg">↪</span>重做</button>
 <div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-slate-500">
 <button type="button" aria-label="缩小" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-slate-800" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
@@ -642,6 +766,10 @@ setPanel(null);
 {panel === "all" && (
 <div className="space-y-1">
 {addMenu(null)}
+<button type="button" className={`${menuItem} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canUndo} onClick={undoCanvas}>↩ 撤销（Ctrl+Z）</button>
+<button type="button" className={`${menuItem} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canRedo} onClick={redoCanvas}>↪ 重做（Ctrl+Shift+Z）</button>
+<button type="button" className={menuItem} onClick={exportProject}>⬇ 导出项目 JSON</button>
+<button type="button" className={menuItem} onClick={() => importRef.current?.click()}>⬆ 导入项目 JSON（覆盖当前）</button>
 <button type="button" className={menuItem} onClick={fitView}>⛶ 适应全部节点</button>
 <button type="button" className={menuItem} onClick={() => setState((s) => ({...s, viewport: { x: 0, y: 0, k: 1}}))}>⌂ 重置视图</button>
 <button type="button" className={`${menuItem} text-red-300`} onClick={clearCanvas}>🗑 清空画布</button>
@@ -663,7 +791,7 @@ className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-
 <div className="mt-2 grid grid-cols-2 gap-2">
 <label className="block text-[11px] text-slate-500">时长（秒）
 <input type="number" min={3} max={30} value={n.data.duration ?? 5}
-onChange={(e) => updateNode(n.id, { duration: Math.min(30, Math.max(3, Number(e.target.value) || 5)) })}
+onChange={(e) => updateNode(n.id, { duration: Math.min(30, Math.max(3, Number(e.target.value) || 5)) }, "debounce")}
 className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100" /></label>
 <label className="block text-[11px] text-slate-500">画幅
 <select value={n.data.aspect ?? "9:16"} onChange={(e) => updateNode(n.id, { aspect: e.target.value })}
@@ -780,7 +908,7 @@ onClick={() => updateNode(node.id, { text: t.text})}>{t.name}</button>
 </div>
 )}
 <textarea value={node.data.text?? ""} rows={node.kind === "script"? 7: 5}
-onChange={(e) => updateNode(node.id, { text: e.target.value})}
+onChange={(e) => updateNode(node.id, { text: e.target.value}, "debounce")}
 placeholder={node.kind === "script"? "写分镜脚本，连到图片/视频节点作为提示词": "输入文本/提示词，连到图片/视频节点"}
 className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none focus:border-indigo-400" />
 {node.kind === "text" && (
@@ -825,7 +953,7 @@ className={`overflow-hidden rounded-lg ${node.data.imageDataUrl === src? "ring-2
 </div>
 )}
 <textarea value={node.data.prompt?? ""} rows={2} maxLength={5000}
-onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
+onChange={(e) => updateNode(node.id, { prompt: e.target.value}, "debounce")}
 placeholder="出图提示词（或连文本节点）"
 className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none focus:border-indigo-400" />
 <div className="flex flex-wrap gap-1.5">
@@ -866,7 +994,7 @@ className="flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 p
 <p className="text-xs text-slate-400">连图片节点 + 文本/脚本节点，或直接填提示词生成。</p>
 )}
 <textarea value={node.data.prompt?? ""} rows={2} maxLength={5000}
-onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
+onChange={(e) => updateNode(node.id, { prompt: e.target.value}, "debounce")}
 placeholder="视频提示词（留空用连入的文本/脚本）"
 className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none focus:border-indigo-400" />
 {(() => { const bm: BillingMode = node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id); return (
@@ -915,7 +1043,7 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 {(m?.maxDurationSec?? 5) > 5 ? (<>
 <span className="text-sm text-slate-300">{node.data.duration?? 5} 秒</span>
 <input type="range" min={m?.minDuration?? 4} max={m?.maxDurationSec?? 30} step={1} value={node.data.duration?? 5} aria-label="视频时长（秒）"
-onChange={(e) => updateNode(node.id, { duration: Number(e.target.value)})} className="h-11 w-32 accent-indigo-500" />
+onChange={(e) => updateNode(node.id, { duration: Number(e.target.value)}, "debounce")} className="h-11 w-32 accent-indigo-500" />
 {DURATION_PRESETS.map((d) => (
 <button key={d} type="button" className={chip(node.data.duration === d)}
 onClick={() => updateNode(node.id, { duration: d})}>{d} 秒</button>
@@ -1035,6 +1163,8 @@ className="absolute bottom-3 right-3 z-30 flex h-14 w-14 items-center justify-ce
 <span>{Math.round(viewport.k * 100)}%</span>
 <button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center" onClick={() => zoomBy(1.2)}>＋</button>
 <button type="button" className="min-h-11 px-2" onClick={fitView}>适应</button>
+<button type="button" aria-label="撤销" className="flex h-11 w-11 items-center justify-center text-base disabled:opacity-35" disabled={!canUndo} onClick={undoCanvas}>↩</button>
+<button type="button" aria-label="重做" className="flex h-11 w-11 items-center justify-center text-base disabled:opacity-35" disabled={!canRedo} onClick={redoCanvas}>↪</button>
 </div>
 </div>
 </div>
