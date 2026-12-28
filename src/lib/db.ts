@@ -348,7 +348,7 @@ function mapHotPrompt(row: HotPromptRow): HotPrompt {
     category: row.category,
     author: row.author ?? "",
     sourceUrl: row.source_url ?? "",
-    posterUrl: row.poster_url ?? "",
+    posterUrl: row.poster_url?.startsWith("/posters/") ? "" : (row.poster_url ?? ""),
     prompt: (row.prompt ?? "").slice(0, 500),
     duration: row.duration && row.duration >= 4 && row.duration <= 30 ? row.duration : 10,
     aspect: row.aspect && ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "adaptive"].includes(row.aspect) ? row.aspect : "9:16",
