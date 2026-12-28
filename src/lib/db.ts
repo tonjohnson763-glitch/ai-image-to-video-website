@@ -426,9 +426,14 @@ export async function saveImageTask(t: ImageTask): Promise<void> {
     const db = await getDb();
     if (!db) return;
     await db.prepare(
-      `INSERT OR REPLACE INTO image_tasks
+      `INSERT INTO image_tasks
        (id,prompt,aspect,speed,action,source_task_id,source_index,mode,status,provider_task_id,images_json,error,user_id,created_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET prompt=excluded.prompt,aspect=excluded.aspect,speed=excluded.speed,
+        action=excluded.action,source_task_id=excluded.source_task_id,source_index=excluded.source_index,
+        mode=excluded.mode,status=excluded.status,provider_task_id=excluded.provider_task_id,
+        images_json=excluded.images_json,error=excluded.error,user_id=excluded.user_id,
+        updated_at=excluded.updated_at`,
     ).bind(t.id, t.prompt, t.aspect, t.speed, t.action, t.sourceTaskId, t.sourceIndex,
       t.mode, t.status, t.providerTaskId, JSON.stringify(t.images), t.error, t.userId,
       t.createdAt, t.updatedAt).run();
