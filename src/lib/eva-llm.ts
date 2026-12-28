@@ -16,6 +16,13 @@ export const EVA_VERIFIED_LLM_MODELS = new Set(["eva-llm-codex-auto-review-ultra
 export const EVA_VERIFIED_IMAGE_MODELS = new Set(["eva-img-gemini-2.5-flash-image"]);
 export function evaLlmVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_LLM_MODELS.has(id)); }
 export function evaImageVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_IMAGE_MODELS.has(id)); }
+// Spec-level: image verified only at 9:16 single image (2026-12-28
+// real test); other aspects -> 503 no charge. LLM verified model is
+// per-call; empty upstream text is never charged (route refunds).
+export const EVA_VERIFIED_IMAGE_ASPECT = "9:16";
+export function evaImageSpecVerified(id: string, aspect: string): boolean {
+  return evaImageVerified(id) && aspect === EVA_VERIFIED_IMAGE_ASPECT;
+}
 export function evaImageModel(id?: string | null) {
   return EVA_IMAGE_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
 }
@@ -54,7 +61,7 @@ export function evaImageQuoteCredits(id: string): number | null {
 }
 // Public views: sale credits only, never purchase price/margin/secret state.
 export function evaLlmPublicModels() {
-  return EVA_LLM_CATALOG.map((m) => ({
+  return [...EVA_LLM_CATALOG].sort((a, b) => Number(evaLlmVerified(b.id)) - Number(evaLlmVerified(a.id))).map((m) => ({
     id: m.id, name: m.name, family: m.family, enabled: evaLlmRealEnabled() && evaLlmPriceKnown(m) && evaLlmVerified(m.id),
     priceKnown: evaLlmPriceKnown(m),
     inputCreditsPerM: m.inputYuanPerM === null ? null : saleCredits(m.inputYuanPerM),
@@ -63,7 +70,7 @@ export function evaLlmPublicModels() {
   }));
 }
 export function evaImagePublicModels() {
-  return EVA_IMAGE_CATALOG.map((m) => ({
+  return [...EVA_IMAGE_CATALOG].sort((a, b) => Number(evaImageVerified(b.id)) - Number(evaImageVerified(a.id))).map((m) => ({
     id: m.id, name: m.name, family: m.family, enabled: evaImageRealEnabled() && m.yuanPerImage !== null && evaImageVerified(m.id) && !EVA_IMAGE_UNAVAILABLE.has(m.id),
     priceKnown: m.yuanPerImage !== null,
     creditsPerImage: evaImageQuoteCredits(m.id),
@@ -80,7 +87,7 @@ export async function evaChat(modelId: string, messages: { role: string; content
     signal: AbortSignal.timeout(60000),
   });
   if (!res.ok) throw Error(`upstream ${res.status}`);
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: unknown };
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } };
   return { text: data.choices?.[0]?.message?.content ?? "", usage: data.usage ?? null };
 }
 export async function evaImageGenerate(modelId: string, prompt: string, aspect: string) {

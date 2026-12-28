@@ -13,7 +13,7 @@ function readLocal(): ImgTask[] {
 }
 
 export default function ImagePage() {
-  const [evaId, setEvaId] = useState<string>(EVA_IMAGE_PUBLIC[0]?.id ?? "");
+  const [evaId, setEvaId] = useState<string>(EVA_IMAGE_PUBLIC.find(m => m.available)?.id ?? EVA_IMAGE_PUBLIC[0]?.id ?? "");
   const [family, setFamily] = useState("全部");
   const [prompt, setPrompt] = useState(() =>
     typeof window === "undefined" ? "" :
@@ -102,21 +102,21 @@ export default function ImagePage() {
     <p className="text-xs tracking-[0.3em] text-blue-400">IMAGE / 生成</p>
     <h1 className="mt-1 text-3xl font-bold">把画面画出来</h1>
     <p className="mt-1 text-sm text-slate-400">
-      EVA 生图模型（27 个）在此选择。售价积分/张已标注，1 元 = 10 积分，单次最低 0.1 积分；25 个模型已开放（2 个上游暂不可用）。
+      EVA 生图模型（27 个）在此选择。售价积分/张已标注，1 元 = 10 积分，单次最低 0.1 积分；可用模型排在最前，其余待核实。
     </p>
     <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
       <h2 className="mb-3 font-semibold">选择模型</h2>
-      <h3 className="mb-2 text-sm font-semibold text-slate-300">EVA 生图模型 · 27 个 · 25 个已开放</h3>
+      <h3 className="mb-2 text-sm font-semibold text-slate-300">EVA 生图模型 · 27 个 · 可用优先</h3>
       <div className="mb-2 flex flex-wrap gap-2">{families.map(f => (
         <button key={f} type="button" onClick={() => setFamily(f)}
           className={`min-h-11 rounded-full px-3 py-1.5 text-xs ${family === f ? "bg-blue-500 text-white" : "bg-slate-800"}`}>{f}</button>))}</div>
       <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-        {EVA_IMAGE_PUBLIC.filter(m => family === "全部" || m.family === family).map(m => (
+        {[...EVA_IMAGE_PUBLIC].sort((a, b) => Number(b.available ?? false) - Number(a.available ?? false)).filter(m => family === "全部" || m.family === family).map(m => (
           <button key={m.id} type="button" onClick={() => setEvaId(m.id)}
             className={`min-h-11 rounded-xl border p-3 text-left ${evaId === m.id ? "border-blue-400 bg-blue-400/10" : "border-white/10 bg-slate-900"}`}>
             <span className="flex justify-between gap-2"><span className="font-medium">{m.name}</span>
             <span className="shrink-0 text-blue-400">{m.priceKnown ? `${m.creditsPerImage} ⚡/张起` : "价格待核实"}</span></span>
-            <span className="mt-1 block text-xs text-slate-400">{m.family} · {["eva-img-seedream-5.0-pro","eva-img-seedream-5.5"].includes(m.id) ? "上游暂不可用" : m.priceKnown ? "已开放" : "价格待核实 · 未开放收费"}</span>
+            <span className="mt-1 block text-xs text-slate-400">{m.family} · {["eva-img-seedream-5.0-pro","eva-img-seedream-5.5"].includes(m.id) ? "上游暂不可用" : m.available ? "可用" : "待核实"}</span>
           </button>))}
       </div>
       <h2 className="mb-2 mt-6 font-semibold">提示词</h2>

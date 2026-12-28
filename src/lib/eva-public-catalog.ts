@@ -2,8 +2,8 @@
 // 10 credits per unit, ceil to 0.1 credit, min 0.1). No purchase
 // price, margin or secret state. Regenerated 2026-12-28 after EVA
 // price recheck: all 39 language + 27 image models price-known.
-export interface EvaLlmPublicModel{id:string;name:string;family:string;priceKnown:boolean;inputCreditsPerM:number|null;outputCreditsPerM:number|null;creditsPerCall:number|null}
-export interface EvaImagePublicModel{id:string;name:string;family:string;priceKnown:boolean;creditsPerImage:number|null}
+export interface EvaLlmPublicModel{id:string;name:string;family:string;priceKnown:boolean;inputCreditsPerM:number|null;outputCreditsPerM:number|null;creditsPerCall:number|null;available?:boolean}
+export interface EvaImagePublicModel{id:string;name:string;family:string;priceKnown:boolean;creditsPerImage:number|null;available?:boolean}
 export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
  {id:"eva-llm-gemini-3.1-pro-preview-per-call",name:"gemini-3.1-pro-preview-per-call",family:"gemini",priceKnown:true,inputCreditsPerM:null,outputCreditsPerM:null,creditsPerCall:1.5},
  {id:"eva-llm-grok-4.6",name:"grok-4.6",family:"grok",priceKnown:true,inputCreditsPerM:13.5,outputCreditsPerM:40.5,creditsPerCall:null},
@@ -22,7 +22,7 @@ export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
  {id:"eva-llm-gpt-6-sol",name:"gpt-6-sol",family:"gpt",priceKnown:true,inputCreditsPerM:7.6,outputCreditsPerM:37.8,creditsPerCall:null},
  {id:"eva-llm-gemini-3.5-flash-lite-per-call",name:"gemini-3.5-flash-lite-per-call",family:"gemini",priceKnown:true,inputCreditsPerM:null,outputCreditsPerM:null,creditsPerCall:0.4},
  {id:"eva-llm-grok-4.7",name:"grok-4.7",family:"grok",priceKnown:true,inputCreditsPerM:13.5,outputCreditsPerM:40.5,creditsPerCall:null},
- {id:"eva-llm-codex-auto-review-ultrafast",name:"codex-auto-review-ultrafast",family:"codex",priceKnown:true,inputCreditsPerM:1.1,outputCreditsPerM:6.2,creditsPerCall:null},
+ {id:"eva-llm-codex-auto-review-ultrafast",name:"codex-auto-review-ultrafast",family:"codex",priceKnown:true,inputCreditsPerM:1.1,outputCreditsPerM:6.2,creditsPerCall:null,available:true},
  {id:"eva-llm-gpt-6.2-sol-ultrafast",name:"gpt-6.2-sol-ultrafast",family:"gpt",priceKnown:true,inputCreditsPerM:10.1,outputCreditsPerM:50.4,creditsPerCall:null},
  {id:"eva-llm-gemini-3-flash-preview-per-call",name:"gemini-3-flash-preview-per-call",family:"gemini",priceKnown:true,inputCreditsPerM:null,outputCreditsPerM:null,creditsPerCall:0.4},
  {id:"eva-llm-gpt-6.1-terra",name:"gpt-6.1-terra",family:"gpt",priceKnown:true,inputCreditsPerM:6.9,outputCreditsPerM:33.9,creditsPerCall:null},
@@ -49,7 +49,7 @@ export const EVA_IMAGE_PUBLIC: EvaImagePublicModel[] = [
  {id:"eva-img-seedream-5.0-pro",name:"seedream-5.0-pro",family:"seedream",priceKnown:true,creditsPerImage:0.3},
  {id:"eva-img-gemini-3.1-flash-image",name:"gemini-3.1-flash-image",family:"gemini",priceKnown:true,creditsPerImage:2.2},
  {id:"eva-img-seedream-5.5",name:"seedream-5.5",family:"seedream",priceKnown:true,creditsPerImage:0.5},
- {id:"eva-img-gemini-2.5-flash-image",name:"gemini-2.5-flash-image",family:"gemini",priceKnown:true,creditsPerImage:0.6},
+ {id:"eva-img-gemini-2.5-flash-image",name:"gemini-2.5-flash-image",family:"gemini",priceKnown:true,creditsPerImage:0.6,available:true},
  {id:"eva-img-grok-imagine-image",name:"grok-imagine-image",family:"grok",priceKnown:true,creditsPerImage:0.8},
  {id:"eva-img-gpt-image-2.5-sunburst",name:"gpt-image-2.5-sunburst",family:"gpt",priceKnown:true,creditsPerImage:0.6},
  {id:"eva-img-seedream-5.5-overseas",name:"seedream-5.5-overseas",family:"seedream",priceKnown:true,creditsPerImage:1.5},

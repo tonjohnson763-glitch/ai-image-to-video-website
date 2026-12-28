@@ -10,7 +10,7 @@ import {
 } from "./bailian";
 import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled, isXpivot25, xpivot25AdmissionOpen, xpivot25BudgetFen, xpivot25MaxRequests, xpivot25TransportEnabled, XPIVOT_MODELS } from "./xpivot";
 import { uncertainReason, isDefinitiveSubmitRejection } from "./upstream-error";
-import { evaAdapter, evaRequestAdapter, evaRealEnabled, evaRequestRealEnabled, evaMockEnabled, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuoteCredits, evaRequestQuoteCredits, isEvaRequestModel } from "./eva";
+import { evaAdapter, evaRequestAdapter, evaRealEnabled, evaRequestRealEnabled, evaMockEnabled, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuoteCredits, evaRequestQuoteCredits, isEvaRequestModel, evaVideoSpecVerified, evaVideoTestSpec } from "./eva";
 
 export interface Bindings {
   DB: {
@@ -46,6 +46,8 @@ type Job = {
   upstream_model_id?: string;
   fingerprint: string;
   resolution: string;
+  duration?: number;
+  aspect?: string;
   credits: number;
   day: string;
 };
@@ -164,7 +166,7 @@ export async function order(
         route.priceModel, req ? "per_request" : "per_second", costFen, m.upstream)
         .first<Job>();
     } catch (error) {
-      for (const code of ["budget", "paused", "concurrency"])
+      for (const code of ["budget", "paused", "concurrency", "unverified"])
         if (String(error).includes(code)) throw Error(code);
       if (String(error).includes("balance")) throw Error("balance");
       throw error;
@@ -383,6 +385,12 @@ async function processEvaJob(env: Bindings, job: Job) {
   const req = isEvaRequestModel(job.model_id);
   const adapter = req ? evaRequestAdapter : evaAdapter;
   if (job.state === "queued") {
+    // Queue-side spec re-check (double gate): a job whose spec is
+    // neither verified nor a test-candidate spec is refunded, never
+    // submitted upstream.
+    if (!evaVideoSpecVerified(job.model_id!, job.resolution, job.duration ?? 0, job.aspect ?? "9:16") &&
+        !evaVideoTestSpec(job.model_id!, job.resolution, job.duration ?? 0, job.aspect ?? "9:16"))
+      return rejectQueued(env, id);
     // Switch closed after ordering: refund like XuanShu rejectQueued
     // instead of throwing "disabled" into unknown/manual review.
     if (!evaMockEnabled() && !(req ? evaRequestRealEnabled() : evaRealEnabled())) return rejectQueued(env, id);

@@ -15,7 +15,7 @@ const PRESETS = [
 interface Msg { role: "user" | "assistant"; content: string }
 
 export default function LanguagePage() {
-  const [modelId, setModelId] = useState(EVA_LLM_PUBLIC[0]?.id ?? "");
+  const [modelId, setModelId] = useState(EVA_LLM_PUBLIC.find((m) => m.available)?.id ?? EVA_LLM_PUBLIC[0]?.id ?? "");
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("全部");
   const [input, setInput] = useState("");
@@ -25,7 +25,7 @@ export default function LanguagePage() {
 
   const families = useMemo(
     () => ["全部", ...Array.from(new Set(EVA_LLM_PUBLIC.map((m) => m.family)))], []);
-  const models = EVA_LLM_PUBLIC.filter((m) =>
+  const models = [...EVA_LLM_PUBLIC].sort((a, b) => Number(b.available ?? false) - Number(a.available ?? false)).filter((m) =>
     (family === "全部" || m.family === family) &&
     m.name.toLowerCase().includes(query.trim().toLowerCase()));
   const model = EVA_LLM_PUBLIC.find((m) => m.id === modelId) ?? null;
@@ -54,7 +54,7 @@ export default function LanguagePage() {
       <h1 className="mt-1 text-3xl font-bold">语言助手</h1>
       <p className="mt-1 text-sm text-slate-400">
         EVA 语言模型 39 个，用于提示词优化、脚本与分镜创作、文案和自由对话。
-        售价积分已标注，1 元 = 10 积分，单次最低 0.1 积分；39 个模型已全部开放。
+        售价积分已标注，1 元 = 10 积分，单次最低 0.1 积分；可用模型排在最前，其余待核实。
       </p>
 
       <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
@@ -75,7 +75,7 @@ export default function LanguagePage() {
                   ? `${m.creditsPerCall} ⚡/次`
                   : m.priceKnown
                     ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token`
-                    : "价格待核实 · 未开放收费"} · {m.priceKnown ? "已开放" : "未开放"}
+                    : "价格待核实 · 未开放收费"} · {m.available ? "可用" : "待核实"}
               </span>
             </button>))}
           {models.length === 0 && <p className="text-sm text-slate-400">没有匹配的模型</p>}
