@@ -41,12 +41,31 @@ export default function LanguagePage() {
       requestKey.current ||= crypto.randomUUID();
       const r = await fetch("/api/eva-assistant/chat", {
         method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": requestKey.current },
-        body: JSON.stringify({ model: modelId, message: text, messages: next }),
+        body: JSON.stringify({ model: modelId, message: text, messages: next, stream: true }),
       });
-      const d = await r.json().catch(() => ({}));
-      if (r.status < 500) requestKey.current = "";
-      if (r.ok && d.text) setMsgs([...next, { role: "assistant", content: String(d.text) }]);
-      else setError(d.error ?? "语言助手未开启，未扣积分");
+      if (r.ok && r.body && (r.headers.get("content-type") ?? "").includes("text/event-stream")) {
+        requestKey.current = "";
+        let acc = ""; const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+        for (;;) {
+          const { done, value } = await reader.read(); if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i; while ((i = buf.indexOf("\n\n")) >= 0) {
+            const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+            const line = chunk.split("\n").find((l) => l.startsWith("data:"));
+            if (!line) continue;
+            try { const d = JSON.parse(line.slice(5));
+              if (d.delta) { acc += d.delta; setMsgs([...next, { role: "assistant", content: acc }]); }
+              if (d.error) setError(d.error);
+            } catch { /* keepalive */ }
+          }
+        }
+        if (!acc) setError((e) => e ?? "语言助手未开启，未扣积分");
+      } else {
+        const d = await r.json().catch(() => ({}));
+        if (r.status < 500) requestKey.current = "";
+        if (r.ok && d.text) setMsgs([...next, { role: "assistant", content: String(d.text) }]);
+        else setError(d.error ?? "语言助手未开启，未扣积分");
+      }
     } catch { setError("网络出错，请稍后重试"); }
     setBusy(false);
   }
