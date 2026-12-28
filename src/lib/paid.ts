@@ -40,6 +40,7 @@ type Job = {
   state: string;
   created: number;
   review_until: number | null;
+  next_poll?: number | null;
 
   provider_id: string;
   provider?: string;
@@ -229,6 +230,21 @@ async function rejectQueued(env: Bindings, id: string) {
     .first();
 }
 export const timeout = 1800;
+// SPEED-A: upstream poll cadence. First check 15s after submit, then
+// 15s normally, 20s after 5min, 30s after 10min. Cron is only a
+// lost-message recovery path; every processing result re-queues itself
+// so completion is not delayed to the next minute tick.
+export function pollDelaySeconds(created: number, now = Date.now() / 1000) {
+  const elapsed = now - created;
+  return elapsed > 600 ? 30 : elapsed > 300 ? 20 : 15;
+}
+async function requeuePoll(env: Bindings, job: Job) {
+  await env.WAN_QUEUE.send(job.id, { delaySeconds: pollDelaySeconds(job.created) });
+}
+async function requeueWhenDue(env: Bindings, job: Job) {
+  const wait = Math.min(30, Math.max(1, Math.ceil((job.next_poll ?? 0) - Date.now() / 1000)));
+  await env.WAN_QUEUE.send(job.id, { delaySeconds: wait });
+}
 async function review(env: Bindings, id: string, reason: string, from: string) {
   await env.DB.prepare(
     "UPDATE wan_jobs SET state='unknown',reason=?,asset_hash=NULL WHERE id=? AND state=?",
@@ -344,7 +360,7 @@ async function processXpivotJob(env: Bindings, job: Job) {
       )
       .bind(id, job.state)
       .first();
-    if (!due) return;
+    if (!due) return requeueWhenDue(env, job);
     let result;
     try {
       result = await adapter.query(job.provider_id, job.model_id);
@@ -376,7 +392,7 @@ async function processXpivotJob(env: Bindings, job: Job) {
       }
       return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl, job.model_id));
     }
-    return;
+    return requeuePoll(env, job);
   } else return;
   await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
 }
@@ -444,7 +460,7 @@ async function processEvaJob(env: Bindings, job: Job) {
     const due = await db.prepare(
       `UPDATE wan_jobs SET next_poll=unixepoch()+15 WHERE id=? AND state=?
       AND next_poll<=unixepoch() RETURNING id`).bind(id, job.state).first();
-    if (!due) return;
+    if (!due) return requeueWhenDue(env, job);
     let result;
     try { result = await adapter.query(job.provider_id); }
     catch (error) {
@@ -468,7 +484,7 @@ async function processEvaJob(env: Bindings, job: Job) {
       }
       return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl));
     }
-    return;
+    return requeuePoll(env, job);
   } else return;
   await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
 }
@@ -531,7 +547,7 @@ export async function processJob(env: Bindings, id: string) {
       )
       .bind(id)
       .first();
-    if (!due) return;
+    if (!due) return requeueWhenDue(env, job);
     let result;
     try {
       result = await queryBailianTask(job.provider_id);
@@ -577,7 +593,7 @@ export async function processJob(env: Bindings, id: string) {
     }
     return;
   } else return;
-  await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
+  await requeuePoll(env, job);
 }
 
 async function verifyHost(env: Bindings, id: string, raw: string, from: string) {
