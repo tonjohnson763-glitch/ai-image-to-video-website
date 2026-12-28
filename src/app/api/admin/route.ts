@@ -178,7 +178,7 @@ async function handlePOST(req: Request) {
     }
     if (!(await session(req))) return loginRequired();
     const highImpact =
-      /^(wan-|xpivot-|credits-|code-|hot-|mail-retry$)/.test(body.action);
+      /^(wan-|xpivot-|credits-|code-|hot-|order-|mail-retry$)/.test(body.action);
     if (highImpact) {
       const db = await getDb();
       if (!(await adminAuditReady(db as never).catch(() => false)))
