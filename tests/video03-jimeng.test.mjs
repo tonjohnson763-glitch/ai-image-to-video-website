@@ -13,7 +13,7 @@ test("VIDEO03 即梦问候区: 你好想创作什么 + 三张模板卡试一试"
 });
 
 test("VIDEO03 创作坞控件行: 视频生成/模型/参考/比例分辨率/数量/时长/效果预设/@/积分/提交", () => {
-  assert.match(home, /◎ 视频生成/);
+  assert.match(home, />按秒生成</); assert.match(home, />按次生成</);
   assert.match(home, /搜索模型/);
   assert.match(home, /全能参考/);
   assert.match(home, /首尾帧/);
@@ -42,9 +42,8 @@ test("VIDEO03 效果预设: 配色/风格/运镜三页签与色调预设", () =>
 });
 
 test("VIDEO03 保留计费与报价: 按秒/按次开关、清晰度积分、数量总价", () => {
-  assert.match(home, /按秒生成 · \{modelsForBilling\("second"\)\.length\} 个/);
-  assert.match(home, /按次生成 · \{modelsForBilling\("request"\)\.length\} 个/);
-  assert.match(home, /resolutionOptions\(modelId, duration\)/);
+  assert.match(home, />按秒生成</); assert.match(home, />按次生成</); assert.doesNotMatch(home, /◎ 视频生成/);
+    assert.match(home, /resolutionOptions\(modelId, duration\)/);
   assert.match(home, /const totalQuote/);
   assert.match(home, /for \(let i = 0; i < count; i\+\+\)/);
 });

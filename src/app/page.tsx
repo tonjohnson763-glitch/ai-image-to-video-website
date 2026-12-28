@@ -144,7 +144,7 @@ export default function Home() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [duration, setDuration] = useState(5);
   const [aspect, setAspect] = useState("9:16");
-  const [modelId, setModelId] = useState("xpivot-seedance25-720");
+  const [modelId, setModelId] = useState("eva-muse-video-2");
   // E-5.3: per-model availability from /api/mode (Mini off must not hide
   // the standard model). Real paid models display only when enabled.
   const [modelEnabled, setModelEnabled] = useState<Record<string,boolean>>({});
@@ -152,9 +152,9 @@ export default function Home() {
   const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const [evaFamily, setEvaFamily] = useState("全部");
   const [evaReqFamily, setEvaReqFamily] = useState("全部");
-  // VIDEO02: 按秒生成 / 按次生成 分类开关，切换弹出对应模型界面；
-  // 两类各自记住上次选的模型，切回不丢失。默认按次（默认模型玄枢 2.5）。
-  const [billingMode, setBillingMode] = useState<BillingMode>("request");
+  // VIDEO04: 底部常驻并排分段按钮，默认按秒 + Muse2 已验证规格；
+  // 切换只换模型列表不扣费，两类各自记住上次模型。
+  const [billingMode, setBillingMode] = useState<BillingMode>("second");
   const lastModelByBilling = useRef<Partial<Record<BillingMode, string>>>({});
   function pickModel(m: VideoModel) {
     setModelId(m.id);
@@ -203,7 +203,7 @@ export default function Home() {
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const [toast, setToast] = useState<{msg:string;kind:"info"|"error"}|null>(null);
   // VIDEO03 即梦式创作坞：底部控件行各弹窗（同一时间只开一个）
-  const [openPanel, setOpenPanel] = useState<null | "billing" | "model" | "reference" | "frame" | "count" | "duration" | "effect">(null);
+  const [openPanel, setOpenPanel] = useState<null | "model" | "reference" | "frame" | "count" | "duration" | "effect">(null);
   const [modelQuery, setModelQuery] = useState("");
   const [referenceMode, setReferenceMode] = useState("全能参考");
   const [effectTab, setEffectTab] = useState<"配色" | "风格" | "运镜">("配色");
@@ -222,7 +222,7 @@ export default function Home() {
       const data = (await res.json()) as { items?: HistoryItem[] };
       if (Array.isArray(data.items)) setHistory(data.items);
     } catch { /* 网络抖动保留现有列表 */ }
-  }, []);
+  }, [setHistory]);
 
   const handleAuthChange = useCallback((next: AuthUserInfo | null) => {
     setUser(next);
@@ -232,7 +232,7 @@ export default function Home() {
     } else {
       setHistory(readHistory());
     }
-  }, [loadCloudHistory]);
+  }, [loadCloudHistory, setHistory, setUser]);
   const inputRef = useRef<HTMLInputElement>(null);
   const userRef = useRef<AuthUserInfo | null>(null);
 
@@ -585,19 +585,6 @@ export default function Home() {
           )}
 
           {/* 弹窗层 */}
-          {openPanel === "billing" && (
-            <div className="absolute bottom-[76px] left-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl" role="tablist" aria-label="视频计费方式">
-              <button type="button" role="tab" aria-selected={billingMode === "second"} onClick={() => { switchBilling("second"); setOpenPanel("model"); }}
-                className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${billingMode === "second" ? "bg-white/10 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>
-                按秒生成 · {modelsForBilling("second").length} 个{billingMode === "second" && <span>✓</span>}
-              </button>
-              <button type="button" role="tab" aria-selected={billingMode === "request"} onClick={() => { switchBilling("request"); setOpenPanel("model"); }}
-                className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${billingMode === "request" ? "bg-white/10 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>
-                按次生成 · {modelsForBilling("request").length} 个{billingMode === "request" && <span>✓</span>}
-              </button>
-              <p className="px-3 pb-1 pt-2 text-xs leading-5 text-[#8FA3C0]">{billingMode === "second" ? "按秒计费：时长越长积分越多，短片更划算" : "按次计费：一条固定价，时长不加价，长片更划算"}</p>
-            </div>
-          )}
           {openPanel === "model" && (
             <div className="absolute bottom-[76px] left-3 z-40 flex max-h-[70vh] w-[min(560px,calc(100vw-32px))] flex-col rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
               <div className="flex items-center gap-2 rounded-xl bg-black/30 px-3">
@@ -624,10 +611,10 @@ export default function Home() {
                 )}
                 {visibleModels.map((m) => (
                   <button key={m.id} type="button" onClick={() => { pickModel(m); setOpenPanel(null); }}
-                    className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
+                    className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${modelEnabled[m.id] ? "" : "opacity-45 saturate-0"} ${modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-100">{m.name}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {modelEnabled[m.id] ? "已开放" : m.desc.includes("上游暂不可用") ? "上游暂不可用" : "待开启"}</span>
+                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {modelEnabled[m.id] ? "已开放" : m.desc.includes("上游暂不可用") ? "上游暂不可用" : "待核实"}</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>
@@ -766,10 +753,12 @@ export default function Home() {
 
           {/* 底部控件行（即梦式 pill 栏） */}
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => togglePanel("billing")} aria-expanded={openPanel === "billing"}
-              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-sky-300 transition hover:bg-white/5">
-              ◎ 视频生成 <span aria-hidden="true" className="text-xs">▾</span>
-            </button>
+            <div className="flex items-center rounded-full bg-white/5 p-0.5" role="tablist" aria-label="视频计费方式">
+              <button type="button" role="tab" aria-selected={billingMode === "second"} onClick={() => { switchBilling("second"); setOpenPanel("model"); }}
+                className={`min-h-11 rounded-full px-3 py-2 text-sm transition ${billingMode === "second" ? "bg-[#2563EB] font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>按秒生成</button>
+              <button type="button" role="tab" aria-selected={billingMode === "request"} onClick={() => { switchBilling("request"); setOpenPanel("model"); }}
+                className={`min-h-11 rounded-full px-3 py-2 text-sm transition ${billingMode === "request" ? "bg-[#2563EB] font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>按次生成</button>
+            </div>
             <button type="button" onClick={() => togglePanel("model")} aria-expanded={openPanel === "model"}
               className="flex min-h-11 max-w-[240px] items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">⬡</span><span className="truncate">{selectedModel?.name}</span><span className="text-sky-300">✦</span>
