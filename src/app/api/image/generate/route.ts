@@ -3,17 +3,16 @@ import {demoIdentity,disabled} from "@/lib/ownership";
 // POST /api/image/generate：MJ V8.2 出图（第三方 BeatAPI 接口）。
 // 请求 JSON：{ prompt, aspect_ratio: "9:16"|"1:1"|"16:9", speed: "relax"|"fast" }
 // 无 BEATAPI_API_KEY 时演示模式：直接返回 4 张占位图并标注 demo:true。
-// 有密钥时创建 BeatAPI 任务，前端轮询 GET /api/image/status/[id]（约 1-2 分钟）。
+// P0-01: 旧 BeatAPI 真实调用已关死（不走积分账本），本接口只返回演示占位图。
 // 游客可用（每天 3 次为前端 localStorage 计数，服务端暂不强校验，正式收费前补）；
 // 登录用户任务绑定 user_id 进云端历史。
 
 import { NextRequest, NextResponse } from "next/server";
-import { createMjGenerate, isMjConfigured, MjError, type MjSpeed } from "@/lib/mj";
+import type { MjSpeed } from "@/lib/mj";
 import { saveImageTask, saveModerationLog } from "@/lib/db";
 import { moderatePrompt } from "@/lib/moderation";
 import { demoImages, newImageTask, publicImageTask } from "@/lib/image-tasks";
-import { getCurrentUser, requireVerified } from "@/lib/auth";
-import { paidAccessAllowed } from "@/lib/paid-access";
+import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -42,35 +41,20 @@ async function handlePOST(req: NextRequest) {
     const user = await getCurrentUser(req).catch(() => null);
 
     if(await disabled(user)) return NextResponse.json({error:"账号已禁用"},{status:403});
-    if (!isMjConfigured() || process.env.MJ_ENABLED !== "true") {
-      const identity=await demoIdentity(req,user);
-      const task = newImageTask({
-        prompt, aspect, speed, mode: "mock", status: "succeeded",
-        images: demoImages(prompt, aspect), userId:identity.id,
-      });
-      await saveImageTask(task);
-      const response=NextResponse.json(publicImageTask(task));
-      if(identity.cookie) response.headers.append("Set-Cookie",identity.cookie);
-      return response;
-    }
-
-    const gate = requireVerified(user);
-    if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
-    if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
-    try {
-      const providerTaskId = await createMjGenerate({ prompt, aspectRatio: aspect, speed });
-      const task = newImageTask({
-        prompt, aspect, speed, mode: "mj", status: "processing",
-        providerTaskId, userId: user?.id ?? null,
-      });
-      await saveImageTask(task);
-      return NextResponse.json(publicImageTask(task));
-    } catch (e) {
-      if (e instanceof MjError) {
-        return NextResponse.json({ error: e.message, code: e.code }, { status: e.httpStatus >= 500 ? 502 : e.httpStatus });
-      }
-      throw e;
-    }
+    // P0-01 (2026-12-28): the legacy BeatAPI MJ path never entered the
+    // unified credit ledger (no hold/settle/refund/budget), so it is
+    // hard-disabled regardless of BEATAPI_API_KEY / MJ_ENABLED. This
+    // endpoint only serves demo placeholder images; real image
+    // generation goes through /api/eva-image/generate.
+    const identity=await demoIdentity(req,user);
+    const task = newImageTask({
+      prompt, aspect, speed, mode: "mock", status: "succeeded",
+      images: demoImages(prompt, aspect), userId:identity.id,
+    });
+    await saveImageTask(task);
+    const response=NextResponse.json(publicImageTask(task));
+    if(identity.cookie) response.headers.append("Set-Cookie",identity.cookie);
+    return response;
   } catch (e) {
     console.error("POST /api/image/generate 出错：", e);
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });
