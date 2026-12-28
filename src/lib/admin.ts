@@ -11,6 +11,12 @@ import {
   xpivotAdminStatus,
   XPIVOT_STATUS_LABELS,
 } from "@/lib/mode-status";
+import {
+  adminConfirmOrder,
+  adminIssueOrder,
+  adminListOrders,
+  adminRefundOrder,
+} from "@/lib/purchase-orders";
 
 export function adminConfigured(): boolean {
   return Boolean(process.env.ADMIN_SECRET?.trim());
@@ -152,6 +158,7 @@ export async function adminLists() {
       codes: [],
       moderationLogs: [],
       mailJobs: [],
+      purchaseOrders: [],
     };
   const q = async (sql: string) => {
     try {
@@ -183,6 +190,7 @@ export async function adminLists() {
     codes: await q(
       "SELECT id,tail,credits,used_by,used_at,created_at FROM redemption_codes ORDER BY created_at DESC LIMIT 100",
     ),
+    purchaseOrders: await adminListOrders(db as never).catch(() => []),
     mailJobs: await listMailJobs(50),
     moderationLogs: (await listModerationLogs(50)).map((l) => ({
       created_at: l.createdAt,
@@ -208,6 +216,7 @@ export async function adminAction(
     const highImpact = [
       "wan-resume", "xpivot-resume", "hot-create", "hot-update", "hot-delete", "mail-retry",
       "credits-adjust", "wan-refund", "wan-cost", "wan-recheck", "code-create",
+      "order-confirm", "order-issue", "order-refund",
     ].includes(action);
     if (highImpact && !(await adminAuditReady(db as never).catch(() => false)))
       return {
@@ -395,6 +404,25 @@ export async function adminAction(
         .bind(ref, await sha256Hex(code), credits, new Date().toISOString(), code.slice(-4), reason)
         .run();
       return { ok: true, code }; // 明文只返回这一次，库里只存哈希
+    }
+    if (action === "order-confirm" || action === "order-issue" || action === "order-refund") {
+      // Manual-payment orders: confirm from the official bill only, issue
+      // the bound code idempotently, refund revokes entitlement once.
+      const orderId = String(body.orderId ?? "");
+      if (!orderId) return { ok: false, error: "缺少订单号" };
+      await db
+        .prepare("INSERT INTO admin_audit(request_id,action,user_id,reason) VALUES(?,?,?,?) ON CONFLICT(request_id) DO NOTHING")
+        .bind(ref, "attempt:" + action, "admin", reason)
+        .run()
+        .catch(() => null);
+      const result =
+        action === "order-confirm"
+          ? await adminConfirmOrder(db as never, orderId, String(body.channel ?? ""), String(body.transactionId ?? ""), reason)
+          : action === "order-issue"
+            ? await adminIssueOrder(db as never, orderId, reason)
+            : await adminRefundOrder(db as never, orderId, reason);
+      if ("error" in result) return { ok: false, error: result.error, status: result.status };
+      return { ok: true, code: "code" in result ? (result.code as string | undefined) : undefined };
     }
     if (action === "mail-retry") {
       const r = await retryPendingMail();

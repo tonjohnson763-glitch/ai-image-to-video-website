@@ -71,12 +71,28 @@ export async function digest(value: string) {
 }
 export async function redeem(db: Bindings["DB"], user: string, code: string) {
   const hash = await digest(code);
-  await db
-    .prepare(
-      "UPDATE redemption_codes SET used_by=?,used_at=datetime('now') WHERE code_hash=? AND used_by IS NULL AND used_at IS NULL",
-    )
-    .bind(user, hash)
-    .run();
+  try {
+    // 0031: bound codes redeem only by their account; voided codes never.
+    // Unbound legacy codes (bound_user_id NULL, status 'active') unchanged.
+    await db
+      .prepare(
+        `UPDATE redemption_codes SET used_by=?,used_at=datetime('now')
+         WHERE code_hash=? AND used_by IS NULL AND used_at IS NULL
+           AND (bound_user_id IS NULL OR bound_user_id=?)
+           AND COALESCE(status,'active')='active'`,
+      )
+      .bind(user, hash, user)
+      .run();
+  } catch (e) {
+    // Pre-0031 schema (columns absent): fall back to the legacy statement.
+    if (!/no such column/i.test(String(e))) throw e;
+    await db
+      .prepare(
+        "UPDATE redemption_codes SET used_by=?,used_at=datetime('now') WHERE code_hash=? AND used_by IS NULL AND used_at IS NULL",
+      )
+      .bind(user, hash)
+      .run();
+  }
   return db
     .prepare("SELECT credits AS amount FROM redemption_codes WHERE code_hash=? AND used_by=?")
     .bind(hash, user)

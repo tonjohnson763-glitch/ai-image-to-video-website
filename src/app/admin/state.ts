@@ -26,6 +26,7 @@ interface Data {
   imageTasks?: Row[];
   hotPrompts?: Row[];
   codes?: Row[];
+  purchaseOrders?: Row[];
   moderationLogs?: Row[];
   mailJobs?: Row[];
   error?: string;
@@ -91,6 +92,7 @@ export async function readAdmin(
       "imageTasks",
       "hotPrompts",
       "codes",
+      "purchaseOrders",
       "moderationLogs",
       "mailJobs",
     ]) {

@@ -148,7 +148,7 @@ export default function AdminPage() {
 
   const data = state.data;
   const o = data.overview;
-  const tabs = ["概览", "用户", "生成任务", "图片任务", "热门提示词", "审核拦截", "邮件队列", "积分兑换码"];
+  const tabs = ["概览", "用户", "购买订单", "生成任务", "图片任务", "热门提示词", "审核拦截", "邮件队列", "积分兑换码"];
   const table = (rows: Row[], cols: string[]) => (
     <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0"><table className="w-full min-w-[640px] text-left text-sm">
       <thead><tr>{cols.map((c) => <th key={c} className="border-b border-slate-700 p-2">{c}</th>)}</tr></thead>
@@ -205,6 +205,48 @@ export default function AdminPage() {
             </div>
           ))}
           {(data.users ?? []).length === 0 && <p className="text-slate-400">暂无注册用户</p>}
+        </div>
+      )}
+
+      {tab === "购买订单" && (
+        <div className="mt-4">
+          <p className="mb-2 text-xs text-slate-500">
+            人工收款订单：待核实排最前。确认到账必须以官方账单真实交易为准（截图不算），录入渠道+完整流水号，流水不可重复关联。
+            发码生成绑定购买账号的一次性兑换码，重复点击不重复发。退款先原路退现金，再登记退款作废/扣回积分。
+          </p>
+          {(data.purchaseOrders ?? []).map((o) => (
+            <div key={s(o.id)} className="mb-2 rounded-xl bg-slate-900 p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <b>{s(o.credits)} 积分 · ¥{Number(o.amount_fen) / 100}</b>
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs">{s(o.status)}</span>
+                <span className="break-all text-slate-400">{s(o.email)}</span>
+                {o.transaction_tail ? <span className="text-slate-500">流水尾号 {s(o.transaction_tail)}</span> : null}
+              </div>
+              <div className="mt-1 break-all text-xs text-slate-500">订单号 {s(o.id)}</div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {["pending_payment", "pending_review", "expired", "disputed"].includes(s(o.status)) && (
+                  <button className="min-h-11 rounded bg-blue-600 px-3 py-2" onClick={() => {
+                    if (!guard("确认到账")) return;
+                    const channel = window.prompt("支付渠道（如 微信/支付宝）");
+                    const transactionId = channel && window.prompt("官方账单完整交易流水号");
+                    if (transactionId) void act({ action: "order-confirm", orderId: o.id, channel, transactionId, reason: "官方账单核实到账" });
+                  }}>确认到账</button>
+                )}
+                {s(o.status) === "paid" && (
+                  <button className="min-h-11 rounded bg-green-700 px-3 py-2" onClick={() => {
+                    if (guard("发码")) void act({ action: "order-issue", orderId: o.id, reason: "确认到账后发码" });
+                  }}>发码</button>
+                )}
+                {["paid", "issued", "redeemed"].includes(s(o.status)) && (
+                  <button className="min-h-11 rounded bg-red-900 px-3 py-2" onClick={() => {
+                    if (guard("登记退款") && confirm("已原路退回现金？登记后将作废兑换码或扣回积分。"))
+                      void act({ action: "order-refund", orderId: o.id, reason: "原路退款后登记" });
+                  }}>登记退款</button>
+                )}
+              </div>
+            </div>
+          ))}
+          {(data.purchaseOrders ?? []).length === 0 && <p className="text-slate-400">暂无购买订单</p>}
         </div>
       )}
 

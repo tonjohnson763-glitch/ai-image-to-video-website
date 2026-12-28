@@ -21,6 +21,9 @@ test("购买积分入口走站内 /buy，不再跳外站", () => {
   assert.match(buy, /credits: 75/);
   assert.match(buy, /credits: 150/);
   assert.match(buy, /credits: 300/);
-  assert.match(buy, /收款码即将上线/);
+  assert.match(buy, /收款码待上线，请联系管理员确认收款方式/);
+  assert.match(buy, /暂未开放/);
+  assert.match(buy, /我已付款，提交核实/);
+  assert.match(buy, /一键兑换/);
   assert.match(buy, /兑换码/);
 });

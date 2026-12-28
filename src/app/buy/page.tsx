@@ -1,13 +1,93 @@
+"use client";
 import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-// 购买积分页：收款码上线前联系管理员购买，付款后凭兑换码回首页兑换。
+// 购买积分页：站内下单 -> 按管理员确认的收款方式付款 -> 提交流水尾号核实
+// -> 管理员核官方账单确认到账并发码 -> 本页一键兑换。收款码待上线。
 const TIERS = [
-  { credits: 75, price: "¥7.5" },
-  { credits: 150, price: "¥15" },
-  { credits: 300, price: "¥30" },
+  { packageId: "KL075", credits: 75, price: "¥7.5", open: true, note: "适合首次体验" },
+  { packageId: "KL150", credits: 150, price: "¥15", open: true, note: "适合日常创作 · 推荐" },
+  { packageId: "KL300", credits: 300, price: "¥30", open: false, note: "暂未开放" },
 ];
 
+interface Order {
+  id: string;
+  packageId: string;
+  amountYuan: number;
+  credits: number;
+  status: string;
+  transactionTail: string | null;
+  expiresAt: number;
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  pending_payment: "待付款",
+  pending_review: "待人工核实",
+  paid: "已确认到账，待发码",
+  issued: "已发码，可一键兑换",
+  redeemed: "已兑换到账",
+  expired: "订单已过期（已付款请提交核实）",
+  refunded: "已退款",
+  disputed: "异常核查中",
+  cancelled: "已取消",
+};
+
 export default function BuyPage() {
+  const [user, setUser] = useState<{ email: string; emailVerified: boolean } | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tails, setTails] = useState<Record<string, string>>({});
+  const requestIds = useRef<Record<string, string>>({});
+
+  const loadOrders = useCallback(async () => {
+    const res = await fetch("/api/buy/orders", { cache: "no-store" }).catch(() => null);
+    if (res?.ok) setOrders((await res.json()).orders ?? []);
+  }, []);
+
+  useEffect(() => {
+    void fetch("/api/auth/me")
+      .then((r) => r.json())
+      .then((d) => {
+        setUser(d.user ?? null);
+        if (d.user) void loadOrders();
+      })
+      .catch(() => {});
+  }, [loadOrders]);
+
+  const post = async (url: string, body: unknown) => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) setMsg(data?.error ?? "操作失败，请重试");
+      await loadOrders();
+      return res.ok ? data : null;
+    } catch {
+      setMsg("网络异常，请重试");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const buy = async (packageId: string) => {
+    requestIds.current[packageId] ??= crypto.randomUUID();
+    const data = await post("/api/buy/orders", {
+      packageId,
+      requestId: requestIds.current[packageId],
+    });
+    if (data) {
+      delete requestIds.current[packageId];
+      setMsg("订单已创建，请按下方说明付款后提交核实。");
+    }
+  };
+
   return (
     <main className="min-h-screen bg-[#F4F8FE] text-[#16324F]">
       <div className="mx-auto max-w-2xl px-5 py-10">
@@ -17,22 +97,86 @@ export default function BuyPage() {
 
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
           {TIERS.map((t) => (
-            <div key={t.credits} className="rounded-2xl border border-[#D8E6F5] bg-white p-5 text-center shadow-sm">
+            <div key={t.packageId} className="rounded-2xl border border-[#D8E6F5] bg-white p-5 text-center shadow-sm">
               <div className="text-xl font-bold text-blue-600">{t.credits} 积分</div>
               <div className="mt-1 text-sm text-[#5B7A9D]">{t.price}</div>
+              <div className="mt-1 text-xs text-[#5B7A9D]">{t.note}</div>
+              <button
+                disabled={!t.open || busy || !user || !user.emailVerified}
+                onClick={() => void buy(t.packageId)}
+                className="mt-3 min-h-11 w-full rounded-xl bg-blue-500 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
+              >
+                {t.open ? "选择购买" : "暂未开放"}
+              </button>
             </div>
           ))}
         </div>
 
-        <div className="mt-6 rounded-2xl border border-[#D8E6F5] bg-white p-5 shadow-sm">
-          <p className="font-medium">收款码即将上线，请联系管理员购买</p>
-          <p className="mt-2 text-sm leading-6 text-[#5B7A9D]">
-            付款后管理员会发给你兑换码，回到首页登录后输入兑换码，积分立即到账。
+        {!user && (
+          <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">
+            请先回首页登录并验证邮箱，再购买积分。
           </p>
-          <Link href="/" className="mt-4 inline-block rounded-xl bg-blue-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-600">
-            回首页兑换
-          </Link>
+        )}
+        {user && !user.emailVerified && (
+          <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">
+            邮箱尚未验证，验证后才能购买。
+          </p>
+        )}
+        {msg && <p className="mt-4 text-sm text-blue-600">{msg}</p>}
+
+        <div className="mt-6 rounded-2xl border border-[#D8E6F5] bg-white p-5 shadow-sm">
+          <p className="font-medium">收款码待上线，请联系管理员确认收款方式</p>
+          <p className="mt-2 text-sm leading-6 text-[#5B7A9D]">
+            下单后按管理员确认的方式付款，付款时备注订单号；付完在本页点「我已付款，提交核实」填交易流水尾号。
+            管理员核对官方账单到账后发码，积分在本页一键兑换到账。付款后凭兑换码也可回首页兑换。
+          </p>
         </div>
+
+        {orders.length > 0 && (
+          <div className="mt-6 space-y-3">
+            <h2 className="font-bold">我的订单</h2>
+            {orders.map((o) => (
+              <div key={o.id} className="rounded-2xl border border-[#D8E6F5] bg-white p-4 text-sm shadow-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{o.credits} 积分 · ¥{o.amountYuan}</span>
+                  <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-600">
+                    {STATUS_LABEL[o.status] ?? o.status}
+                  </span>
+                </div>
+                <div className="mt-1 break-all text-xs text-[#5B7A9D]">订单号 {o.id}</div>
+                {["pending_payment", "expired", "pending_review"].includes(o.status) && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <input
+                      value={tails[o.id] ?? ""}
+                      onChange={(e) => setTails({ ...tails, [o.id]: e.target.value })}
+                      placeholder="交易流水尾号（最后4位以上）"
+                      className="min-h-11 flex-1 rounded-xl border border-[#D8E6F5] px-3 py-2 text-base"
+                    />
+                    <button
+                      disabled={busy}
+                      onClick={() => void post(`/api/buy/orders/${o.id}/claim`, { tail: (tails[o.id] ?? "").trim() })}
+                      className="min-h-11 rounded-xl bg-blue-500 px-4 py-2 font-medium text-white hover:bg-blue-600 disabled:bg-slate-300"
+                    >
+                      我已付款，提交核实
+                    </button>
+                  </div>
+                )}
+                {o.status === "issued" && (
+                  <button
+                    disabled={busy}
+                    onClick={async () => {
+                      const data = await post(`/api/buy/orders/${o.id}/redeem`, {});
+                      if (data) setMsg(`${data.amount} 积分已到账。`);
+                    }}
+                    className="mt-3 min-h-11 rounded-xl bg-green-500 px-4 py-2 font-medium text-white hover:bg-green-600 disabled:bg-slate-300"
+                  >
+                    一键兑换 {o.credits} 积分
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </main>
   );
