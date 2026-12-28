@@ -13,7 +13,7 @@ test("open-all: every catalog model verified, none paused (Jordan 2026-12-28)", 
   for (const m of [...eva.EVA_CATALOG, ...eva.EVA_REQUEST_CATALOG]) {
     assert.equal(eva.evaVideoVerified(m.id), true, m.id);
     assert.equal(eva.evaUpstreamUnavailable(m.id), false, m.id);
-    assert.equal(eva.evaRequestUpstreamUnavailable(m.id), false, m.id);
+    assert.equal(eva.evaRequestUpstreamUnavailable(m.id), m.unavailable === true, m.id); // 2026-12-29: 5个上游ID消失标暂不可用
   }
   assert.equal(eva.evaVideoVerified("nope"), false);
 });

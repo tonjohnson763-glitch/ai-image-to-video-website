@@ -114,7 +114,7 @@ export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
   const byRes = Object.fromEntries(Object.entries(m.prices).map(([r,price])=>[r, Math.max(0.1, Math.ceil(price*180 - 1e-9) / 10)]));
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "request" as const,
-    desc: `EVA按次 · ${Object.keys(m.prices).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按条计费时长不加价${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""} · 已开放`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
+    desc: `EVA按次 · ${Object.keys(m.prices).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按条计费时长不加价${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""} · ${m.unavailable ? "暂不可用" : "已开放"}`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
     credits5s: byRes[res], creditsByResolution: byRes,
     resolution: res, resolutions: Object.keys(m.prices),
     maxDuration: `${m.minDuration}–${m.maxDurationSec} 秒`, audio: false,

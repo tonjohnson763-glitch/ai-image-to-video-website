@@ -316,7 +316,13 @@ export function isEvaRequestModel(id?: string | null) {
 // EVA's route page for h3-reference binds the default group. Until a
 // default-group key / route spec is verified, mark the family
 // upstream-unavailable: server rejects before ordering, no charge.
-export function evaRequestUpstreamUnavailable(id?: string | null): boolean { void id; return false; }
+// 2026-12-29巡检：5个按次上游ID已从EVA pricing消失（seedance-2-6-flash-ac、
+// seedance-2-5-special-ac、seedance-2-6-flash-limited-ac、happywan-special-ac、
+// seedance-2-6-special-ac），目录保留条目标unavailable，服务端拒单不扣费，
+// 待EVA确认改名/下线后恢复或更新ID。
+export function evaRequestUpstreamUnavailable(id?: string | null): boolean {
+  return evaRequestModel(id)?.unavailable === true;
+}
 // Sale credits per request: cost ¥ x1.8, 1 yuan = 10 credits,
 // ceil to 0.1 credit, min 0.1.
 export function evaRequestQuote(m: EvaRequestModel, resolution: string): MoneyQuote | null {

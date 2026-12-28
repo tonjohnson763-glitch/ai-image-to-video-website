@@ -2,7 +2,7 @@
 // 公开定价接口核实（42 个模型）。prices 为进货价 ¥/条（按清晰度），
 // 售价=进货×1.8，1元=10积分，整数积分向上取整、最低 1。
 // 部分线路参考视频另计 input_seconds，开启真测前须复核；开关默认关。
-export interface EvaRequestModel { id:string; upstream:string; name:string; family:string; minDuration:number; maxDurationSec:number; prices:Record<string,number>; }
+export interface EvaRequestModel { id:string; upstream:string; name:string; family:string; minDuration:number; maxDurationSec:number; prices:Record<string,number>; unavailable?:boolean; }
 export const EVA_REQUEST_CATALOG: EvaRequestModel[] = [
  {"id": "eva-req-seedance-2-0-request-line-d", "upstream": "seedance-2-0-request-line-d", "name": "Seedance 2.0 · 线路 D", "family": "Seedance", "minDuration": 4, "maxDurationSec": 15, "prices": {"480P": 1.3, "720P": 2.5, "1080P": 4.8, "4K": 13.0}},
  {"id": "eva-req-h3-30s-portrait", "upstream": "h3-30s-portrait", "name": "MiniMax H3 · 30 秒竖屏拼接", "family": "MiniMax", "minDuration": 30, "maxDurationSec": 30, "prices": {"720P": 0.3}},
@@ -17,14 +17,14 @@ export const EVA_REQUEST_CATALOG: EvaRequestModel[] = [
  {"id": "eva-req-h3-dialogue", "upstream": "h3-dialogue", "name": "MiniMax H3 · 文戏对白", "family": "MiniMax", "minDuration": 2, "maxDurationSec": 15, "prices": {"720P": 0.3}},
  {"id": "eva-req-h3-keyframes", "upstream": "h3-keyframes", "name": "MiniMax H3 · 首尾帧过渡", "family": "MiniMax", "minDuration": 2, "maxDurationSec": 8, "prices": {"720P": 0.3}},
  {"id": "eva-req-veo3.1-lite-hd", "upstream": "veo3.1-lite-hd", "name": "Veo 3.1 Lite HD · 1080P", "family": "Veo", "minDuration": 4, "maxDurationSec": 30, "prices": {"1080P": 0.6}},
- {"id": "eva-req-seedance-2-6-flash-ac", "upstream": "seedance-2-6-flash-ac", "name": "Seedance 2.6 Flash", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 3.5}},
+ {"id": "eva-req-seedance-2-6-flash-ac", "upstream": "seedance-2-6-flash-ac", "name": "Seedance 2.6 Flash", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 3.5}, "unavailable": true},
  {"id": "eva-req-viduq4-preview", "upstream": "viduq4-preview", "name": "Vidu Q4", "family": "Vidu", "minDuration": 2, "maxDurationSec": 16, "prices": {"480P": 1.0, "720P": 1.0, "1080P": 1.0}},
- {"id": "eva-req-seedance-2-5-special-ac", "upstream": "seedance-2-5-special-ac", "name": "Seedance 2.5 · 特价", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"480P": 3.0, "720P": 4.0}},
- {"id": "eva-req-seedance-2-6-flash-limited-ac", "upstream": "seedance-2-6-flash-limited-ac", "name": "Seedance 2.6 Flash · 限定", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 3.0, "1080P": 6.0}},
+ {"id": "eva-req-seedance-2-5-special-ac", "upstream": "seedance-2-5-special-ac", "name": "Seedance 2.5 · 特价", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"480P": 3.0, "720P": 4.0}, "unavailable": true},
+ {"id": "eva-req-seedance-2-6-flash-limited-ac", "upstream": "seedance-2-6-flash-limited-ac", "name": "Seedance 2.6 Flash · 限定", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 3.0, "1080P": 6.0}, "unavailable": true},
  {"id": "eva-req-happywan-720p", "upstream": "happywan-720p", "name": "HappyWan · 720P", "family": "HappyWan", "minDuration": 2, "maxDurationSec": 45, "prices": {"720P": 3.5}},
  {"id": "eva-req-muse-video-20s", "upstream": "muse-video-20s", "name": "Muse 1 · 20 秒", "family": "Muse", "minDuration": 11, "maxDurationSec": 20, "prices": {"720P": 1.17}},
  {"id": "eva-req-h3-reference", "upstream": "h3-reference", "name": "MiniMax H3 · 贴合参考图", "family": "MiniMax", "minDuration": 2, "maxDurationSec": 8, "prices": {"720P": 0.3}},
- {"id": "eva-req-happywan-special-ac", "upstream": "happywan-special-ac", "name": "HappyWan · 特价", "family": "HappyWan", "minDuration": 5, "maxDurationSec": 45, "prices": {"480P": 4.0, "720P": 5.0, "1080P": 6.5}},
+ {"id": "eva-req-happywan-special-ac", "upstream": "happywan-special-ac", "name": "HappyWan · 特价", "family": "HappyWan", "minDuration": 5, "maxDurationSec": 45, "prices": {"480P": 4.0, "720P": 5.0, "1080P": 6.5}, "unavailable": true},
  {"id": "eva-req-veo3.1-lite", "upstream": "veo3.1-lite", "name": "Veo 3.1 Lite", "family": "Veo", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 0.6, "1080P": 0.6}},
  {"id": "eva-req-muse-video-10s", "upstream": "muse-video-10s", "name": "Muse 1 · 10 秒", "family": "Muse", "minDuration": 2, "maxDurationSec": 10, "prices": {"720P": 0.585}},
  {"id": "eva-req-muse-video-40s", "upstream": "muse-video-40s", "name": "Muse 1 · 40 秒", "family": "Muse", "minDuration": 31, "maxDurationSec": 40, "prices": {"720P": 2.21}},
@@ -38,7 +38,7 @@ export const EVA_REQUEST_CATALOG: EvaRequestModel[] = [
  {"id": "eva-req-gemini-omni-1.2-flash", "upstream": "gemini-omni-1.2-flash", "name": "Gemini Omni 1.2 Flash", "family": "其他", "minDuration": 3, "maxDurationSec": 15, "prices": {"720P": 1.0, "1080P": 1.0, "4K": 1.5}},
  {"id": "eva-req-h3-lip-sync", "upstream": "h3-lip-sync", "name": "MiniMax H3 · 口型同步", "family": "MiniMax", "minDuration": 2, "maxDurationSec": 60, "prices": {"720P": 0.3}},
  {"id": "eva-req-seedance-2-5-request-line-p", "upstream": "seedance-2-5-request-line-p", "name": "Seedance 2.5 · 线路 P · 官转", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 4.8, "1080P": 7.5, "4K": 15.0}},
- {"id": "eva-req-seedance-2-6-special-ac", "upstream": "seedance-2-6-special-ac", "name": "Seedance 2.6 · 特价", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 4.2}},
+ {"id": "eva-req-seedance-2-6-special-ac", "upstream": "seedance-2-6-special-ac", "name": "Seedance 2.6 · 特价", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 4.2}, "unavailable": true},
  {"id": "eva-req-seedance-2-5-flash-request-line-d", "upstream": "seedance-2-5-flash-request-line-d", "name": "Seedance 2.5 Flash · 线路 D", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"480P": 2.6, "720P": 4.8}},
  {"id": "eva-req-h3-enhance-fast", "upstream": "h3-enhance-fast", "name": "MiniMax H3 · 视频增强 · 极速保真", "family": "MiniMax", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 0.3}},
  {"id": "eva-req-muse-video-30s", "upstream": "muse-video-30s", "name": "Muse 1 · 30 秒", "family": "Muse", "minDuration": 21, "maxDurationSec": 30, "prices": {"720P": 1.69}},
