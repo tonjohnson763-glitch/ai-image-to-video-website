@@ -438,7 +438,7 @@ if (!promptText) { updateNode(node.id, { error: "请填写出图提示词，或�
 updateNode(node.id, { error: undefined, taskId: undefined, status: "processing", images: undefined});
 try {
 const body = JSON.stringify({ model: node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id,
-  prompt: promptText.slice(0, 1000), aspect_ratio: node.data.aspect?? "9:16"});
+  prompt: promptText.slice(0, 5000), aspect_ratio: node.data.aspect?? "9:16"});
 const intent = await nodeRequestKeys.current.acquire(node.id, body);
 const res = await fetch("/api/eva-image/generate", {
   method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key }, body,
@@ -474,7 +474,7 @@ try {
 const blob = await (await fetch(image.data.imageDataUrl)).blob();
 const form = new FormData();
 form.append("image", blob, image.data.imageName?? "canvas-image.jpg");
-form.append("prompt", (promptText + cameraSuffix).slice(0, 500));
+form.append("prompt", (promptText + cameraSuffix).slice(0, 5000));
 form.append("negativePrompt", (node.data.negativePrompt?? "").trim());
 form.append("duration", String(node.data.duration?? 5));
 form.append("aspect", node.data.aspect?? "9:16");
@@ -824,7 +824,7 @@ className={`overflow-hidden rounded-lg ${node.data.imageDataUrl === src? "ring-2
 ))}
 </div>
 )}
-<textarea value={node.data.prompt?? ""} rows={2} maxLength={1000}
+<textarea value={node.data.prompt?? ""} rows={2} maxLength={5000}
 onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
 placeholder="出图提示词（或连文本节点）"
 className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm outline-none focus:border-indigo-400" />
@@ -865,7 +865,7 @@ className="block rounded-xl bg-emerald-500 py-2.5 text-center text-sm font-semib
 ): (
 <p className="text-xs text-slate-400">连图片节点 + 文本/脚本节点，或直接填提示词生成。</p>
 )}
-<textarea value={node.data.prompt?? ""} rows={2} maxLength={500}
+<textarea value={node.data.prompt?? ""} rows={2} maxLength={5000}
 onChange={(e) => updateNode(node.id, { prompt: e.target.value})}
 placeholder="视频提示词（留空用连入的文本/脚本）"
 className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm outline-none focus:border-indigo-400" />

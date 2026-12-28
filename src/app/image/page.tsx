@@ -136,7 +136,7 @@ export default function ImagePage() {
           </button>))}
       </div>
       <h2 className="mb-2 mt-6 font-semibold">提示词</h2>
-      <textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1000} rows={4}
+      <textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={5000} rows={4}
         placeholder="例如：黄昏旧城区屋顶，晾衣绳上挂着白衬衫，胶片颗粒，浅景深"
         className="w-full resize-none rounded-xl border border-white/10 bg-slate-900 p-3 text-base outline-none focus:border-blue-400" />
       <div className="mt-3 flex flex-wrap gap-2">{["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"].map(a => (

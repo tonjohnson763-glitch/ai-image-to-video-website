@@ -81,8 +81,8 @@ async function handlePOST(req: NextRequest) {
     if (!prompt) {
       return NextResponse.json({ error: "请填写画面描述（提示词）" }, { status: 400 });
     }
-    if (prompt.length > 500) {
-      return NextResponse.json({ error: "提示词不能超过 500 字" }, { status: 400 });
+    if (prompt.length > 5000) {
+      return NextResponse.json({ error: "提示词不能超过 5000 字" }, { status: 400 });
     }
     if (negativePrompt.length > 200) {
       return NextResponse.json({ error: "负面提示词不能超过 200 字" }, { status: 400 });

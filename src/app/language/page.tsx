@@ -162,9 +162,9 @@ export default function LanguagePage() {
             className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">复制回复</button>}
         </div>}
         {lastAssistant && <div className="mt-4 flex flex-wrap gap-2">
-          <a href={`/image?prompt=${encodeURIComponent(lastAssistant.slice(0, 1000))}`}
+          <a href={`/image?prompt=${encodeURIComponent(lastAssistant.slice(0, 5000))}`}
             className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">发送到图片页</a>
-          <a href={`/?prompt=${encodeURIComponent(lastAssistant.slice(0, 1000))}`}
+          <a href={`/?prompt=${encodeURIComponent(lastAssistant.slice(0, 5000))}`}
             className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">发送到视频页</a>
         </div>}
       </section>
