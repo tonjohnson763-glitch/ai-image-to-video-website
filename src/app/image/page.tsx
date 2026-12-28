@@ -77,14 +77,18 @@ export default function ImagePage() {
       });
       const d = await r.json().catch(() => ({}));
       if (r.status < 500) requestKey.current = "";
+      if (r.status === 202 && d.id) {
+        setStatusText("生成中…");
+        poll(d.id, t => { setTask(t); setError(null); });
+        return;
+      }
       if (r.ok && Array.isArray(d.images) && d.images.length) {
         const t: ImgTask = { id: d.id, prompt: prompt.trim(), aspect, speed: d.model ?? EVA_IMAGE_PUBLIC.find(m => m.id === evaId)?.name ?? "eva", action: "generate",
           mode: "eva", status: "succeeded", images: d.images, error: null,
           createdAt: d.createdAt ?? new Date().toISOString(), demo: false };
         setTask(t); remember(t); setError(null);
       } else setError(d.error ?? "生成失败，未扣积分");
-    } catch { setError("网络出错，请稍后重试"); }
-    setBusy(false); setStatusText(null);
+    } catch { setError("网络出错，请稍后重试"); setBusy(false); setStatusText(null); }
   }
 
   async function upscale(index: number) {

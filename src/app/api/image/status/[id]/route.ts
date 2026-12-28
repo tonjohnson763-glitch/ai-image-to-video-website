@@ -15,7 +15,7 @@ async function handleGET(_req: NextRequest, ctx: { params: Promise<{ id: string 
   const task = await getImageTask(id);
   const user=await getCurrentUser(_req);
   if (!task || !await owns(_req,user,task)) return NextResponse.json({ error: "任务不存在" }, { status: 404 });
-  if (task.mode === "mock" || task.status === "succeeded" || task.status === "failed" || !task.providerTaskId) {
+  if (task.mode === "mock" || task.mode === "eva" || task.status === "succeeded" || task.status === "failed" || !task.providerTaskId) {
     return NextResponse.json(publicImageTask(task));
   }
   try {

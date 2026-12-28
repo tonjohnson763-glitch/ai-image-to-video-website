@@ -3,6 +3,7 @@ import { cleanExpired } from "./src/lib/retention";
 import app from "./.open-next/worker.js";
 export * from "./.open-next/worker.js";
 import { processJob, timeout } from "./src/lib/paid";
+import { processEvaImageJob } from "./src/lib/eva-image-job";
 import { storageFromEnv } from "./src/lib/storage";
 // B2 default store; bound R2 VIDEOS overrides when present.
 function withStorage(env) {
@@ -33,7 +34,10 @@ const worker = {
   async queue(batch, env) {
     for (const message of batch.messages) {
       try {
-        await processJob(withStorage(env), message.body);
+        for (const [k, v] of Object.entries(env)) if (typeof v === "string") process.env[k] = v;
+        if (typeof message.body === "string" && message.body.startsWith("eva-image:"))
+          await processEvaImageJob(withStorage(env), message.body.slice(10));
+        else await processJob(withStorage(env), message.body);
         message.ack();
       } catch {
         // Exceed the transfer lease so a failed R2 write can be retried even without cron.
@@ -52,7 +56,11 @@ const worker = {
       .bind(timeout, Math.floor(event.scheduledTime / 1000))
       .all();
     const bound = withStorage(env);
-    await Promise.all([cleanExpired(bound), ...results.map(({ id }) => processJob(bound, id))]);
+    const imgs = await env.DB.prepare(
+      "SELECT id FROM image_tasks WHERE mode='eva' AND status='processing' AND created_at<=datetime('now','-2 minutes') LIMIT 20",
+    ).all().catch(() => ({ results: [] }));
+    await Promise.all([cleanExpired(bound), ...results.map(({ id }) => processJob(bound, id)),
+      ...imgs.results.map(({ id }) => processEvaImageJob(bound, id))]);
   },
 };
 export default worker;
