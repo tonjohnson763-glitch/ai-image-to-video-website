@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
+import { saveModerationLog } from "@/lib/db";
 import { bindings } from "@/lib/paid-env";
 import { creditsToCostFen } from "@/lib/eva-budget";
 import { evaChat, evaChatStream, evaLlmModel, evaLlmPriceKnown, evaLlmRealEnabled, evaLlmVerified, saleCreditsFromMicro } from "@/lib/eva-llm";
@@ -36,7 +37,7 @@ async function handlePOST(req: NextRequest) {
     .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
   const sendMessages = normalizedMessages.length ? normalizedMessages : [{ role: "user", content: message }];
   const mod = moderatePrompt(sendMessages.map((m) => m.content).join("\n"));
-  if (mod.blocked) return NextResponse.json({ error: mod.message, code: "moderation_blocked" }, { status: 400 });
+  if (mod.blocked) { await saveModerationLog(mod.category!, "eva-assistant-chat", message); return NextResponse.json({ error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel }, { status: 400 }); }
   // Only freeze a ceiling. UTF-8 bytes plus chat framing give headroom
   // for multilingual tokenization. Never debit above the authorized hold.
   const rawHist = normalizedMessages;

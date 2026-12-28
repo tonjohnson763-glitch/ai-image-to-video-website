@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
+import { saveModerationLog } from "@/lib/db";
 import { bindings } from "@/lib/paid-env";
 import { creditsToCostFen } from "@/lib/eva-budget";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
@@ -29,7 +30,7 @@ async function handlePOST(req: NextRequest) {
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
   if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
   const mod = moderatePrompt(prompt);
-  if (mod.blocked) return NextResponse.json({ error: mod.message, code: "moderation_blocked" }, { status: 400 });
+  if (mod.blocked) { await saveModerationLog(mod.category!, "eva-image-generate", prompt); return NextResponse.json({ error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel }, { status: 400 }); }
   const credits = evaImageQuoteCredits(model)!;
   const modelName = evaImageModel(model)?.name ?? model;
   const db = bindings()?.DB;

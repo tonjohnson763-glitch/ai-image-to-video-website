@@ -12,6 +12,7 @@
   ],
   "vars": {
     "PAID_ACCESS": "public",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHFVSQ70ilI77Z2-",
     "PAID_INTERNAL_USER_IDS": "e91627c2-fa58-4b2f-add2-e11a4b3eccb4",
     "MAIL_FROM": "Keylife <noreply@mail.keylife.cyou>",
     "SITE_URL": "https://keylife.cyou",
