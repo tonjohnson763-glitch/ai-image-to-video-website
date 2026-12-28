@@ -2,6 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC } from "@/lib/eva-public-catalog";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
+import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 
 // EVA-03 语言页：39 个 EVA 语言模型，搜索/系列筛选/切换、多轮对话、
 // 提示词优化/脚本/分镜预设，可发送到图片/视频页。开关默认关闭，
@@ -23,6 +24,7 @@ export default function LanguagePage() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUserInfo | null>(null);
   const pendingRequest = useRef<{key: string; text: string; model: string; messages: Msg[]} | null>(null);
 
   const families = useMemo(
@@ -68,6 +70,7 @@ export default function LanguagePage() {
         if (!terminal) setError("回复中断，结果待核对，请勿重复提交");
       } else {
         const d = await r.json().catch(() => ({}));
+        if (r.status === 401) { pendingRequest.current = null; setError("请先登录后发送，未扣积分"); openAuth("login"); }
         if (r.ok || d.code === "EVA_UPSTREAM_FAILED" || (r.status < 500 && r.status !== 409)) pendingRequest.current = null;
         if (r.ok && d.text) setMsgs([...next, { role: "assistant", content: String(d.text) }]);
         else setError(d.error ?? "结果待核对，请勿重复提交");
@@ -78,13 +81,14 @@ export default function LanguagePage() {
 
   return <main className="min-h-screen bg-[#0A1222] text-slate-100">
     <div className="mx-auto max-w-5xl px-4 py-8 md:px-6 lg:px-8">
+      <div className="flex flex-wrap items-start justify-between gap-3"><div>
       <p className="text-xs tracking-[0.3em] text-blue-400">LANGUAGE / 语言助手</p>
       <h1 className="mt-1 text-3xl font-bold">语言助手</h1>
       <p className="mt-1 text-sm text-slate-400">
         EVA 语言模型 39 个，用于提示词优化、脚本与分镜创作、文案和自由对话。
         按量模型先冻结预计额度，按实际用量结算并退回差额。单次最低 0.1 积分。
         积分不足可<a href={CREDIT_SHOP_URL} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">到链动小铺购买积分</a>，付款后凭兑换码回首页兑换。
-      </p>
+      </p></div><AuthBar user={user} onAuthChange={setUser} /></div>
 
       <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
         <h2 className="mb-3 font-semibold">选择模型</h2>
@@ -129,6 +133,12 @@ export default function LanguagePage() {
           className="mt-4 min-h-11 w-full rounded-xl bg-blue-500 py-3 font-semibold text-white disabled:bg-slate-700 disabled:text-slate-400">
           {busy ? "发送中…" : `发送 · ${model?.name ?? ""} · ${model?.priceKnown ? "已开放" : "已开放"}`}</button>
         {error && <p className="mt-3 rounded-lg bg-blue-500/15 px-3 py-2 text-sm text-blue-200">{error}</p>}
+        {msgs.length > 0 && <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" onClick={() => { setMsgs([]); setError(null); pendingRequest.current = null; }}
+            className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">清空对话</button>
+          {lastAssistant && <button type="button" onClick={() => { void navigator.clipboard.writeText(lastAssistant).catch(() => {}); }}
+            className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">复制回复</button>}
+        </div>}
         {lastAssistant && <div className="mt-4 flex flex-wrap gap-2">
           <a href={`/image?prompt=${encodeURIComponent(lastAssistant.slice(0, 1000))}`}
             className="flex min-h-11 items-center rounded-full bg-slate-800 px-4 py-2 text-sm">发送到图片页</a>

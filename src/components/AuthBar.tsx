@@ -23,6 +23,12 @@ declare global {
   }
 }
 
+// Any page/control can open the login/register modal (e.g. clicking
+// 生成 while logged out) without prop drilling.
+export function openAuth(tab: "login" | "register" = "login") {
+  window.dispatchEvent(new CustomEvent("keylife:open-auth", { detail: { tab } }));
+}
+
 export default function AuthBar({
   user,
   onAuthChange,
@@ -41,6 +47,16 @@ export default function AuthBar({
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
+
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const tab = (e as CustomEvent<{ tab?: string }>).detail?.tab;
+      setTab(tab === "register" ? "register" : "login");
+      setError(null); setNotice(null); setOpen(true);
+    };
+    window.addEventListener("keylife:open-auth", onOpen);
+    return () => window.removeEventListener("keylife:open-auth", onOpen);
+  }, []);
 
   useEffect(() => {
     fetch("/api/auth/me")
