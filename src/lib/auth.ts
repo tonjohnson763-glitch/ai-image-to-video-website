@@ -90,6 +90,16 @@ export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 254;
 }
 
+/** AUTH-02: QQ 邮箱兼容。纯数字 QQ 号只提示补全 @qq.com，绝不静默改写。 */
+export function qqEmailHint(email: string): string | null {
+  const v = email.trim();
+  if (/^\d{5,12}$/.test(v)) return `你输入的是 QQ 号，请补全为 ${v}@qq.com 再注册`;
+  return null;
+}
+export function isQqEmail(email: string): boolean {
+  return isValidEmail(email) && email.trim().toLowerCase().endsWith("@qq.com");
+}
+
 function toAuthUser(row: UserRow): AuthUser {
   return {
     id: row.id, email: row.email, credits: roundCredits(row.credits ?? 0),

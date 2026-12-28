@@ -203,7 +203,7 @@ export default function AuthBar({
             </div>
             <p className="mb-4 text-xs leading-relaxed text-slate-400">
               {tab === "register"
-                ? "注册后需点验证邮件里的链接验证邮箱，才能使用真实模型/付费功能。"
+                ? "支持 QQ 邮箱注册。注册后需点验证邮件里的链接验证邮箱（QQ 邮箱请查收件箱/垃圾箱），才能使用真实模型/付费功能；新账号 0 积分。"
                 : tab === "forgot"
                   ? "填注册邮箱，重置链接 15 分钟内有效。"
                   : "登录后生成记录保存在云端，换手机、换电脑也能查看。"}
@@ -211,8 +211,14 @@ export default function AuthBar({
             <label className="mb-3 block text-xs text-slate-400">
               邮箱
               <input type="email" autoComplete="email" value={email}
-                onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
+                onChange={(e) => setEmail(e.target.value)} placeholder="支持 QQ 邮箱，如 123456@qq.com"
                 className="mt-1 min-h-11 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-base text-slate-100 outline-none focus:border-blue-400" />
+              {/^\d{5,12}$/.test(email.trim()) && (
+                <button type="button" onClick={() => setEmail(`${email.trim()}@qq.com`)}
+                  className="mt-2 block min-h-11 text-left text-xs text-sky-300 hover:underline">
+                  你输入的是 QQ 号，点这里补全为 {email.trim()}@qq.com
+                </button>
+              )}
             </label>
             {tab !== "forgot" && (
               <label className="mb-4 block text-xs text-slate-400">
