@@ -71,3 +71,19 @@ test("EVA submit/query use official /v1/videos path and fields", async () => {
       delete process.env[k];
   }
 });
+
+// MiniMax H3 strictly validates parameters (2026-12-28 HTTP 400
+// "Unsupported H3 parameters"): minimal official body only, single
+// reference_images entry, no alias fields.
+test("H3 body has no alias fields", () => {
+  const body = eva.evaVideoBody({
+    prompt: "p", imageBase64: "AAAA", imageMime: "image/jpeg",
+    imageUrl: "https://keylife.cyou/api/frame/x",
+    resolution: "720P", duration: 4, aspect: "9:16",
+  }, "h3-reference");
+  assert.deepEqual(Object.keys(body).sort(),
+    ["aspect_ratio", "model", "prompt", "reference_images", "resolution", "seconds"]);
+  assert.equal(body.reference_images.length, 1);
+  assert.equal(body.seconds, 4);
+  assert.equal(body.resolution, "720p");
+});
