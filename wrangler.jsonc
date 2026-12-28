@@ -11,7 +11,7 @@
     "nodejs_compat"
   ],
   "vars": {
-    "PAID_ACCESS": "internal",
+    "PAID_ACCESS": "public",
     "PAID_INTERNAL_USER_IDS": "e91627c2-fa58-4b2f-add2-e11a4b3eccb4",
     "MAIL_FROM": "Keylife <noreply@mail.keylife.cyou>",
     "SITE_URL": "https://keylife.cyou",
