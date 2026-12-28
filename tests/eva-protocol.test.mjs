@@ -27,7 +27,9 @@ test("image bodies per family", () => {
   assert.deepEqual(llm.evaImageBody("gpt-image-2.6", "p", "16:9"),
     { model: "gpt-image-2.6", prompt: "p", n: 1, size: "1365x768" });
   assert.deepEqual(llm.evaImageBody("midjourney-v8.2-jm", "p", "9:16"),
-    { model: "midjourney-v8.2-jm", prompt: "p", resolution: "1K", aspect_ratio: "9:16", n: 1 });
+    { model: "midjourney-v8.2-jm", prompt: "p", size: "9:16", resolution: "1K", n: 4 });
+  assert.deepEqual(llm.evaImageBody("midjourney-v9", "p", "9:16"),
+    { model: "midjourney-v9", prompt: "p", resolution: "1K", aspect_ratio: "9:16", n: 1 });
   assert.deepEqual(llm.evaImageBody("gemini-2.5-flash-image", "p", "9:16"),
     { model: "gemini-2.5-flash-image", prompt: "p", n: 1, aspect_ratio: "9:16" });
 });
@@ -41,9 +43,27 @@ test("MJ async submit+poll, failure reason kept", async () => {
     return Response.json({ status: "SUCCESS", data: [{ url: "https://cdn.example.com/a.png" }] });
   };
   try {
-    const imgs = await llm.evaImageGenerate("eva-img-midjourney-v8.2-jm", "p", "9:16");
+    const imgs = await llm.evaImageGenerate("eva-img-midjourney-v9", "p", "9:16");
     assert.deepEqual(imgs, ["https://cdn.example.com/a.png"]);
     assert.equal(calls[0], "https://api.eveapis.com/midjourney/tasks");
     assert.equal(calls[1], "https://api.eveapis.com/midjourney/tasks/mj-1");
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test("MJ v8.2-jm official channel: images async n=4 poll", async () => {
+  Object.assign(process.env, { EVA_IMAGE_ENABLED: "true", EVA_IMAGE_ADMISSION: "open",
+    EVA_IMAGE_API_KEY: "test-key", EVA_IMAGE_BUDGET_FEN: "100", EVA_IMAGE_MAX_REQUESTS: "10" });
+  const calls = []; const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push([String(url), init.body ? JSON.parse(init.body) : null]);
+    if ((init.method ?? "GET") === "POST") return Response.json({ id: "jm-1", status: "processing" });
+    return Response.json({ status: "completed", data: [{ url: "https://cdn.example.com/b.png" }] });
+  };
+  try {
+    const imgs = await llm.evaImageGenerate("eva-img-midjourney-v8.2-jm", "p", "9:16");
+    assert.deepEqual(imgs, ["https://cdn.example.com/b.png"]);
+    assert.equal(calls[0][0], "https://api.eveapis.com/v1/images/generations");
+    assert.deepEqual(calls[0][1], { model: "midjourney-v8.2-jm", prompt: "p", size: "9:16", resolution: "1K", n: 4 });
+    assert.equal(calls[1][0], "https://api.eveapis.com/v1/images/generations/jm-1");
   } finally { globalThis.fetch = realFetch; }
 });

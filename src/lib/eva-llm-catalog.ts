@@ -56,7 +56,7 @@ export const EVA_IMAGE_CATALOG: EvaImageModel[] = [
  {id:"eva-img-seedream-5.0-pro-overseas",upstream:"seedream-5.0-pro-overseas",name:"seedream-5.0-pro-overseas",family:"seedream",priceText:"¥0.08/张起",yuanPerImage:0.08},
  {id:"eva-img-gemini-nano-banana-2.1",upstream:"gemini-nano-banana-2.1",name:"gemini-nano-banana-2.1",family:"gemini",priceText:"¥0.12/张起",yuanPerImage:0.12},
  {id:"eva-img-gemini-3.1-flash-lite-image",upstream:"gemini-3.1-flash-lite-image",name:"gemini-3.1-flash-lite-image",family:"gemini",priceText:"¥0.072/张起",yuanPerImage:0.072},
- {id:"eva-img-midjourney-v8.2-jm",upstream:"midjourney-v8.2-jm",name:"midjourney-v8.2-jm",family:"midjourney",priceText:"¥0.132/张起",yuanPerImage:0.132},
+ {id:"eva-img-midjourney-v8.2-jm",upstream:"midjourney-v8.2-jm",name:"midjourney-v8.2-jm",family:"midjourney",priceText:"¥0.528/组起",yuanPerImage:0.528},
  {id:"eva-img-doubao-seedream-5-0-pro-260628",upstream:"doubao-seedream-5-0-pro-260628",name:"doubao-seedream-5-0-pro-260628",family:"doubao",priceText:"¥0.21/张起",yuanPerImage:0.21},
  {id:"eva-img-gpt-image-2.5",upstream:"gpt-image-2.5",name:"gpt-image-2.5",family:"gpt",priceText:"¥0.03/张起",yuanPerImage:0.03},
  {id:"eva-img-gpt-image-2.6",upstream:"gpt-image-2.6",name:"gpt-image-2.6",family:"gpt",priceText:"¥0.03/张起",yuanPerImage:0.03},
