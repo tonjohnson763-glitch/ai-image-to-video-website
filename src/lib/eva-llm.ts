@@ -98,9 +98,13 @@ export async function evaChat(modelId: string, messages: { role: string; content
 // - Seedream 5.5/5.0 tier lines: resolution "WxH", ratio/aspect_ratio
 //   are rejected ("ratio is not supported").
 // - GPT Image: JSON n/size.
-// - Midjourney: resolution 1K/2K + aspect_ratio, async /midjourney/tasks
-//   (sync /v1/images/generations long-poll failed 2026-12-28 for
-//   midjourney-v8.2-jm: instant failure, no gateway usage log).
+// - Midjourney (generic/X/v9): resolution 1K/2K + aspect_ratio,
+//   async /midjourney/tasks. Its supported list does NOT include
+//   midjourney-v8.2-jm (400 invalid_request 2026-12-28).
+// - midjourney-v8.2-jm (official channel, EVA pricing description):
+//   POST /v1/images/generations, default async, fixed n=4,
+//   size=<aspect ratio>, resolution 1K, poll
+//   GET /v1/images/generations/{id}. Cost ¥0.132/image x4.
 // - Gemini/Grok etc: aspect_ratio (gemini-2.5-flash-image verified).
 const ASPECT_PIXELS: Record<string, string> = {
   "9:16": "768x1365", "16:9": "1365x768", "1:1": "1024x1024",
@@ -109,6 +113,8 @@ const ASPECT_PIXELS: Record<string, string> = {
 };
 export function evaImageBody(upstream: string, prompt: string, aspect: string) {
   const px = ASPECT_PIXELS[aspect] ?? "1024x1024";
+  if (upstream === "midjourney-v8.2-jm")
+    return { model: upstream, prompt, size: aspect, resolution: "1K", n: 4 };
   if (/^midjourney/i.test(upstream))
     return { model: upstream, prompt, resolution: "1K", aspect_ratio: aspect, n: 1 };
   if (/seedream/i.test(upstream))
@@ -170,10 +176,46 @@ async function evaMidjourneyGenerate(upstream: string, prompt: string, aspect: s
   }
   throw Error(`mj_timeout:task=${id}`);
 }
+
+async function evaMj82JmGenerate(prompt: string, aspect: string) {
+  const key = process.env.EVA_IMAGE_API_KEY!.trim();
+  const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+  const base = evaImageBaseUrl()!;
+  const res = await fetch(`${base}/images/generations`, {
+    method: "POST", redirect: "manual", headers,
+    body: JSON.stringify(evaImageBody("midjourney-v8.2-jm", prompt, aspect)),
+    signal: AbortSignal.timeout(120000),
+  });
+  if (!res.ok) throw await upstreamHttpError("mj82_submit", res);
+  const data = (await res.json()) as Record<string, unknown>;
+  const direct = imageUrls(data);
+  if (direct.length) return direct;
+  const id = data.id ?? data.task_id ?? data.request_id;
+  if (typeof id !== "string" || !id)
+    throw Error(`mj82_no_id:keys=${Object.keys(data).slice(0, 12).join(",")}`);
+  for (let i = 0; i < 108; i++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    const q = await fetch(`${base}/images/generations/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${key}` }, redirect: "manual",
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!q.ok) throw await upstreamHttpError("mj82_query", q);
+    const d = (await q.json()) as Record<string, unknown>;
+    const urls = imageUrls(d);
+    if (urls.length) return urls;
+    const status = String(d.status ?? "").toUpperCase();
+    if (status === "FAILURE" || status === "FAILED" || status === "ERROR")
+      throw Error(`mj82_failed:task=${id}:${sanitizeUpstreamDetail(JSON.stringify(d.error ?? d.fail_reason ?? ""))}`);
+    if (status === "SUCCESS" || status === "COMPLETED" || status === "SUCCEEDED")
+      throw Error(`mj82_empty_result:task=${id}`);
+  }
+  throw Error(`mj82_timeout:task=${id}`);
+}
 export async function evaImageGenerate(modelId: string, prompt: string, aspect: string) {
   const m = evaImageModel(modelId);
   if (!m) throw Error("model");
   if (!evaImageRealEnabled() || !evaImageBaseUrl()) throw Error("disabled");
+  if (m.upstream === "midjourney-v8.2-jm") return evaMj82JmGenerate(prompt, aspect);
   if (/^midjourney/i.test(m.upstream)) return evaMidjourneyGenerate(m.upstream, prompt, aspect);
   const res = await fetch(`${evaImageBaseUrl()}/images/generations`, {
     method: "POST", redirect: "manual",

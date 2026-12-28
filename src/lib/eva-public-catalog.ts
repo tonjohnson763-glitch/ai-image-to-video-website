@@ -56,7 +56,7 @@ export const EVA_IMAGE_PUBLIC: EvaImagePublicModel[] = [
  {id:"eva-img-seedream-5.0-pro-overseas",name:"seedream-5.0-pro-overseas",family:"seedream",priceKnown:true,creditsPerImage:1.5,available:true},
  {id:"eva-img-gemini-nano-banana-2.1",name:"gemini-nano-banana-2.1",family:"gemini",priceKnown:true,creditsPerImage:2.2,available:true},
  {id:"eva-img-gemini-3.1-flash-lite-image",name:"gemini-3.1-flash-lite-image",family:"gemini",priceKnown:true,creditsPerImage:1.3,available:true},
- {id:"eva-img-midjourney-v8.2-jm",name:"midjourney-v8.2-jm",family:"midjourney",priceKnown:true,creditsPerImage:2.4,available:true},
+ {id:"eva-img-midjourney-v8.2-jm",name:"midjourney-v8.2-jm",family:"midjourney",priceKnown:true,creditsPerImage:9.6,available:true},
  {id:"eva-img-doubao-seedream-5-0-pro-260628",name:"doubao-seedream-5-0-pro-260628",family:"doubao",priceKnown:true,creditsPerImage:3.8,available:true},
  {id:"eva-img-gpt-image-2.5",name:"gpt-image-2.5",family:"gpt",priceKnown:true,creditsPerImage:0.6,available:true},
  {id:"eva-img-gpt-image-2.6",name:"gpt-image-2.6",family:"gpt",priceKnown:true,creditsPerImage:0.6,available:true},
