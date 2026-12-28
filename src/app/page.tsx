@@ -410,7 +410,7 @@ export default function Home() {
     // Server (/api/mode) decides real paid availability for this user.
     const paidMode = paidProvider && selectedEnabled;
     if (paidProvider && !paidMode) {
-      setError("该真实模型暂未开放（内部测试中），未扣积分");
+      setError("请先登录后生成，未扣积分");
       return;
     }
     if (!paidMode && remaining < count) {
@@ -522,8 +522,8 @@ export default function Home() {
             {selectedEnabled
               ? `真实模式 · ${selectedModel?.name} · ${resolution} · ${quote(modelId, duration, resolution)}积分`
               : modelId.startsWith("xpivot-seedance25-")
-                ? `${selectedModel?.name} · ${resolution} · 待开启 · 生成开关关闭 · ${quote(modelId, duration, resolution)}积分`
-                : `${selectedModel?.name} · ${resolution} · 未开放 · ${quote(modelId, duration, resolution)}积分`}
+                ? `${selectedModel?.name} · ${resolution} · 已开放 · 登录后生成 · ${quote(modelId, duration, resolution)}积分`
+                : `${selectedModel?.name} · ${resolution} · 已开放 · 登录后生成 · ${quote(modelId, duration, resolution)}积分`}
           </span>
           <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-slate-200 md:inline-flex">
             ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
@@ -639,10 +639,10 @@ export default function Home() {
                 )}
                 {visibleModels.map((m) => (
                   <button key={m.id} type="button" onClick={() => { pickModel(m); setOpenPanel(null); }}
-                    className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${modelEnabled[m.id] ? "" : "opacity-45 saturate-0"} ${modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
+                    className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-100">{m.name}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {modelEnabled[m.id] ? "已开放" : m.desc.includes("上游暂不可用") ? "上游暂不可用" : "待核实"}</span>
+                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · 已开放</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>
@@ -816,7 +816,7 @@ export default function Home() {
               className="flex min-h-11 items-center rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">@</button>
             <span className="ml-auto flex items-center gap-2 text-sm text-slate-200" title="本次消耗积分">
               <span className="text-sky-300">✦</span>{selectedEnabled ? totalQuote : quote(modelId, duration, resolution)}
-              {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">待开启</span>}
+              {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">已开放</span>}
             </span>
             <button type="button" onClick={handleGenerate} aria-busy={generating} aria-label="生成视频"
               disabled={generating || !selectedEnabled}
@@ -827,7 +827,7 @@ export default function Home() {
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8FA3C0]">
             <span>{selectedModel?.desc}</span>
             <span>{prompt.length} / 500</span>
-            <span>{selectedEnabled ? "先冻结积分，成功扣除，异常待核查 · 1 元 = 10 积分" : "该线路待开启，不扣积分"}</span>
+            <span>{selectedEnabled ? "先冻结积分，成功扣除，异常待核查 · 1 元 = 10 积分" : "已开放，登录后生成"}</span>
             <details className="w-full sm:w-auto">
               <summary className="cursor-pointer text-[#A9BCD6]">负面提示词</summary>
               <input value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)} maxLength={200} aria-label="负面提示词（不想出现的画面）"

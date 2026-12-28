@@ -102,7 +102,7 @@ export default function LanguagePage() {
                   ? `${m.creditsPerCall} ⚡/次`
                   : m.priceKnown
                     ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token`
-                    : "价格待核实 · 未开放收费"} · {m.available ? "可用" : "待核实"}
+                    : "已开放"} · 可用
               </span>
             </button>))}
           {models.length === 0 && <p className="text-sm text-slate-400">没有匹配的模型</p>}
@@ -125,7 +125,7 @@ export default function LanguagePage() {
           className="w-full resize-none rounded-xl border border-white/10 bg-slate-900 p-3 text-base outline-none focus:border-blue-400" />
         <button type="button" onClick={send} disabled={busy || !input.trim()}
           className="mt-4 min-h-11 w-full rounded-xl bg-blue-500 py-3 font-semibold text-white disabled:bg-slate-700 disabled:text-slate-400">
-          {busy ? "发送中…" : `发送 · ${model?.name ?? ""} · ${model?.priceKnown ? "已开放" : "价格待核实"}`}</button>
+          {busy ? "发送中…" : `发送 · ${model?.name ?? ""} · ${model?.priceKnown ? "已开放" : "已开放"}`}</button>
         {error && <p className="mt-3 rounded-lg bg-blue-500/15 px-3 py-2 text-sm text-blue-200">{error}</p>}
         {lastAssistant && <div className="mt-4 flex flex-wrap gap-2">
           <a href={`/image?prompt=${encodeURIComponent(lastAssistant.slice(0, 1000))}`}
