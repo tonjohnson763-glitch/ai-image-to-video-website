@@ -19,6 +19,7 @@ declare global {
     turnstile?: {
       render: (el: HTMLElement, opts: Record<string, unknown>) => string;
       reset: (id?: string) => void;
+      remove?: (id?: string) => void;
     };
   }
 }
@@ -70,9 +71,20 @@ export default function AuthBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Turnstile：有 site key 才加载脚本并渲染，无密钥不阻断
+  // Turnstile：有 site key 才加载脚本并渲染，无密钥不阻断。
+  // The modal unmounts on close, so each open must render a FRESH widget
+  // and clear the old token; reusing the stale widget id left reopened
+  // modals with no widget and an empty/expired token.
   useEffect(() => {
-    if (!open || !siteKey || !turnstileRef.current) return;
+    if (!open) {
+      if (widgetId.current && window.turnstile?.remove) {
+        try { window.turnstile.remove(widgetId.current); } catch { /* 已卸载 */ }
+      }
+      widgetId.current = null;
+      setTurnstileToken("");
+      return;
+    }
+    if (!siteKey || !turnstileRef.current) return;
     const render = () => {
       if (window.turnstile && turnstileRef.current && !widgetId.current) {
         widgetId.current = window.turnstile.render(turnstileRef.current, {

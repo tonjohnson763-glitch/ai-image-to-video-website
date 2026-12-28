@@ -110,11 +110,13 @@ export async function enqueueMail(
     return { status: "pending_no_key" };
   }
   const r = await trySendViaResend(to, subject, bodyText);
+  // On success the body (which contains the verify/reset link) is wiped
+  // in the same update; only the status record is retained.
   await db.prepare(
-    "UPDATE mail_jobs SET status=?, attempts=attempts+1, last_error=?, sent_at=? WHERE id=?",
+    "UPDATE mail_jobs SET status=?, attempts=attempts+1, last_error=?, sent_at=?, body_text=CASE WHEN ? THEN '' ELSE body_text END WHERE id=?",
   ).bind(
     r.ok ? "sent" : "failed", r.ok ? null : (r.error ?? "发送失败"),
-    r.ok ? new Date().toISOString() : null, id,
+    r.ok ? new Date().toISOString() : null, r.ok ? 1 : 0, id,
   ).run().catch(() => {});
   if (!r.ok) console.error(`[mail] 发送失败 job=${id}: ${r.error}`);
   return { status: r.ok ? "sent" : "failed" };
@@ -133,10 +135,10 @@ export async function retryPendingMail(): Promise<{ ok: boolean; error?: string;
   for (const job of results ?? []) {
     const r = await trySendViaResend(job.to_email, job.subject, job.body_text);
     await db.prepare(
-      "UPDATE mail_jobs SET status=?, attempts=attempts+1, last_error=?, sent_at=? WHERE id=?",
+      "UPDATE mail_jobs SET status=?, attempts=attempts+1, last_error=?, sent_at=?, body_text=CASE WHEN ? THEN '' ELSE body_text END WHERE id=?",
     ).bind(
       r.ok ? "sent" : "failed", r.ok ? null : (r.error ?? "发送失败"),
-      r.ok ? new Date().toISOString() : null, job.id,
+      r.ok ? new Date().toISOString() : null, r.ok ? 1 : 0, job.id,
     ).run().catch(() => {});
     if (r.ok) sent++; else failed++;
   }

@@ -1,8 +1,9 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC } from "@/lib/eva-public-catalog";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
+import { userStorageKey } from "@/lib/user-storage";
 
 // EVA-03 语言页：39 个 EVA 语言模型，搜索/系列筛选/切换、多轮对话、
 // 提示词优化/脚本/分镜预设，可发送到图片/视频页。开关默认关闭，
@@ -15,6 +16,13 @@ const PRESETS = [
 ];
 
 interface Msg { role: "user" | "assistant"; content: string }
+const CHAT_KEY = "language-chat-v1"; // suffixed per account via userStorageKey
+function readChat(userId: string | null): Msg[] {
+  try {
+    const p = JSON.parse(localStorage.getItem(userStorageKey(CHAT_KEY, userId)) ?? "[]");
+    return Array.isArray(p) ? p.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string") : [];
+  } catch { return []; }
+}
 
 export default function LanguagePage() {
   const [modelId, setModelId] = useState(EVA_LLM_PUBLIC.find((m) => m.available)?.id ?? EVA_LLM_PUBLIC[0]?.id ?? "");
@@ -26,6 +34,20 @@ export default function LanguagePage() {
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const pendingRequest = useRef<{key: string; text: string; model: string; messages: Msg[]} | null>(null);
+  // Account isolation: conversation is stored per account; switching or
+  // logging out loads only the current account's chat (guest when logged out).
+  const userId = user?.id ?? null;
+  const loadedFor = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (loadedFor.current === userId) return;
+    loadedFor.current = userId;
+    pendingRequest.current = null; setError(null); setInput("");
+    setMsgs(readChat(userId));
+  }, [userId]);
+  useEffect(() => {
+    if (loadedFor.current !== userId) return;
+    try { localStorage.setItem(userStorageKey(CHAT_KEY, userId), JSON.stringify(msgs.slice(-50))); } catch { /* 忽略 */ }
+  }, [msgs, userId]);
 
   const families = useMemo(
     () => ["全部", ...Array.from(new Set(EVA_LLM_PUBLIC.map((m) => m.family)))], []);

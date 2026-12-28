@@ -15,10 +15,11 @@ import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/pr
 import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, billingModeOf, modelsForBilling, type BillingMode} from "@/lib/models";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
+import { userStorageKey } from "@/lib/user-storage";
 
 const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
-const CANVAS_KEY = "i2v-canvas-v1";
+const CANVAS_KEY = "i2v-canvas-v1"; // suffixed per account via userStorageKey
 const HISTORY_KEY = "i2v-history";
 const NODE_W = 300;
 
@@ -90,9 +91,9 @@ function emptyState(): CanvasState {
 return { nodes: [], edges: [], viewport: { x: 0, y: 0, k: 1}, projectName: "未命名项目"};
 }
 
-function loadState(): CanvasState {
+function loadState(userId: string | null = null): CanvasState {
 try {
-const raw = localStorage.getItem(CANVAS_KEY);
+const raw = localStorage.getItem(userStorageKey(CANVAS_KEY, userId));
 if (!raw) return emptyState();
 const parsed = JSON.parse(raw) as CanvasState & { nodes: (CNode & { kind: string})[]};
 if (!Array.isArray(parsed.nodes) ||!Array.isArray(parsed.edges)) return emptyState();
@@ -122,7 +123,7 @@ interface HotPrompt { title?: string; prompt?: string; category?: string; author
 
 export default function CanvasPage() {
 const [state, setState] = useState<CanvasState>(() =>
-typeof window === "undefined"? emptyState(): loadState());
+typeof window === "undefined"? emptyState(): loadState(null));
 const [selected, setSelected] = useState<string | null>(null);
 const [pendingFrom, setPendingFrom] = useState<string | null>(null);
 const [providers, setProviders] = useState<Record<string, boolean>>({});
@@ -137,9 +138,9 @@ const [trimStart, setTrimStart] = useState(0);
 const [trimEnd, setTrimEnd] = useState(5);
 const [playSpeed, setPlaySpeed] = useState(1);
 const [aiInput, setAiInput] = useState("");
-const [history] = useState<HistoryItem[]>(() => {
+const [history, setHistory] = useState<HistoryItem[]>(() => {
 if (typeof window === "undefined") return [];
-try { const raw = localStorage.getItem(HISTORY_KEY); return raw ? (JSON.parse(raw) as HistoryItem[]) : []; } catch { return []; }
+try { const raw = localStorage.getItem(userStorageKey(HISTORY_KEY, null)); return raw ? (JSON.parse(raw) as HistoryItem[]) : []; } catch { return []; }
 });
 const [hot, setHot] = useState<HotPrompt[]>([]);
 
@@ -169,15 +170,29 @@ setHot(Array.isArray(d)? d: (d.items?? []));
 }).catch(() => {});
 }, [panel, hot.length]);
 
+// Account isolation: canvas project (incl. uploaded image data URLs) is
+// stored per account; switching/logging out loads only that account's
+// canvas (guest when logged out) and never writes the old state over it.
+const userId = user?.id ?? null;
+const loadedForRef = useRef<string | null | undefined>(undefined);
 useEffect(() => {
+if (loadedForRef.current === userId) return;
+loadedForRef.current = userId;
+setSelected(null); setPendingFrom(null); setMenu(null);
+setState(loadState(userId));
+try { const raw = localStorage.getItem(userStorageKey(HISTORY_KEY, userId)); setHistory(raw ? (JSON.parse(raw) as HistoryItem[]) : []); }
+catch { setHistory([]); }
+}, [userId]);
+useEffect(() => {
+if (loadedForRef.current !== userId) return;
 const t = setTimeout(() => {
 try {
-localStorage.setItem(CANVAS_KEY, JSON.stringify(state));
+localStorage.setItem(userStorageKey(CANVAS_KEY, userId), JSON.stringify(state));
 setSaveWarn(false);
 } catch { setSaveWarn(true);}
 }, 400);
 return () => clearTimeout(t);
-}, [state]);
+}, [state, userId]);
 
 const updateNode = useCallback((id: string, patch: Partial<NodeData>) => {
 setState((s) => ({...s, nodes: s.nodes.map((n) => n.id === id? {...n, data: {...n.data,...patch}}: n)}));

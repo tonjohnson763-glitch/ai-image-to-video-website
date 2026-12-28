@@ -19,6 +19,25 @@ interface PreparedStatementLike {
 }
 interface DatabaseLike {
   prepare(sql: string): PreparedStatementLike;
+  // D1 native batch is a single transaction; the SQLite adapter below
+  // implements the same contract with BEGIN/COMMIT.
+  batch?(statements: PreparedStatementLike[]): Promise<unknown[]>;
+}
+
+/** Run statements atomically where the backend supports it (D1 batch /
+ * SQLite transaction). Returns per-statement results in order. */
+export async function runBatch(
+  db: DatabaseLike, statements: PreparedStatementLike[],
+): Promise<unknown[]> {
+  if (typeof db.batch === "function") return db.batch(statements);
+  const out: unknown[] = [];
+  for (const stmt of statements) out.push(await stmt.run());
+  return out;
+}
+
+export function batchChanges(result: unknown): number | undefined {
+  const r = result as { meta?: { changes?: number }; changes?: number } | null;
+  return r?.meta?.changes ?? r?.changes;
 }
 
 export type DatabaseKind = "d1" | "sqlite";
@@ -139,16 +158,31 @@ async function openSqlite(): Promise<DatabaseLike | null> {
           h.duration, h.aspect, h.camera, 1, h.author, h.sourceUrl, h.posterUrl, h.code);
       }
     }
+    type Stmt = PreparedStatementLike & { __sql: string; __values: unknown[] };
     return {
       prepare(sql: string): PreparedStatementLike {
-        let values: unknown[] = [];
-        const stmt: PreparedStatementLike = {
-          bind(...v: unknown[]) { values = v; return stmt; },
-          async run() { return raw.prepare(sql).run(...values); },
-          async first<T>() { return (raw.prepare(sql).get(...values) as T) ?? null; },
-          async all<T>() { return { results: raw.prepare(sql).all(...values) as T[] }; },
+        const stmt: Stmt = {
+          __sql: sql, __values: [],
+          bind(...v: unknown[]) { stmt.__values = v; return stmt; },
+          async run() { return raw.prepare(sql).run(...stmt.__values); },
+          async first<T>() { return (raw.prepare(sql).get(...stmt.__values) as T) ?? null; },
+          async all<T>() { return { results: raw.prepare(sql).all(...stmt.__values) as T[] }; },
         };
         return stmt;
+      },
+      async batch(statements: PreparedStatementLike[]): Promise<unknown[]> {
+        raw.exec("BEGIN");
+        try {
+          const out = statements.map((st) => {
+            const s = st as Stmt;
+            return raw.prepare(s.__sql).run(...s.__values);
+          });
+          raw.exec("COMMIT");
+          return out;
+        } catch (e) {
+          try { raw.exec("ROLLBACK"); } catch { /* ignore */ }
+          throw e;
+        }
       },
     };
   } catch {
