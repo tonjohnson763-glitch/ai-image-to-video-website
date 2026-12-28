@@ -1,5 +1,6 @@
 import { privateApi } from "@/lib/private-api";
-import { deliveryReady, resources } from "@/lib/paid-env";
+import { deliveryReady, resources, storage } from "@/lib/paid-env";
+import { deleteUserVideoHistory } from "@/lib/history-delete";
 // GET /api/history：登录用户的云端生成历史（最近 50 条，跨设备）。
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
@@ -72,4 +73,17 @@ async function handleGET(req: NextRequest) {
   });
 }
 
+// DELETE /api/history?id=：删除本人一条视频记录及存储对象，幂等。
+async function handleDELETE(req: NextRequest) {
+  const user = await getCurrentUser(req).catch(() => null);
+  if (!user) return NextResponse.json({ error: "请先登录" }, { status: 401 });
+  const id = req.nextUrl.searchParams.get("id")?.trim();
+  if (!id) return NextResponse.json({ error: "缺少记录 id" }, { status: 400 });
+  const db = resources()?.DB;
+  if (!db) return NextResponse.json({ error: "历史记录暂不可用" }, { status: 503 });
+  const { deleted } = await deleteUserVideoHistory(db, storage(), user.id, id);
+  return NextResponse.json({ ok: true, deleted });
+}
+
 export const GET = privateApi(handleGET);
+export const DELETE = privateApi(handleDELETE);

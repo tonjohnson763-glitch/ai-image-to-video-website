@@ -18,6 +18,7 @@ import {
 } from "@/lib/presets";
 import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
+import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -145,6 +146,7 @@ export default function Home() {
   const [camera, setCamera] = useState(CAMERA_MOTIONS[1].name);
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<LightboxMedia | null>(null);
   const [duration, setDuration] = useState(5);
   const [aspect, setAspect] = useState("9:16");
   const [modelId, setModelId] = useState("eva-muse-video-2");
@@ -963,10 +965,18 @@ export default function Home() {
                   <div className="flex shrink-0 flex-wrap gap-2">
                     <button type="button" onClick={() => { setPrompt(item.prompt); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">复用提示词</button>
                     <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(item.prompt); setCopiedId(item.id); } catch {} }} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">{copiedId === item.id ? "已复制" : "复制提示词"}</button>
+                    {item.videoUrl && <button type="button" onClick={() => setLightbox({ kind: "video", src: item.videoUrl! })} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">▶ 放大播放</button>}
                     {item.videoUrl && <a href={item.videoUrl} download={`图生视频-${item.id.slice(0, 8)}.mp4`} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">下载</a>}
-                    {!user && (
-                      <button type="button" onClick={() => setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; })} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-red-500/40">删除</button>
-                    )}
+                    <button type="button" onClick={async () => {
+                      if (!window.confirm("删除这条生成记录？视频将一并删除，不可恢复。")) return;
+                      if (user) {
+                        const r = await fetch(`/api/history?id=${encodeURIComponent(item.id)}`, { method: "DELETE" }).catch(() => null);
+                        if (!r?.ok) return;
+                        setHistory((old) => old.filter((h) => h.id !== item.id));
+                      } else {
+                        setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; });
+                      }
+                    }} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-red-500/40">删除</button>
                   </div>
                 </li>
               ))}
@@ -985,6 +995,7 @@ export default function Home() {
           ，付款后凭兑换码回本站兑换
         </footer>
       </section>
+      {lightbox && <Lightbox media={lightbox} onClose={() => setLightbox(null)} />}
     </main>
   );
 }
