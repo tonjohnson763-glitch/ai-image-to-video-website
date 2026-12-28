@@ -9,7 +9,7 @@ test("PRICE01 switches open in wrangler vars (survive deploys)", () => {
     assert.match(w, new RegExp(`"${k}": "true"`));
   for (const k of ["XPIVOT25_ADMISSION","EVA_ADMISSION","EVA_REQUEST_ADMISSION","EVA_LLM_ADMISSION","EVA_IMAGE_ADMISSION"])
     assert.match(w, new RegExp(`"${k}": "open"`));
-  assert.match(w, /"PAID_ACCESS": "internal"/);
+  assert.match(w, /"PAID_ACCESS": "public"/);
 });
 
 test("PRICE01 prices labelled, EVA wired into paid pipeline", () => {
