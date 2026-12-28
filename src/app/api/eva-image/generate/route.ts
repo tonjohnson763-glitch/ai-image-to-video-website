@@ -4,7 +4,7 @@ import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
 import { bindings } from "@/lib/paid-env";
-import { evaImageGenerate, evaImageModel, evaImageQuoteCredits, evaImageRealEnabled } from "@/lib/eva-llm";
+import { evaImageGenerate, evaImageModel, EVA_IMAGE_UNAVAILABLE, evaImageQuoteCredits, evaImageRealEnabled } from "@/lib/eva-llm";
 export const dynamic = "force-dynamic";
 const ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"];
 async function handlePOST(req: NextRequest) {
@@ -13,6 +13,8 @@ async function handlePOST(req: NextRequest) {
   const prompt = String(body.prompt ?? "").trim();
   const aspect = ASPECTS.includes(String(body.aspect_ratio)) ? String(body.aspect_ratio) : "1:1";
   if (!evaImageModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
+  if (EVA_IMAGE_UNAVAILABLE.has(model))
+    return NextResponse.json({ error: "该模型上游暂不可用，未扣积分", code: "EVA_IMAGE_NO_CHANNEL" }, { status: 503 });
   if (!prompt || prompt.length > 1000) return NextResponse.json({ error: "提示词为空或过长" }, { status: 400 });
   if (evaImageQuoteCredits(model) === null)
     return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "EVA_IMAGE_PRICE_UNKNOWN" }, { status: 503 });
@@ -36,11 +38,24 @@ async function handlePOST(req: NextRequest) {
     await db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'remove',?,?)")
       .bind(user.id, ref, credits, model).run();
   } catch { return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 }); }
-  try { return NextResponse.json({ result: await evaImageGenerate(model, prompt, aspect), credits }); }
-  catch {
+  const taskId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  try {
+    const images = await evaImageGenerate(model, prompt, aspect);
+    await db.prepare(`INSERT OR REPLACE INTO image_tasks
+      (id,prompt,aspect,speed,action,mode,status,images_json,error,user_id,created_at,updated_at)
+      VALUES (?,?,?,'eva','generate','eva','succeeded',?,NULL,?,?,?)`)
+      .bind(taskId, prompt, aspect, JSON.stringify(images), user.id, now, now).run().catch(() => {});
+    return NextResponse.json({ id: taskId, status: "succeeded", images, credits, prompt, aspect, mode: "eva", createdAt: now });
+  } catch (e) {
     await db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'grant',?,?)")
       .bind(user.id, ref + "-refund", credits, model).run().catch(() => {});
-    return NextResponse.json({ error: "上游调用失败，已退积分" }, { status: 502 });
+    const reason = e instanceof Error ? e.message.replace(/[^A-Za-z0-9 _.-]/g, "").slice(0, 80) : "";
+    await db.prepare(`INSERT OR REPLACE INTO image_tasks
+      (id,prompt,aspect,speed,action,mode,status,images_json,error,user_id,created_at,updated_at)
+      VALUES (?,?,?,'eva','generate','eva','failed','[]',?,?,?,?)`)
+      .bind(taskId, prompt, aspect, reason || "upstream failed", user.id, now, now).run().catch(() => {});
+    return NextResponse.json({ error: `上游调用失败，已退积分${reason ? "（" + reason + "）" : ""}` }, { status: 502 });
   }
 }
 export const POST = privateApi(handlePOST);

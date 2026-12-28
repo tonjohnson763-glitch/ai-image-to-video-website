@@ -8,6 +8,7 @@ export const EVA_SALE_MULTIPLIER = 1.8;
 export function evaLlmModel(id?: string | null) {
   return EVA_LLM_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
 }
+export const EVA_IMAGE_UNAVAILABLE = new Set(["eva-img-seedream-5.0-pro", "eva-img-seedream-5.5"]);
 export function evaImageModel(id?: string | null) {
   return EVA_IMAGE_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
 }
@@ -85,6 +86,14 @@ export async function evaImageGenerate(modelId: string, prompt: string, aspect: 
     body: JSON.stringify({ model: m.upstream, prompt, n: 1, aspect_ratio: aspect }),
     signal: AbortSignal.timeout(120000),
   });
-  if (!res.ok) throw Error(`upstream ${res.status}`);
-  return (await res.json()) as unknown;
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    const code = detail.match(/"code"\s*:\s*"([A-Za-z0-9_.-]+)"/)?.[1] ?? "";
+    throw Error(`upstream ${res.status}${code ? " " + code : ""}`);
+  }
+  const data = (await res.json()) as { data?: { url?: string; b64_json?: string }[] };
+  const images = (data.data ?? []).flatMap((d) =>
+    d.url ? [d.url] : d.b64_json ? [`data:image/png;base64,${d.b64_json}`] : []);
+  if (!images.length) throw Error("upstream empty result");
+  return images;
 }
