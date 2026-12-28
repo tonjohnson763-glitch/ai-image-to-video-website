@@ -26,6 +26,7 @@ async function handlePOST(req: NextRequest) {
   const mod = moderatePrompt(prompt);
   if (mod.blocked) return NextResponse.json({ error: mod.message, code: "moderation_blocked" }, { status: 400 });
   const credits = evaImageQuoteCredits(model)!;
+  const modelName = evaImageModel(model)?.name ?? model;
   const db = bindings()?.DB;
   if (!db || !user) return NextResponse.json({ error: "服务未就绪" }, { status: 503 });
   const idem = (req.headers.get("Idempotency-Key") || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
@@ -44,17 +45,17 @@ async function handlePOST(req: NextRequest) {
     const images = await evaImageGenerate(model, prompt, aspect);
     await db.prepare(`INSERT OR REPLACE INTO image_tasks
       (id,prompt,aspect,speed,action,mode,status,images_json,error,user_id,created_at,updated_at)
-      VALUES (?,?,?,'eva','generate','eva','succeeded',?,NULL,?,?,?)`)
-      .bind(taskId, prompt, aspect, JSON.stringify(images), user.id, now, now).run().catch(() => {});
-    return NextResponse.json({ id: taskId, status: "succeeded", images, credits, prompt, aspect, mode: "eva", createdAt: now });
+      VALUES (?,?,?,?,'generate','eva','succeeded',?,NULL,?,?,?)`)
+      .bind(taskId, prompt, aspect, modelName, JSON.stringify(images), user.id, now, now).run().catch(() => {});
+    return NextResponse.json({ id: taskId, status: "succeeded", images, credits, prompt, aspect, mode: "eva", model: modelName, createdAt: now });
   } catch (e) {
     await db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'grant',?,?)")
       .bind(user.id, ref + "-refund", credits, model).run().catch(() => {});
     const reason = e instanceof Error ? e.message.replace(/[^A-Za-z0-9 _.-]/g, "").slice(0, 80) : "";
     await db.prepare(`INSERT OR REPLACE INTO image_tasks
       (id,prompt,aspect,speed,action,mode,status,images_json,error,user_id,created_at,updated_at)
-      VALUES (?,?,?,'eva','generate','eva','failed','[]',?,?,?,?)`)
-      .bind(taskId, prompt, aspect, reason || "upstream failed", user.id, now, now).run().catch(() => {});
+      VALUES (?,?,?,?,'generate','eva','failed','[]',?,?,?,?)`)
+      .bind(taskId, prompt, aspect, modelName, reason || "upstream failed", user.id, now, now).run().catch(() => {});
     return NextResponse.json({ error: `上游调用失败，已退积分${reason ? "（" + reason + "）" : ""}` }, { status: 502 });
   }
 }

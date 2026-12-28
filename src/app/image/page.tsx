@@ -71,7 +71,7 @@ export default function ImagePage() {
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok && Array.isArray(d.images) && d.images.length) {
-        const t: ImgTask = { id: d.id, prompt: prompt.trim(), aspect, speed: "eva", action: "generate",
+        const t: ImgTask = { id: d.id, prompt: prompt.trim(), aspect, speed: d.model ?? EVA_IMAGE_PUBLIC.find(m => m.id === evaId)?.name ?? "eva", action: "generate",
           mode: "eva", status: "succeeded", images: d.images, error: null,
           createdAt: d.createdAt ?? new Date().toISOString(), demo: false };
         setTask(t); remember(t); setError(null);

@@ -5,7 +5,7 @@ import { countTasksToday, createTask } from "@/lib/tasks";
 import { validSpec } from "@/lib/bailian";
 import { bindings, modelAdmissionReady, storage, unavailable } from "@/lib/paid-env";
 import { storageQuotaOk } from "@/lib/storage";
-import { validFrame } from "@/lib/frame";
+import { frameMime } from "@/lib/frame";
 import { demoIdentity, disabled } from "@/lib/ownership";
 import { order } from "@/lib/paid";
 import { ALL_VIDEO_MODELS } from "@/lib/models";
@@ -100,8 +100,9 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: imgMod.error ?? "图片校验未通过" }, { status: 400 });
     }
 
+    const sniffedMime = await frameMime(image);
     if (
-      !(await validFrame(image)) ||
+      !sniffedMime ||
       form.has("image_url") ||
       form.has("img_url") ||
       form.has("media") ||
@@ -192,7 +193,7 @@ async function handlePOST(req: NextRequest) {
           key,
           {
             imageBase64: Buffer.from(await image.arrayBuffer()).toString("base64"),
-            imageMime: image.type,
+            imageMime: sniffedMime,
             prompt,
             negativePrompt,
             resolution,
