@@ -4,9 +4,10 @@ import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
 import { bindings } from "@/lib/paid-env";
-import { creditsToCostFen, refundOnce } from "@/lib/eva-budget";
+import { creditsToCostFen } from "@/lib/eva-budget";
 import { evaChat, evaChatStream, evaLlmModel, evaLlmPriceKnown, evaLlmRealEnabled, evaLlmVerified, saleCreditsFromMicro } from "@/lib/eva-llm";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
+import { refundCall } from "@/lib/eva-settlement";
 import { ceilDiv, yuanToMicro } from "@/lib/money.ts";
 export const dynamic = "force-dynamic";
 async function handlePOST(req: NextRequest) {
@@ -35,12 +36,10 @@ async function handlePOST(req: NextRequest) {
   const sendMessages = normalizedMessages.length ? normalizedMessages : [{ role: "user", content: message }];
   const mod = moderatePrompt(sendMessages.map((m) => m.content).join("\n"));
   if (mod.blocked) return NextResponse.json({ error: mod.message, code: "moderation_blocked" }, { status: 400 });
-  // Charge sale price (cost x1.8) up front, refund on upstream
-  // failure. Per-call models fixed; token models by estimated tokens.
-  // Ceil to 0.1 credit, single-charge minimum 0.1 credit.
+  // Only freeze a ceiling. UTF-8 bytes plus chat framing give headroom
+  // for multilingual tokenization. Never debit above the authorized hold.
   const rawHist = normalizedMessages;
-  const histChars = normalizedMessages.reduce((n, m) => n + m.content.length, 0);
-  const estIn = Math.max(message.length, histChars);
+  const estIn = new TextEncoder().encode(JSON.stringify(sendMessages)).length + 16 * sendMessages.length;
   const estMicro = def.yuanPerCall !== null
     ? yuanToMicro(def.yuanPerCall)
     : ceilDiv(yuanToMicro(def.inputYuanPerM!) * estIn + yuanToMicro(def.outputYuanPerM!) * 1000, 1_000_000);
@@ -57,15 +56,17 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: "请求编号已用于不同内容", code: "idempotency_conflict" }, { status: 409 });
     if (existing.state === "succeeded" && existing.result_json)
       return NextResponse.json(JSON.parse(String(existing.result_json)));
+    if (existing.state === "delivery_pending" || existing.state === "refund_pending")
+      return NextResponse.json({ error: "结果或退款待核对，请勿重复提交", code: "REVIEW_PENDING" }, { status: 409 });
     if (existing.state === "failed_refunded")
       return NextResponse.json({ error: "上游调用失败，已退积分", code: "EVA_UPSTREAM_FAILED" }, { status: 502 });
     return NextResponse.json({ error: "相同请求处理中，请勿重复提交", code: "duplicate_in_progress" }, { status: 409 });
   }
   const ref = "eva-llm-" + crypto.randomUUID();
   try {
-    await db.prepare(`INSERT INTO eva_calls(id,user_id,business,model_id,idempotency_key,credits,reserved_cost_fen,request_fingerprint,estimated_cost_micro,created_at,updated_at)
-      VALUES(?,?,'llm',?,?,?,?,?,?,?,?)`)
-      .bind(ref, user.id, model, idem, credits, creditsToCostFen(credits), fingerprint, estMicro, new Date().toISOString(), new Date().toISOString()).run();
+    await db.prepare(`INSERT INTO eva_calls(id,user_id,business,model_id,idempotency_key,credits,reserved_cost_fen,request_fingerprint,estimated_cost_micro,created_at,updated_at,state,held_credits)
+      VALUES(?,?,'llm',?,?,?,?,?,?,?,?,'held',?)`)
+      .bind(ref, user.id, model, idem, credits, creditsToCostFen(credits), fingerprint, estMicro, new Date().toISOString(), new Date().toISOString(), credits).run();
   } catch (e) {
     const msg = String(e);
     if (msg.includes("UNIQUE") || msg.includes("unique")) return NextResponse.json({ error: "重复提交，已拦截未重复扣费", code: "duplicate" }, { status: 409 });
@@ -73,79 +74,85 @@ async function handlePOST(req: NextRequest) {
     if (msg.includes("budget")) return NextResponse.json({ error: "EVA 预算已用完，未扣积分", code: "EVA_BUDGET" }, { status: 429 });
     if (msg.includes("balance")) return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 });
     console.error(JSON.stringify({ event: "eva_llm_insert_failed", error: msg.slice(0, 200) }));
-    return NextResponse.json({ error: "服务暂时不可用，未扣积分", code: "EVA_DB_UNAVAILABLE" }, { status: 503 });
+    return NextResponse.json({ error: "提交结果待确认，请使用原请求重试", code: "EVA_DB_UNAVAILABLE" }, { status: 503 });
   }
+
+  type Usage = { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  const pending = async (reason: string, text: string) => {
+    await db.prepare(`UPDATE eva_calls SET state='delivery_pending',error=?,result_json=?,updated_at=?
+      WHERE id=? AND state='held'`).bind(reason, JSON.stringify({ text }), new Date().toISOString(), ref)
+      .run().catch(() => console.error(JSON.stringify({ event: "eva_review_write_failed", ref })));
+    return { error: "回复或计费待核对，积分暂时冻结，请勿重复提交", code: "REVIEW_PENDING" };
+  };
+  const settle = async (text: string, usage: Usage | null) => {
+    const input = usage?.prompt_tokens, output = usage?.completion_tokens;
+    const valid = typeof input === "number" && typeof output === "number"
+      && Number.isSafeInteger(input) && Number.isSafeInteger(output)
+      && input > 0 && output > 0 && input <= 1_000_000 && output <= 1_000_000
+      && (usage?.total_tokens == null || usage.total_tokens === input + output);
+    if (def.yuanPerCall === null && !valid) return pending("usage_missing", text);
+    const micro = def.yuanPerCall !== null ? estMicro : ceilDiv(
+      yuanToMicro(def.inputYuanPerM!) * input! + yuanToMicro(def.outputYuanPerM!) * output!, 1_000_000);
+    const billed = saleCreditsFromMicro(micro);
+    if (billed > credits) return pending("usage_over_hold", text);
+    const payload = { text, usage, credits: billed };
+    try {
+      const row = await db.prepare(`UPDATE eva_calls SET state='succeeded',billed_credits=?,estimated_cost_micro=?,
+        result_json=?,prompt_tokens=?,completion_tokens=?,total_tokens=?,updated_at=?
+        WHERE id=? AND state='held' RETURNING id`)
+        .bind(billed, micro, JSON.stringify(payload), valid ? input : null, valid ? output : null,
+          valid ? input + output : null, new Date().toISOString(), ref).first();
+      if (row) return payload;
+    } catch {
+      // Lost D1 response: never refund an already committed delivery.
+      const saved = await db.prepare("SELECT result_json FROM eva_calls WHERE id=? AND state='succeeded'")
+        .bind(ref).first<{result_json:string}>().catch(() => null);
+      if (saved) return payload;
+    }
+    return pending("record_write_failed", text);
+  };
+  const failed = async () => {
+    const refunded = await refundCall(db, ref, "upstream_failed");
+    return { error: refunded ? "上游调用失败，已退积分" : "上游调用失败，退款待核对",
+      code: refunded ? "EVA_UPSTREAM_FAILED" : "REFUND_PENDING" };
+  };
+
   if (body.stream === true) {
     const enc = new TextEncoder();
+    let cancelled = false;
     const stream = new ReadableStream({
+      cancel() { cancelled = true; },
       async start(controller) {
-        const send = (o: unknown) => controller.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
-        let text = ""; let usage: Record<string, number> | null = null;
+        const send = (o: unknown) => {
+          if (!cancelled) controller.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
+        };
+        let text = "";
+        let usage: Usage | null = null;
         try {
           for await (const ev of evaChatStream(model, sendMessages)) {
-            if ("delta" in ev && ev.delta) { text += ev.delta; send({ delta: ev.delta }); }
-            if ("usage" in ev && ev.usage) usage = ev.usage as Record<string, number>;
+            if (ev.delta) { text += ev.delta; send({ delta: ev.delta }); }
+            if (ev.usage) usage = ev.usage;
           }
           if (!text.trim()) throw Error("empty_result");
-          const usageMicro = def.yuanPerCall !== null ? yuanToMicro(def.yuanPerCall)
-            : (!usage || (usage.prompt_tokens == null && usage.completion_tokens == null)) ? estMicro
-            : ceilDiv(yuanToMicro(def.inputYuanPerM!) * (usage.prompt_tokens ?? 0) + yuanToMicro(def.outputYuanPerM!) * (usage.completion_tokens ?? 0), 1_000_000);
-          const payload = { text, usage, credits };
-          await db.prepare(`UPDATE eva_calls SET state='succeeded',actual_cost_fen=NULL,estimated_cost_micro=?,result_json=?,prompt_tokens=?,completion_tokens=?,total_tokens=?,updated_at=? WHERE id=?`)
-            .bind(usageMicro, JSON.stringify(payload), usage?.prompt_tokens ?? null, usage?.completion_tokens ?? null, usage?.total_tokens ?? null, new Date().toISOString(), ref).run()
-            .catch(async () => { await db.prepare("UPDATE eva_calls SET state='delivery_pending',result_json=?,error='record_write_failed',updated_at=? WHERE id=?").bind(JSON.stringify(payload), new Date().toISOString(), ref).run().catch(() => {}); });
-          send({ done: true, credits });
+          const result = await settle(text, usage);
+          send("error" in result ? result : { done: true, credits: result.credits });
         } catch {
-          if (text) {
-            // Partial output delivered: never auto-refund (Codex B3).
-            await db.prepare("UPDATE eva_calls SET state='delivery_pending',error='stream_interrupted',updated_at=? WHERE id=?").bind(new Date().toISOString(), ref).run().catch(() => {});
-            send({ error: "回复中断，结果待核对，请勿重复提交", code: "STREAM_INTERRUPTED" });
-          } else {
-            const refunded = await refundOnce(db, user.id, ref, credits, model);
-            await db.prepare("UPDATE eva_calls SET state=?,updated_at=? WHERE id=?").bind(refunded ? "failed_refunded" : "refund_pending", new Date().toISOString(), ref).run().catch(() => {});
-            send({ error: refunded ? "上游调用失败，已退积分" : "上游调用失败，退款待核对", code: refunded ? "EVA_UPSTREAM_FAILED" : "REFUND_PENDING" });
-          }
+          send(text.trim() ? await pending("stream_interrupted", text) : await failed());
+        } finally {
+          if (!cancelled) controller.close();
         }
-        controller.close();
       },
     });
-    return new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" } });
+    return new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" } });
   }
   try {
     const r = await evaChat(model, sendMessages);
-    const usage = (r.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
-    if (!r.text.trim()) throw Error("empty_result"); // empty = no charge
-    // Estimated cost from usage stays in estimated_cost_micro;
-    // actual_cost_fen remains NULL until EVA billing confirms it.
-    const usageMicro = def.yuanPerCall !== null
-      ? yuanToMicro(def.yuanPerCall)
-      : (usage.prompt_tokens == null && usage.completion_tokens == null)
-        ? estMicro
-        : ceilDiv(yuanToMicro(def.inputYuanPerM!) * (usage.prompt_tokens ?? 0)
-          + yuanToMicro(def.outputYuanPerM!) * (usage.completion_tokens ?? 0), 1_000_000);
-    const payload = { text: r.text, usage: r.usage, credits };
-    try {
-      await db.prepare(`UPDATE eva_calls SET state='succeeded',actual_cost_fen=NULL,estimated_cost_micro=?,result_json=?,
-        prompt_tokens=?,completion_tokens=?,total_tokens=?,updated_at=? WHERE id=?`)
-        .bind(usageMicro, JSON.stringify(payload), usage.prompt_tokens ?? null, usage.completion_tokens ?? null, usage.total_tokens ?? null, new Date().toISOString(), ref).run();
-    } catch (e) {
-      console.error(JSON.stringify({ event: "eva_llm_delivery_pending", ref, error: String(e).slice(0, 200) }));
-      await db.prepare("UPDATE eva_calls SET state='delivery_pending',result_json=?,error='record_write_failed',updated_at=? WHERE id=?")
-        .bind(JSON.stringify(payload), new Date().toISOString(), ref).run().catch(() => {});
-      return NextResponse.json({ ...payload, record_pending: true });
-    }
-    return NextResponse.json(payload);
+    if (!r.text.trim()) throw Error("empty_result");
+    const result = await settle(r.text, r.usage);
+    return NextResponse.json(result, { status: "error" in result ? 409 : 200 });
   } catch {
-    const refunded = await refundOnce(db, user.id, ref, credits, model);
-    try {
-      await db.prepare("UPDATE eva_calls SET state=?,updated_at=? WHERE id=?")
-        .bind(refunded ? "failed_refunded" : "refund_pending", new Date().toISOString(), ref).run();
-    } catch (e) {
-      console.error(JSON.stringify({ event: "eva_llm_delivery_pending", ref, error: String(e).slice(0, 200) }));
-      await db.prepare("UPDATE eva_calls SET state='delivery_pending',error='record_write_failed',updated_at=? WHERE id=?")
-        .bind(new Date().toISOString(), ref).run().catch(() => {});
-    }
-    return NextResponse.json({ error: refunded ? "上游调用失败，已退积分" : "上游调用失败，退款待核对，请联系站长", code: refunded ? "EVA_UPSTREAM_FAILED" : "REFUND_PENDING" }, { status: 502 });
+    return NextResponse.json(await failed(), { status: 502 });
   }
 }
 export const POST = privateApi(handlePOST);

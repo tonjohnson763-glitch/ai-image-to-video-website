@@ -1,0 +1,38 @@
+import type { Bindings } from "./paid";
+type Db = Bindings["DB"];
+
+// A durable intent precedes the ledger write. The terminal transition and
+// credit movement are atomic (0028), including for pre-migration debits.
+export async function refundCall(db: Db, ref: string, reason: string) {
+  try {
+    await db.prepare(`UPDATE eva_calls SET state='refund_pending',error=?,updated_at=?
+      WHERE id=? AND state IN ('held','charged','delivery_pending')`)
+      .bind(reason, new Date().toISOString(), ref).run();
+    await db.prepare(`UPDATE eva_calls SET state='failed_refunded',billed_credits=0,updated_at=?
+      WHERE id=? AND state='refund_pending'`).bind(new Date().toISOString(), ref).run();
+  } catch {
+    console.error(JSON.stringify({ event: "eva_refund_pending", ref }));
+  }
+  return Boolean(await db.prepare(`SELECT id FROM eva_calls c WHERE id=? AND state='failed_refunded'
+    AND EXISTS(SELECT 1 FROM credit_ledger l WHERE l.user_id=c.user_id AND l.amount=c.credits AND
+      ((c.held_credits IS NOT NULL AND l.kind='refund' AND l.ref=c.id) OR
+       (c.held_credits IS NULL AND l.kind='grant' AND l.ref=c.id||'-refund')))`)
+    .bind(ref).first().catch(() => null));
+}
+
+// No provider POST from this sweep. Unverifiable new holds get a bounded
+// review window, then a full release. Do not reprice old delivered calls.
+export async function reconcileCalls(db: Db) {
+  const { results } = await db.prepare(`SELECT c.id,c.state FROM eva_calls c
+    WHERE c.state='refund_pending'
+    OR (c.business='llm' AND c.held_credits IS NOT NULL AND c.state IN ('held','delivery_pending')
+      AND unixepoch(c.updated_at)<=unixepoch()-900)
+    OR (c.business='image' AND c.state IN ('charged','held')
+      AND unixepoch(c.created_at)<=unixepoch()-900
+      AND NOT EXISTS(SELECT 1 FROM image_tasks i WHERE i.eva_call_id=c.id))
+    ORDER BY c.updated_at LIMIT 10`).bind().all<{id:string;state:string}>();
+  for (const call of results) {
+    if (!await refundCall(db, call.id, "recovery_timeout"))
+      console.error(JSON.stringify({ event: "eva_refund_retry_failed", ref: call.id }));
+  }
+}

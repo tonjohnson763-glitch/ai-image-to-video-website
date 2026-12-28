@@ -22,7 +22,7 @@ export default function LanguagePage() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const requestKey = useRef("");
+  const pendingRequest = useRef<{key: string; text: string; model: string; messages: Msg[]} | null>(null);
 
   const families = useMemo(
     () => ["全部", ...Array.from(new Set(EVA_LLM_PUBLIC.map((m) => m.family)))], []);
@@ -35,16 +35,19 @@ export default function LanguagePage() {
   async function send() {
     const text = input.trim();
     if (!text || busy) return;
-    const next: Msg[] = [...msgs, { role: "user", content: text }];
+    const previous = pendingRequest.current;
+    const intent = previous && previous.text === text && previous.model === modelId ? previous :
+      { key: crypto.randomUUID(), text, model: modelId, messages: [...msgs, { role: "user" as const, content: text }] };
+    pendingRequest.current = intent;
+    const next = intent.messages;
     setMsgs(next); setInput(""); setError(null); setBusy(true);
     try {
-      requestKey.current ||= crypto.randomUUID();
       const r = await fetch("/api/eva-assistant/chat", {
-        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": requestKey.current },
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key },
         body: JSON.stringify({ model: modelId, message: text, messages: next, stream: true }),
       });
       if (r.ok && r.body && (r.headers.get("content-type") ?? "").includes("text/event-stream")) {
-        requestKey.current = "";
+        let terminal = false;
         let acc = ""; const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
         for (;;) {
           const { done, value } = await reader.read(); if (done) break;
@@ -55,18 +58,20 @@ export default function LanguagePage() {
             if (!line) continue;
             try { const d = JSON.parse(line.slice(5));
               if (d.delta) { acc += d.delta; setMsgs([...next, { role: "assistant", content: acc }]); }
+              if (d.done || d.error) terminal = true;
+              if (d.done || d.code === "EVA_UPSTREAM_FAILED") pendingRequest.current = null;
               if (d.error) setError(d.error);
             } catch { /* keepalive */ }
           }
         }
-        if (!acc) setError((e) => e ?? "语言助手未开启，未扣积分");
+        if (!terminal) setError("回复中断，结果待核对，请勿重复提交");
       } else {
         const d = await r.json().catch(() => ({}));
-        if (r.status < 500) requestKey.current = "";
+        if (r.ok || d.code === "EVA_UPSTREAM_FAILED" || (r.status < 500 && r.status !== 409)) pendingRequest.current = null;
         if (r.ok && d.text) setMsgs([...next, { role: "assistant", content: String(d.text) }]);
-        else setError(d.error ?? "语言助手未开启，未扣积分");
+        else setError(d.error ?? "结果待核对，请勿重复提交");
       }
-    } catch { setError("网络出错，请稍后重试"); }
+    } catch { setError("连接中断，请用原内容查询，避免重复提交"); }
     setBusy(false);
   }
 
@@ -76,7 +81,7 @@ export default function LanguagePage() {
       <h1 className="mt-1 text-3xl font-bold">语言助手</h1>
       <p className="mt-1 text-sm text-slate-400">
         EVA 语言模型 39 个，用于提示词优化、脚本与分镜创作、文案和自由对话。
-        售价积分已标注，1 元 = 10 积分，单次最低 0.1 积分；可用模型排在最前，其余待核实。
+        按量模型先冻结预计额度，按实际用量结算并退回差额。单次最低 0.1 积分。
       </p>
 
       <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">

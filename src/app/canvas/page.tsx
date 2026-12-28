@@ -8,6 +8,7 @@
 
 "use client";
 
+import { RequestKeys } from "@/lib/generation-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
@@ -408,22 +409,26 @@ return edges.filter((e) => e.to === id)
 .filter((n): n is CNode => Boolean(n));
 }
 
-const nodeRequestKeys = new Map<string,string>();
+const nodeRequestKeys = useRef(new RequestKeys());
 async function generateImage(node: CNode) {
 const promptText = (node.data.prompt?? "").trim()
 || connectedInputs(node.id).find((n) => n.kind === "text" || n.kind === "script")?.data.text?.trim()
 || "";
 if (!promptText) { updateNode(node.id, { error: "请填写出图提示词，或连一个文本/脚本节点进来"}); return;}
-updateNode(node.id, { error: undefined, status: "processing", images: undefined});
+updateNode(node.id, { error: undefined, taskId: undefined, status: "processing", images: undefined});
 try {
-const imgKey = nodeRequestKeys.get(node.id) ?? crypto.randomUUID();
-nodeRequestKeys.set(node.id, imgKey);
+const body = JSON.stringify({ model: node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id,
+  prompt: promptText.slice(0, 1000), aspect_ratio: node.data.aspect?? "9:16"});
+const intent = await nodeRequestKeys.current.acquire(node.id, body);
 const res = await fetch("/api/eva-image/generate", {
-method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": imgKey},
-body: JSON.stringify({ model: node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id, prompt: promptText.slice(0, 1000), aspect_ratio: node.data.aspect?? "9:16"}),
+  method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key }, body,
 });
-const data = await res.json() as { id?: string; status?: string; images?: string[]; error?: string; demo?: boolean};
-if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "出图提交失败"}); return;}
+const data = await res.json() as { id?: string; code?: string; status?: string; images?: string[]; error?: string; demo?: boolean};
+if (!res.ok ||!data.id) {
+  if (data.code === "EVA_UPSTREAM_FAILED") intent.accept();
+  updateNode(node.id, { status: "failed", error: data.error?? "出图提交失败"}); return;
+}
+intent.accept();
 updateNode(node.id, {
 taskId: data.id, demo: data.demo,
 status: data.status === "succeeded"? "succeeded": "processing",
@@ -442,8 +447,8 @@ const promptText = (node.data.prompt?? "").trim()
 || "";
 if (!image?.data.imageDataUrl) { updateNode(node.id, { error: "请先添加图片节点上传/生成图片，并连线到视频节点"}); return;}
 if (!promptText) { updateNode(node.id, { error: "请填写视频提示词，或连一个文本/脚本节点进来"}); return;}
-if (readQuotaUsed() >= DAILY_LIMIT) { updateNode(node.id, { error: `今日免费次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用）`}); return;}
-updateNode(node.id, { error: undefined, status: "queued", progress: 0, videoUrl: undefined});
+if (!anyReal && readQuotaUsed() >= DAILY_LIMIT) { updateNode(node.id, { error: `今日免费次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用）`}); return;}
+updateNode(node.id, { error: undefined, taskId: undefined, status: "queued", progress: 0, videoUrl: undefined});
 const cameraSuffix = CAMERA_MOTIONS.find((c) => c.name === node.data.camera)?.suffix?? "";
 try {
 const blob = await (await fetch(image.data.imageDataUrl)).blob();
@@ -456,14 +461,17 @@ form.append("aspect", node.data.aspect?? "9:16");
 form.append("model", node.data.model?? VIDEO_MODELS[0].id);
 form.append("resolution", node.data.resolution?? defaultResolution(node.data.model?? VIDEO_MODELS[0].id));
 form.append("expectedCredits", String(videoCredits(node.data.model?? VIDEO_MODELS[0].id, node.data.duration?? 5, node.data.resolution)));
-const vidKey = nodeRequestKeys.get(node.id + ":video") ?? crypto.randomUUID();
-nodeRequestKeys.set(node.id + ":video", vidKey);
-const res = await fetch("/api/generate", { method: "POST", body: form, headers: { "Idempotency-Key": vidKey}});
-const data = await res.json() as { id?: string; error?: string};
+const intent = await nodeRequestKeys.current.acquire(node.id + ":video",
+  JSON.stringify([image.data.imageDataUrl, ...Array.from(form.entries()).filter(([name]) => name !== "image")]));
+const res = await fetch("/api/generate", { method: "POST", body: form, headers: { "Idempotency-Key": intent.key }});
+const data = await res.json() as { id?: string; error?: string; mode?: string };
 if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "提交失败，请重试"}); return;}
-const used = readQuotaUsed() + 1;
-localStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used}));
-setQuotaUsed(used);
+intent.accept();
+if (data.mode === "mock") {
+  const used = readQuotaUsed() + 1;
+  try { localStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used})); } catch { setSaveWarn(true); }
+  setQuotaUsed(used);
+}
 updateNode(node.id, { taskId: data.id, status: "processing", progress: 0});
 } catch { updateNode(node.id, { status: "failed", error: "网络出错，请重试"});}
 }
@@ -748,14 +756,14 @@ onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
 onChange={(e) => updateNode(node.id, { imageModel: e.target.value})}
 className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm outline-none">
 {EVA_IMAGE_PUBLIC.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "价格待核实"} · 待开启</option>
+<option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "价格待核实"}</option>
 ))}
 </select>
 </div>
 <button type="button" disabled={node.data.status === "processing"}
 onClick={() => void generateImage(node)}
 className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-white hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-400">
-{node.data.status === "processing"? "出图中…": "生成图片 · EVA · 待开启"}
+{node.data.status === "processing"? "出图中…": "生成图片 · EVA · 按所选模型扣费"}
 </button>
 {node.data.demo && node.data.images?.length? (
 <p className="text-xs text-blue-300">EVA 生图待开启，开关关闭时不扣积分。</p>

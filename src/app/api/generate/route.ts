@@ -31,6 +31,9 @@ async function handlePOST(req: NextRequest) {
     // 登录用户任务绑定 user_id 进云端历史；游客保持原样（每天 3 次浏览器限额）
     const user = await getCurrentUser(req).catch(() => null);
     const form = await req.formData();
+    // The browser may have switched accounts in another tab mid-batch.
+    if (form.has("expectedUserId") && form.get("expectedUserId") !== user?.id)
+      return NextResponse.json({ error: "登录账号已更换，请重新确认" }, { status: 409 });
     const image = form.get("image");
     const prompt = String(form.get("prompt") ?? "").trim();
     const negativePrompt = String(form.get("negativePrompt") ?? "").trim();

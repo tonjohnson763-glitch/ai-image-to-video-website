@@ -182,7 +182,10 @@ try {
   const file = await request(item.videoUrl, 200, null, a);
   assert.ok(Buffer.from(await file.arrayBuffer()).equals(movie));
   await request(item.videoUrl, 404, null, b);
-  assert.equal((await first("SELECT credits FROM credit_check WHERE frozen=0")).credits, 225);
+  // Both accounts have zero frozen credits. Verify the actual job owner.
+  assert.deepEqual(await first(
+    "SELECT credits,frozen,ledger_available,ledger_frozen FROM credit_check WHERE id=(SELECT user_id FROM wan_jobs WHERE id=?)", id),
+    { credits: 225, frozen: 0, ledger_available: 225, ledger_frozen: 0 });
   console.log("XuanShu sim -> Queue -> B2 sim -> settlement 225/0, owner 200 other 404 OK");
 
   // E-5 split: disable mini. History + download survive; mini new orders

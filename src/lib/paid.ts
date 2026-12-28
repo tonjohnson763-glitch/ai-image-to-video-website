@@ -15,6 +15,7 @@ import { evaAdapter, evaRequestAdapter, evaRealEnabled, evaRequestRealEnabled, e
 
 export interface Bindings {
   DB: {
+    batch(statements: unknown[]): Promise<unknown>;
     prepare(sql: string): {
       bind(...args: unknown[]): {
         all<T>(): Promise<{ results: T[] }>;
@@ -41,6 +42,7 @@ type Job = {
   created: number;
   review_until: number | null;
   next_poll?: number | null;
+  reason?: string | null;
 
   provider_id: string;
   provider?: string;
@@ -238,8 +240,30 @@ export function pollDelaySeconds(created: number, now = Date.now() / 1000) {
   const elapsed = now - created;
   return elapsed > 600 ? 30 : elapsed > 300 ? 20 : 15;
 }
-async function requeuePoll(env: Bindings, job: Job) {
-  await env.WAN_QUEUE.send(job.id, { delaySeconds: pollDelaySeconds(job.created) });
+// While a GET is in flight next_poll is a crash lease. The owner replaces
+// it with the business deadline *before* sending a delayed queue message.
+// A stale or duplicate invocation cannot release a newer owner's lease.
+async function claimPoll(env: Bindings, job: Job) {
+  return env.DB.prepare(`UPDATE wan_jobs SET next_poll=unixepoch()+75 WHERE id=? AND state=?
+    AND next_poll<=unixepoch() RETURNING next_poll,reason`).bind(job.id, job.state)
+    .first<{next_poll:number; reason:string|null}>();
+}
+type PollLease = NonNullable<Awaited<ReturnType<typeof claimPoll>>>;
+async function requeuePoll(env: Bindings, job: Job, lease: PollLease, failure?: string) {
+  const attempt = failure ? Number(lease.reason?.match(/^query_retry:(\d+):/)?.[1] ?? 0) + 1 : 0;
+  const remaining = Math.floor((job.review_until ?? job.created + timeout) - Date.now() / 1000);
+  if (attempt > 3 || remaining <= 1) {
+    await env.DB.prepare(`UPDATE wan_jobs SET state='unknown',reason=?,asset_hash=NULL
+      WHERE id=? AND state=? AND next_poll=?`)
+      .bind(failure ?? "timeout", job.id, job.state, lease.next_poll).run();
+    return;
+  }
+  const delaySeconds = Math.min(remaining - 1, attempt ? 15 * 2 ** (attempt - 1) : pollDelaySeconds(job.created));
+  const scheduled = await env.DB.prepare(`UPDATE wan_jobs SET next_poll=unixepoch()+?,reason=?
+    WHERE id=? AND state=? AND next_poll=? RETURNING id`)
+    .bind(delaySeconds, failure ? `query_retry:${attempt}:${failure}` : null,
+      job.id, job.state, lease.next_poll).first();
+  if (scheduled) await env.WAN_QUEUE.send(job.id, { delaySeconds });
 }
 async function requeueWhenDue(env: Bindings, job: Job) {
   const wait = Math.min(30, Math.max(1, Math.ceil((job.next_poll ?? 0) - Date.now() / 1000)));
@@ -353,13 +377,7 @@ async function processXpivotJob(env: Bindings, job: Job) {
       return review(env, id, "provider_id_conflict", "sending");
     }
   } else if (job.state === "polling" || job.state === "copying") {
-    const due = await db
-      .prepare(
-        `UPDATE wan_jobs SET next_poll=unixepoch()+75 WHERE id=? AND state=?
-      AND next_poll<=unixepoch() RETURNING id`,
-      )
-      .bind(id, job.state)
-      .first();
+    const due = await claimPoll(env, job);
     if (!due) return requeueWhenDue(env, job);
     let result;
     try {
@@ -367,9 +385,9 @@ async function processXpivotJob(env: Bindings, job: Job) {
     } catch (error) {
       const reason = uncertainReason("query_uncertain", error);
       console.error(JSON.stringify({ event: "xpivot_query_uncertain", jobId: id, modelId: job.model_id, reason }));
-      return review(env, id, reason, job.state);
+      return requeuePoll(env, job, due, reason);
     }
-    if (result.status === "unknown") return review(env, id, "provider_unknown", job.state);
+    if (result.status === "unknown") return requeuePoll(env, job, due, "provider_unknown");
     if (result.status === "failed") {
       await db
         .prepare(
@@ -392,7 +410,7 @@ async function processXpivotJob(env: Bindings, job: Job) {
       }
       return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl, job.model_id));
     }
-    return requeuePoll(env, job);
+    return requeuePoll(env, job, due);
   } else return;
   await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
 }
@@ -457,18 +475,16 @@ async function processEvaJob(env: Bindings, job: Job) {
       `UPDATE wan_jobs SET state='polling',provider_id=?,next_poll=unixepoch()+15
       WHERE id=? AND state='sending'`).bind(providerId, id).run();
   } else if (job.state === "polling" || job.state === "copying") {
-    const due = await db.prepare(
-      `UPDATE wan_jobs SET next_poll=unixepoch()+75 WHERE id=? AND state=?
-      AND next_poll<=unixepoch() RETURNING id`).bind(id, job.state).first();
+    const due = await claimPoll(env, job);
     if (!due) return requeueWhenDue(env, job);
     let result;
     try { result = await adapter.query(job.provider_id); }
     catch (error) {
       const reason = uncertainReason("query_uncertain", error);
       console.error(JSON.stringify({ event: "eva_query_uncertain", jobId: id, modelId: job.model_id, reason }));
-      return review(env, id, reason, job.state);
+      return requeuePoll(env, job, due, reason);
     }
-    if (result.status === "unknown") return review(env, id, "provider_unknown", job.state);
+    if (result.status === "unknown") return requeuePoll(env, job, due, "provider_unknown");
     if (result.status === "failed") {
       await db.prepare(
         "UPDATE wan_jobs SET state='failed',reason='provider_failed',asset_hash=NULL WHERE id=? AND state=?",
@@ -484,7 +500,7 @@ async function processEvaJob(env: Bindings, job: Job) {
       }
       return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl));
     }
-    return requeuePoll(env, job);
+    return requeuePoll(env, job, due);
   } else return;
   await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
 }
@@ -540,21 +556,15 @@ export async function processJob(env: Bindings, id: string) {
       return review(env, id, "provider_id_conflict", "sending");
     }
   } else if (job.state === "polling") {
-    const due = await db
-      .prepare(
-        `UPDATE wan_jobs SET next_poll=unixepoch()+75 WHERE id=? AND state='polling'
-      AND next_poll<=unixepoch() RETURNING id`,
-      )
-      .bind(id)
-      .first();
+    const due = await claimPoll(env, job);
     if (!due) return requeueWhenDue(env, job);
     let result;
     try {
       result = await queryBailianTask(job.provider_id);
     } catch {
-      return review(env, id, "query_uncertain", "polling");
+      return requeuePoll(env, job, due, "query_uncertain");
     }
-    if (result.status === "unknown") return review(env, id, "provider_unknown", "polling");
+    if (result.status === "unknown") return requeuePoll(env, job, due, "provider_unknown");
     if (result.status === "failed") {
       await db
         .prepare(
@@ -577,23 +587,19 @@ export async function processJob(env: Bindings, id: string) {
 
       return transfer(env, id, result.videoUrl);
     }
+    return requeuePoll(env, job, due);
   } else if (job.state === "copying") {
-    const due = await db
-      .prepare(
-        "UPDATE wan_jobs SET next_poll=unixepoch()+75 WHERE id=? AND state='copying' AND next_poll<=unixepoch() RETURNING id",
-      )
-      .bind(id)
-      .first();
-    if (due) {
-      // Reacquire an ephemeral URL from the same ID. Never persist a signed URL.
-      const result = await queryBailianTask(job.provider_id);
-      if (result.status !== "completed") return review(env, id, "copy_recheck", "copying");
-      if (await verifyHost(env, id, result.videoUrl, "copying"))
-        return transfer(env, id, result.videoUrl);
-    }
+    const due = await claimPoll(env, job);
+    if (!due) return requeueWhenDue(env, job);
+    let result;
+    try { result = await queryBailianTask(job.provider_id); }
+    catch { return requeuePoll(env, job, due, "query_uncertain"); }
+    if (result.status !== "completed") return requeuePoll(env, job, due, "copy_recheck");
+    if (await verifyHost(env, id, result.videoUrl, "copying"))
+      return transfer(env, id, result.videoUrl);
     return;
   } else return;
-  await requeuePoll(env, job);
+  await env.WAN_QUEUE.send(id, { delaySeconds: 15 });
 }
 
 async function verifyHost(env: Bindings, id: string, raw: string, from: string) {

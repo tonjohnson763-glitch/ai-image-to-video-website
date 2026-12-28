@@ -26,8 +26,9 @@ async function handlePOST(req: NextRequest) {
       return res;
     }
     const token = await createSession(result.user.id);
+    if (!token) return NextResponse.json({ error: "无法建立会话，请重新登录" }, { status: 401 });
     const res = NextResponse.json({ user: result.user });
-    if (token) res.headers.set("Set-Cookie", sessionCookieHeader(token));
+    res.headers.set("Set-Cookie", sessionCookieHeader(token));
     return res;
   } catch (e) {
     console.error("POST /api/auth/login 出错：", e);
