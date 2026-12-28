@@ -105,7 +105,23 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
           : complete || job.state === "failed"
             ? job.state
             : "processing",
-      progress: complete ? 100 : 45,
+      // SPEED-A: real stage instead of a fixed 45%.
+      stage: job.state,
+      stageText:
+        job.state === "queued" ? "已排队，等待提交…"
+        : job.state === "sending" ? "已提交到模型，等待生成…"
+        : job.state === "copying" ? "生成完成，正在转存…"
+        : job.state === "unknown" ? "结果待确认，积分仍冻结，请勿重复提交"
+        : complete ? "生成完成"
+        : job.state === "failed" ? "生成失败，积分已退还"
+        : "生成中，通常 3-12 分钟…",
+      elapsedSeconds: Math.max(0, Math.floor(Date.now() / 1000 - job.created)),
+      progress: complete ? 100
+        : job.state === "queued" ? 5
+        : job.state === "sending" ? 10
+        : job.state === "copying" ? 95
+        : job.state === "failed" ? 0
+        : Math.min(90, 15 + Math.floor(Math.max(0, Date.now() / 1000 - job.created) / 6)),
       createdAt: new Date(job.created * 1000).toISOString(),
       expiresAt: job.video_expires_at,
       videoUrl: complete && !expired ? `/api/status/${id}?download=1` : null,

@@ -187,6 +187,7 @@ export default function Home() {
   const [taskId, setTaskId] = useState<string | null>(null);
   const [status, setStatus] = useState<TaskStatus | null>(null);
   const [progress, setProgress] = useState(0);
+  const [stageText, setStageText] = useState("");
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // 额度与历史直接在 state 初始化时读 localStorage（惰性初始化），
@@ -310,10 +311,13 @@ export default function Home() {
     });
   }, []);
 
-  // 生成中每 2 秒轮询一次任务状态
+  // SPEED-A: adaptive status polling — 8s foreground, 30s hidden,
+  // immediate check when the tab becomes visible again.
   useEffect(() => {
     if (!taskId || !generating) return;
-    const timer = setInterval(async () => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
       try {
         const res = await fetch(`/api/status/${taskId}`);
         const data = (await res.json()) as {
@@ -326,6 +330,7 @@ export default function Home() {
           aspect?: string;
           mode?: string;
           createdAt?: string;
+          stageText?: string;
         };
         if((taskId.startsWith("hw-")||taskId.startsWith("xp-")||taskId.startsWith("eva-")) && (data.status==="completed" || data.status==="failed"))
           void fetch("/api/auth/me").then(r=>r.json()).then(d=>handleAuthChange(d.user)).catch(()=>{});
@@ -334,6 +339,7 @@ export default function Home() {
         }
         if (data.status) setStatus(data.status);
         if (typeof data.progress === "number") setProgress(data.progress);
+        if (data.stageText) setStageText(data.stageText);
         if (data.status === "completed") {
           setGenerating(false); setToast({msg:"生成完成，可下载",kind:"info"});
           if (data.videoUrl) {
@@ -364,8 +370,14 @@ export default function Home() {
       } catch {
         // 网络抖动就等下一次轮询，不直接报错
       }
-    }, 2000);
-    return () => clearInterval(timer);
+      if (!stopped) timer = setTimeout(tick, document.hidden ? 30000 : 8000);
+    };
+    timer = setTimeout(tick, 8000);
+    const onVisible = () => {
+      if (!document.hidden && !stopped) { clearTimeout(timer); void tick(); }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId, generating]);
 
@@ -459,7 +471,7 @@ export default function Home() {
 
   const statusText = generating && !taskId ? "正在提交任务…"
     : status === "queued" && taskId ? "已排队，等待生成…"
-    : status === "processing" ? `生成中… ${progress}%`
+    : status === "processing" ? (stageText || `生成中… ${progress}%`)
     : status === "completed" ? "生成完成"
     : status === "unknown" ? "提交异常待核账，积分仍冻结，请勿重复提交"
     : status === "failed" ? "生成失败，参数已保留，可重新生成"
@@ -819,7 +831,7 @@ export default function Home() {
                 <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-800" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
                   <div className="h-full bg-[#2563EB] transition-all" style={{ width: `${progress}%` }} />
                 </div>
-                {taskId && <p className="mt-2 text-xs text-[#8FA3C0]">任务号：{taskId}{count > 1 ? ` · 共提交 ${count} 条，其余在下方记录查看` : ""} · 真实生成通常 1-3 分钟，请勿关闭页面</p>}
+                {taskId && <p className="mt-2 text-xs text-[#8FA3C0]">任务号：{taskId}{count > 1 ? ` · 共提交 ${count} 条，其余在下方记录查看` : ""} · 真实生成通常 3-12 分钟，可离开页面稍后在记录查看</p>}
               </div>
             )}
             {status === "completed" && videoUrl && (

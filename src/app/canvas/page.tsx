@@ -183,7 +183,10 @@ const genKey = nodes
 .map((n) => `${n.id}:${n.kind}:${n.data.taskId}`).join(",");
 useEffect(() => {
 if (!genKey) return;
+let tickCount = 0;
 const timer = setInterval(async () => {
+tickCount++;
+if (document.hidden && tickCount % 4 !== 0) return;
 for (const part of genKey.split(",")) {
 const [nodeId, kind, taskId] = part.split(":");
 try {
@@ -210,7 +213,7 @@ error: data.status === "failed"? (data.error?? "出图失败，请重试"): unde
 }
 } catch { /* 下次轮询 */}
 }
-}, 2500);
+}, 8000);
 return () => clearInterval(timer);
 }, [genKey, updateNode]);
 
