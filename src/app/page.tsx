@@ -884,7 +884,7 @@ export default function Home() {
             {status === "completed" && videoUrl && (
               <div>
                 <p className="mb-3 text-sm text-emerald-300">生成完成</p>
-                <video src={videoUrl} controls loop playsInline className={`mx-auto w-full rounded-xl bg-black object-contain ${aspect === "9:16" ? "aspect-[9/16] max-w-60" : aspect === "3:4" ? "aspect-[3/4] max-w-80" : aspect === "1:1" ? "aspect-square max-w-96" : aspect === "4:3" ? "aspect-[4/3]" : aspect === "21:9" ? "aspect-[21/9]" : "aspect-video"}`} />
+                <video src={videoUrl} controls loop playsInline className="mx-auto max-h-[80vh] w-auto max-w-full rounded-xl bg-black object-contain" />
                 <a href={videoUrl} download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`} className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400">下载视频</a>
                 {mode === "mock" && (
                   <p className="mt-3 text-xs leading-relaxed text-blue-300">示例视频提示：这段是公开示例视频，不是 AI 生成结果。</p>
