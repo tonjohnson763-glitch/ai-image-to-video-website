@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RequestKeys, submitImage } from "@/lib/generation-client";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
+import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 
 interface ImgTask {
   id: string; prompt: string; aspect: string; speed: string; action: string;
@@ -33,6 +34,7 @@ export default function ImagePage() {
   const [history, setHistory] = useState<ImgTask[]>(() => typeof window === "undefined" ? [] : readLocal());
   const [cloudHistory, setCloudHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUserInfo | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requests = useRef(new RequestKeys());
 
@@ -80,6 +82,7 @@ export default function ImagePage() {
           body,
         });
         const d = await r.json().catch(() => ({}));
+        if (r.status === 401) { setError("请先登录后生成，未扣积分"); openAuth("login"); return false; }
         if ((r.ok && d.id) || d.code === "EVA_UPSTREAM_FAILED") intent.accept();
         if (r.status === 202 && d.id) {
           setStatusText("生成中…");
@@ -106,6 +109,7 @@ export default function ImagePage() {
         body: JSON.stringify({ source_task_id: task.id, index }),
       });
       const d = await r.json();
+      if (r.status === 401) { setError("请先登录后放大，未扣积分"); openAuth("login"); setUpBusy(null); return; }
       if (!r.ok) { setError(d.error ?? "放大失败"); setUpBusy(null); return; }
       if (d.status === "succeeded") { setUpscaled(d); setUpBusy(null); remember(d); return; }
       setStatusText("放大中… 约 1 分钟");
@@ -116,12 +120,13 @@ export default function ImagePage() {
   const evaModel = EVA_IMAGE_PUBLIC.find(m => m.id === evaId) ?? null;
   const families = ["全部", ...Array.from(new Set(EVA_IMAGE_PUBLIC.map(m => m.family)))];
   return <main className="min-h-screen bg-[#0A1222] text-slate-100"><div className="mx-auto max-w-5xl px-4 py-8 md:px-6 lg:px-8">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div>
     <p className="text-xs tracking-[0.3em] text-blue-400">IMAGE / 生成</p>
     <h1 className="mt-1 text-3xl font-bold">把画面画出来</h1>
     <p className="mt-1 text-sm text-slate-400">
       EVA 生图模型（27 个）在此选择。售价积分/张已标注，1 元 = 10 积分，单次最低 0.1 积分；全部可用。
       积分不足可<a href={CREDIT_SHOP_URL} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">到链动小铺购买积分</a>，付款后凭兑换码回首页兑换。
-    </p>
+    </p></div><AuthBar user={user} onAuthChange={setUser} /></div>
     <section className="mt-6 rounded-2xl border border-white/10 bg-[#0D1830] p-5">
       <h2 className="mb-3 font-semibold">选择模型</h2>
       <h3 className="mb-2 text-sm font-semibold text-slate-300">EVA 生图模型 · 27 个 · 全部可用</h3>
@@ -183,6 +188,8 @@ export default function ImagePage() {
           ? <img src={h.images[0]} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
           : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-xs text-slate-500">{h.status}</span>}
         <span className="min-w-0 flex-1 truncate">{h.prompt}</span>
+        <button type="button" onClick={() => { setPrompt(h.prompt); setAspect(h.aspect); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">复用</button>
         <span className="shrink-0 text-xs text-slate-500">{h.aspect} · {h.action === "upscale" ? "放大" : h.speed}{h.demo ? " · 演示" : ""}</span>
         {h.status === "succeeded" && h.images.map((_, i) => (
           <a key={i} href={downloadHref(h.id, i)} download

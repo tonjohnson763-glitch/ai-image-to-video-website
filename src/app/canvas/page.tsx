@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
 import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, billingModeOf, modelsForBilling, type BillingMode} from "@/lib/models";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
+import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 
 const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
@@ -130,7 +131,11 @@ typeof window === "undefined"? 0: readQuotaUsed());
 const [saveWarn, setSaveWarn] = useState(false);
 const [notice, setNotice] = useState<string | null>(null);
 const [menu, setMenu] = useState<{ sx: number; sy: number; wx: number; wy: number} | null>(null);
-const [panel, setPanel] = useState<null | "nodes" | "square" | "assets" | "all">(null);
+const [panel, setPanel] = useState<null | "nodes" | "square" | "assets" | "all" | "director" | "editor">(null);
+const [user, setUser] = useState<AuthUserInfo | null>(null);
+const [trimStart, setTrimStart] = useState(0);
+const [trimEnd, setTrimEnd] = useState(5);
+const [playSpeed, setPlaySpeed] = useState(1);
 const [aiInput, setAiInput] = useState("");
 const [history] = useState<HistoryItem[]>(() => {
 if (typeof window === "undefined") return [];
@@ -498,11 +503,11 @@ const addMenu = (at: { x: number; y: number} | null) => (
 <span className="w-5 text-center">{KIND_ICON[k]}</span>{KIND_LABEL[k]}
 </button>
 ))}
-<button type="button" className={menuItem} onClick={() => { setMenu(null); setNotice("导演台筹备中，敬请期待");}}>
+<button type="button" className={menuItem} onClick={() => { setMenu(null); setPanel("director");}}>
 <span className="w-5 text-center">◎</span>导演台
 <span className="rounded bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold text-white">NEW</span>
 </button>
-<button type="button" className={menuItem} onClick={() => { setMenu(null); setNotice("剪辑器筹备中，敬请期待");}}>
+<button type="button" className={menuItem} onClick={() => { setMenu(null); setPanel("editor");}}>
 <span className="w-5 text-center">✂</span>剪辑器
 </button>
 <button type="button" className={menuItem} onClick={() => addNode("audio", at?? undefined)}>
@@ -539,7 +544,8 @@ aria-label="项目名"
 <span className={`hidden rounded-full px-3 py-1 text-xs sm:inline ${anyReal? "bg-emerald-500/20 text-emerald-300": "bg-blue-500/20 text-blue-300"}`}>
 {anyReal? "真实模式 · Seedance 2.5 720P · 90积分/次": "Seedance 2.5 720P · 已开放 · 90积分/次"}
 </span>
-<span className="whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs">⚡ <span className="hidden sm:inline">今日免费 </span>{remaining}/{DAILY_LIMIT}</span>
+<span className="hidden whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs sm:inline">⚡ 今日免费 {remaining}/{DAILY_LIMIT}</span>
+<AuthBar user={user} onAuthChange={setUser} />
 </div>
 </header>
 
@@ -551,7 +557,8 @@ aria-label="项目名"
 <button type="button" className={toolBtn(panel === "assets")} onClick={() => setPanel(panel === "assets"? null: "assets")}><span className="text-lg">▣</span>资产库</button>
 <button type="button" className={toolBtn(Boolean(menu))} onClick={() => { const c = centerWorld(); setMenu(menu? null: { sx: 76, sy: 220, wx: c.x, wy: c.y});}}><span className="text-lg">✚</span>添加节点</button>
 <button type="button" className={toolBtn(panel === "all")} onClick={() => setPanel(panel === "all"? null: "all")}><span className="text-lg">☰</span>全部功能</button>
-<button type="button" className={toolBtn(false)} onClick={() => setNotice("剪辑器筹备中，敬请期待")}><span className="text-lg">✂</span>剪辑器</button>
+<button type="button" className={toolBtn(panel === "director")} onClick={() => setPanel(panel === "director"? null: "director")}><span className="text-lg">◎</span>导演台</button>
+<button type="button" className={toolBtn(panel === "editor")} onClick={() => setPanel(panel === "editor"? null: "editor")}><span className="text-lg">✂</span>剪辑器</button>
 <div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-slate-500">
 <button type="button" className="rounded-lg px-2 py-1 hover:bg-slate-800" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
@@ -564,7 +571,7 @@ aria-label="项目名"
 <aside data-ui className="absolute bottom-16 left-2 top-2 z-40 w-[min(16rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl backdrop-blur md:bottom-3 md:left-[72px]">
 <div className="mb-2 flex items-center justify-between">
 <h2 className="text-sm font-semibold">
-{panel === "nodes"? "节点列表": panel === "square"? "素材广场": panel === "assets"? "资产库 · 生成历史": "全部功能"}
+{panel === "nodes"? "节点列表": panel === "square"? "素材广场": panel === "assets"? "资产库 · 生成历史": panel === "director"? "导演台 · 镜头调度": panel === "editor"? "剪辑器 · 片段预览": "全部功能"}
 </h2>
 <button type="button" className="min-h-11 rounded px-3 py-2 text-sm hover:bg-slate-800" onClick={() => setPanel(null)}>关闭</button>
 </div>
@@ -623,6 +630,65 @@ setPanel(null);
 <button type="button" className={menuItem} onClick={fitView}>⛶ 适应全部节点</button>
 <button type="button" className={menuItem} onClick={() => setState((s) => ({...s, viewport: { x: 0, y: 0, k: 1}}))}>⌂ 重置视图</button>
 <button type="button" className={`${menuItem} text-red-300`} onClick={clearCanvas}>🗑 清空画布</button>
+</div>
+)}
+{panel === "director" && (
+<div className="space-y-3">
+<p className="text-xs leading-5 text-slate-500">给每个视频节点定运镜、时长和画幅，改动直接写回节点，生成时生效。</p>
+{nodes.filter((n) => n.kind === "video").length === 0 && (
+<button type="button" className={menuItem} onClick={() => addNode("video")}>＋ 新建视频节点</button>)}
+{nodes.filter((n) => n.kind === "video").map((n, i) => (
+<div key={n.id} className="rounded-xl bg-slate-900 p-3">
+<button type="button" className="w-full text-left text-xs font-medium" onClick={() => setSelected(n.id)}>镜头 {i + 1} · {n.data.prompt || "未填提示词"}</button>
+<label className="mt-2 block text-[11px] text-slate-500">运镜
+<select value={n.data.camera ?? "不指定运镜"} onChange={(e) => updateNode(n.id, { camera: e.target.value })}
+className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100">
+{CAMERA_MOTIONS.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+</select></label>
+<div className="mt-2 grid grid-cols-2 gap-2">
+<label className="block text-[11px] text-slate-500">时长（秒）
+<input type="number" min={3} max={30} value={n.data.duration ?? 5}
+onChange={(e) => updateNode(n.id, { duration: Math.min(30, Math.max(3, Number(e.target.value) || 5)) })}
+className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100" /></label>
+<label className="block text-[11px] text-slate-500">画幅
+<select value={n.data.aspect ?? "9:16"} onChange={(e) => updateNode(n.id, { aspect: e.target.value })}
+className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100">
+{["9:16", "16:9", "1:1", "3:4", "4:3", "21:9"].map((a) => <option key={a} value={a}>{a}</option>)}
+</select></label>
+</div>
+</div>))}
+</div>
+)}
+{panel === "editor" && (
+<div className="space-y-3">
+<p className="text-xs leading-5 text-slate-500">选一条已生成视频，设定起止秒和倍速预览片段，可下载原片或复制剪辑参数。</p>
+{nodes.filter((n) => n.kind === "video" && n.data.videoUrl).length === 0 && (
+<p className="text-xs text-slate-500">暂无已生成的视频节点，先在画布生成一条。</p>)}
+{nodes.filter((n) => n.kind === "video" && n.data.videoUrl).map((n, i) => (
+<div key={n.id} className="rounded-xl bg-slate-900 p-3">
+<p className="truncate text-xs font-medium">片段 {i + 1} · {n.data.prompt || "未命名视频"}</p>
+<video key={`${n.id}-${trimStart}-${trimEnd}`} src={`${n.data.videoUrl}#t=${trimStart},${Math.max(trimStart + 0.5, trimEnd)}`}
+controls playsInline className="mt-2 w-full rounded-lg bg-black"
+onLoadedMetadata={(e) => { e.currentTarget.playbackRate = playSpeed; }} />
+<div className="mt-2 grid grid-cols-3 gap-2">
+<label className="block text-[11px] text-slate-500">开始秒
+<input type="number" min={0} step={0.5} value={trimStart} onChange={(e) => setTrimStart(Math.max(0, Number(e.target.value) || 0))}
+className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100" /></label>
+<label className="block text-[11px] text-slate-500">结束秒
+<input type="number" min={0.5} step={0.5} value={trimEnd} onChange={(e) => setTrimEnd(Math.max(0.5, Number(e.target.value) || 5))}
+className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100" /></label>
+<label className="block text-[11px] text-slate-500">倍速
+<select value={playSpeed} onChange={(e) => setPlaySpeed(Number(e.target.value))}
+className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100">
+{[0.5, 0.75, 1, 1.25, 1.5, 2].map((v) => <option key={v} value={v}>{v}x</option>)}
+</select></label>
+</div>
+<div className="mt-2 flex gap-2">
+<a href={n.data.videoUrl} download className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 px-3 py-2 text-sm font-semibold text-white">下载原片</a>
+<button type="button" className="min-h-11 flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm"
+onClick={() => { void navigator.clipboard.writeText(`ffmpeg -ss ${trimStart} -to ${trimEnd} -i input.mp4 -filter:v "setpts=${(1 / playSpeed).toFixed(3)}*PTS" -c:a aac output.mp4`).catch(() => {}); setNotice("剪辑参数已复制"); }}>复制剪辑参数</button>
+</div>
+</div>))}
 </div>
 )}
 </aside>

@@ -16,7 +16,7 @@ import {
   PROMPT_TIPS,
 } from "@/lib/presets";
 import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
-import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
+import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import {
   HOT_PROMPTS_FALLBACK,
@@ -36,12 +36,12 @@ const TEMPLATE_CARDS = [
   { title: "时尚换装快切短片", desc: "人物行走中无缝切换多套造型，搭配潮流 UI 与社交贴纸动效。", prompt: "人物自信向前行走，行走中无缝快切切换多套时尚造型，潮流 UI 与贴纸动效点缀，节奏明快", aspect: "9:16", duration: 10 },
 ];
 const REFERENCE_MODES = [
-  { name: "全能参考", beta: false, suffix: "" },
-  { name: "首尾帧", beta: false, suffix: "，以参考图为首帧自然过渡，结尾画面稳定收束" },
-  { name: "智能多帧", beta: false, suffix: "，多个关键动作节点连贯衔接，动作过渡自然不跳帧" },
-  { name: "智能编辑", beta: true, suffix: "，保持主体与构图不变，只按描述调整动作与氛围" },
-  { name: "超长视频", beta: true, suffix: "，长镜头连贯叙事，节奏舒缓，画面持续推进" },
-  { name: "视频复刻", beta: true, suffix: "，复刻参考的动作节奏与运镜方式，主体保持一致" },
+  { name: "全能参考", beta: false, suffix: "", desc: "以参考图主体为准自由生成" },
+  { name: "首尾帧", desc: "以参考图为首帧，结尾稳定收束", beta: false, suffix: "，以参考图为首帧自然过渡，结尾画面稳定收束" },
+  { name: "智能多帧", desc: "多动作节点连贯衔接", beta: false, suffix: "，多个关键动作节点连贯衔接，动作过渡自然不跳帧" },
+  { name: "智能编辑", desc: "保持主体构图，只调动作氛围", beta: true, suffix: "，保持主体与构图不变，只按描述调整动作与氛围" },
+  { name: "超长视频", desc: "长镜头连贯叙事", beta: true, suffix: "，长镜头连贯叙事，节奏舒缓，画面持续推进" },
+  { name: "视频复刻", desc: "复刻动作节奏与运镜", beta: true, suffix: "，复刻参考的动作节奏与运镜方式，主体保持一致" },
 ];
 const COLOR_PRESETS = [
   { name: "日系清新色调", suffix: "，日系清新色调，柔光低对比，空气感通透", dots: ["#e8f1f2", "#bcd6de", "#8fb4c4", "#5f8aa3", "#d9c8b8", "#f2e3d5"] },
@@ -209,7 +209,7 @@ export default function Home() {
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const [toast, setToast] = useState<{msg:string;kind:"info"|"error"}|null>(null);
   // VIDEO03 即梦式创作坞：底部控件行各弹窗（同一时间只开一个）
-  const [openPanel, setOpenPanel] = useState<null | "model" | "reference" | "frame" | "count" | "duration" | "effect">(null);
+  const [openPanel, setOpenPanel] = useState<null | "model" | "reference" | "frame" | "count" | "duration" | "effect" | "at">(null);
   const [modelQuery, setModelQuery] = useState("");
   const [referenceMode, setReferenceMode] = useState("全能参考");
   const [effectTab, setEffectTab] = useState<"配色" | "风格" | "运镜">("配色");
@@ -217,6 +217,7 @@ export default function Home() {
   const [stylePreset, setStylePreset] = useState("");
   const [count, setCount] = useState(1);
   const togglePanel = (p: NonNullable<typeof openPanel>) => setOpenPanel((cur) => (cur === p ? null : p));
+  useEffect(()=>{ const onKey=(e:KeyboardEvent)=>{ if(e.key==="Escape") setOpenPanel(null); }; window.addEventListener("keydown",onKey); return ()=>window.removeEventListener("keydown",onKey); },[]);
   useEffect(()=>{ if(!toast) return; const t=setTimeout(()=>setToast(null), toast.kind==="error"?6000:3200); return ()=>clearTimeout(t); },[toast]);
 
   // 登录后历史从云端加载（跨设备）；退出恢复本浏览器 localStorage 记录。
@@ -400,18 +401,21 @@ export default function Home() {
   async function handleGenerate() {
     if (generating) return;
     if (!imageFile) {
-      setError("请先上传一张图片");
+      setError("请先上传一张参考图片");
+      inputRef.current?.click();
       return;
     }
     if (!prompt.trim()) {
       setError("请填写画面描述（提示词）");
+      document.getElementById("prompt-input")?.focus();
       return;
     }
     const paidProvider = selectedProvider === "wan" || selectedProvider === "xpivot" || selectedProvider === "eva";
     // Server (/api/mode) decides real paid availability for this user.
     const paidMode = paidProvider && selectedEnabled;
     if (paidProvider && !paidMode) {
-      setError("请先登录后生成，未扣积分");
+      setError(user ? "邮箱验证后才能生成，未扣积分" : "请先登录后生成，未扣积分");
+      if (!user) openAuth("login");
       return;
     }
     if (!paidMode && remaining < count) {
@@ -597,26 +601,29 @@ export default function Home() {
             <textarea
               id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
               maxLength={500} rows={3}
-              placeholder="上传参考素材、输入文字或 @ 参考内容，自由组合图、文、音、视频多元素，定义精彩互动。例如：@图片1 模仿 @视频1 的动作，音色参考 @音频1。"
+              placeholder="上传一张参考图，输入画面描述；点 @ 可插入 @图片1 引用参考图。例如：@图片1 中的人物在雪地里旋转跳舞，裙摆展开。"
               className="min-h-[84px] w-full resize-none bg-transparent p-1 text-base leading-relaxed outline-none placeholder:text-[#8FA3C0] md:text-[15px]"
             />
           </div>
           {imageFile && (
             <p className="mt-1 pl-[68px] text-xs text-[#A9BCD6]">
               已选参考图：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}{uploadNote ? ` · ${uploadNote}` : ""}
+              <button type="button" onClick={() => { setImageFile(null); setPreview(null); setImageDims(null); setUploadNote(""); if (inputRef.current) inputRef.current.value = ""; }} className="ml-2 min-h-11 text-red-300 hover:underline">删除参考图</button>
               {imageDims && ((aspect === "9:16" && imageDims.w > imageDims.h) || (aspect === "16:9" && imageDims.h > imageDims.w)) ? (
                 <span className="text-blue-300"> · 提醒：图片方向与所选比例不一致，可能裁切</span>
               ) : null}
             </p>
           )}
-          {(colorPreset || stylePreset || camera !== "不指定运镜") && (
+          {(colorPreset || stylePreset || camera !== "不指定运镜" || referenceMode !== "全能参考") && (
             <div className="mt-2 flex flex-wrap gap-2 pl-[68px] text-xs">
+              {referenceMode !== "全能参考" && <button type="button" onClick={() => setReferenceMode("全能参考")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-slate-200">参考 · {referenceMode} ✕</button>}
               {colorPreset && <button type="button" onClick={() => setColorPreset("")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-slate-200">配色 · {colorPreset} ✕</button>}
               {stylePreset && <button type="button" onClick={() => setStylePreset("")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-slate-200">风格 · {stylePreset} ✕</button>}
               {camera !== "不指定运镜" && <button type="button" onClick={() => setCamera("不指定运镜")} className="min-h-11 rounded-full bg-white/10 px-3 py-1.5 text-slate-200">运镜 · {camera} ✕</button>}
             </div>
           )}
 
+          {openPanel && <button type="button" aria-label="关闭面板" onClick={() => setOpenPanel(null)} className="fixed inset-0 z-30 cursor-default bg-transparent" />}
           {/* 弹窗层 */}
           {openPanel === "model" && (
             <div className="absolute bottom-[76px] left-3 z-40 flex max-h-[70vh] w-[min(560px,calc(100vw-32px))] flex-col rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
@@ -661,7 +668,7 @@ export default function Home() {
               {REFERENCE_MODES.map((m) => (
                 <button key={m.name} type="button" onClick={() => { setReferenceMode(m.name); setOpenPanel(null); }}
                   className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${referenceMode === m.name ? "bg-white/10 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>
-                  <span>{m.name}{m.beta && <span className="ml-2 rounded bg-sky-500/25 px-1.5 py-0.5 text-[11px] text-sky-300">Beta</span>}</span>
+                  <span>{m.name}<span className="block text-xs font-normal text-[#8FA3C0]">{m.desc} · 选择后拼入提示词</span>{m.beta && <span className="ml-2 rounded bg-sky-500/25 px-1.5 py-0.5 text-[11px] text-sky-300">Beta</span>}</span>
                   {referenceMode === m.name && <span>✓</span>}
                 </button>
               ))}
@@ -698,6 +705,7 @@ export default function Home() {
                   </button>
                 ))}
               </div>
+              <button type="button" onClick={() => setOpenPanel(null)} className="mt-4 min-h-11 w-full rounded-xl bg-[#2563EB] py-2.5 text-sm font-semibold text-white">确定 · {aspect === "adaptive" ? "自适应" : aspect} · {resolution}</button>
             </div>
           )}
           {openPanel === "count" && (
@@ -733,6 +741,7 @@ export default function Home() {
               ) : (
                 <p className="mt-2 text-sm text-slate-300">该模型固定 {selectedModel?.maxDurationSec ?? 5} 秒</p>
               )}
+              <button type="button" onClick={() => setOpenPanel(null)} className="mt-3 min-h-11 w-full rounded-xl bg-[#2563EB] py-2.5 text-sm font-semibold text-white">确定 · {duration} 秒</button>
               <p className="mt-2 text-xs text-[#8FA3C0]">{billingMode === "second" ? `按秒计费 · 本次约 ${quote(modelId, duration, resolution)} 积分/条` : `按次计费时长不加价 · 本次 ${quote(modelId, duration, resolution)} 积分/条`}</p>
             </div>
           )}
@@ -784,6 +793,19 @@ export default function Home() {
             </div>
           )}
 
+          {openPanel === "at" && (
+            <div className="absolute bottom-[76px] right-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl">
+              <button type="button" className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm text-slate-200 hover:bg-white/5"
+                onClick={() => { setOpenPanel(null); if (!imageFile) { setError("先上传参考图，再用 @图片1 引用它"); inputRef.current?.click(); return; } setPrompt((p) => (p ? `${p} @图片1 ` : "@图片1 ")); document.getElementById("prompt-input")?.focus(); }}>
+                <span>@图片1<span className="block text-xs text-[#8FA3C0]">{imageFile ? "在提示词中引用已上传的参考图" : "尚未上传参考图，点此先上传"}</span></span>
+              </button>
+              <button type="button" className="flex min-h-11 w-full items-center rounded-xl px-3 py-2.5 text-left text-sm text-slate-200 hover:bg-white/5"
+                onClick={() => { setEffectTab("运镜"); setOpenPanel("effect"); }}>运镜<span className="ml-2 text-xs text-[#8FA3C0]">选择镜头运动方式</span></button>
+              <button type="button" className="flex min-h-11 w-full items-center rounded-xl px-3 py-2.5 text-left text-sm text-slate-200 hover:bg-white/5"
+                onClick={() => { setEffectTab("配色"); setOpenPanel("effect"); }}>效果预设<span className="ml-2 text-xs text-[#8FA3C0]">配色 / 风格 / 运镜</span></button>
+            </div>
+          )}
+
           {/* 底部控件行（即梦式 pill 栏） */}
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <div className="flex items-center rounded-full bg-white/5 p-0.5" role="tablist" aria-label="视频计费方式">
@@ -813,19 +835,20 @@ export default function Home() {
               <span aria-hidden="true">◷</span>{duration}s
             </button>
             <button type="button" onClick={() => togglePanel("effect")} aria-expanded={openPanel === "effect"}
-              className={`flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm transition ${colorPreset || stylePreset ? "bg-white/12 font-semibold text-white" : "text-slate-100 hover:bg-white/5"}`}>
+              className={`flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm transition ${colorPreset || stylePreset || camera !== "不指定运镜" ? "bg-white/12 font-semibold text-white" : "text-slate-100 hover:bg-white/5"}`}>
               <span aria-hidden="true">◐</span>效果预设
             </button>
-            <button type="button" aria-label="插入参考标记" title="插入 @图片1"
-              onClick={() => { setPrompt((p) => (p ? `${p} @图片1 ` : "@图片1 ")); document.getElementById("prompt-input")?.focus(); }}
+            <button type="button" aria-label="插入参考标记" title="插入 @图片1 / 运镜 / 效果" aria-expanded={openPanel === "at"}
+              onClick={() => togglePanel("at")}
               className="flex min-h-11 items-center rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">@</button>
             <span className="ml-auto flex items-center gap-2 text-sm text-slate-200" title="本次消耗积分">
               <span className="text-sky-300">✦</span>{selectedEnabled ? totalQuote : quote(modelId, duration, resolution)}
               {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">已开放</span>}
             </span>
             <button type="button" onClick={handleGenerate} aria-busy={generating} aria-label="生成视频"
-              disabled={generating || !selectedEnabled}
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-semibold transition ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating || !selectedEnabled ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white hover:bg-[#3B82F6]"}`}>
+              disabled={generating}
+              title={selectedEnabled ? "生成视频" : "登录后生成"}
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-semibold transition ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white hover:bg-[#3B82F6]"}`}>
               {generating ? "…" : "↑"}
             </button>
           </div>
