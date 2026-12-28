@@ -32,7 +32,7 @@ test("migration 0022 disables the delisted price row only", (t) => {
     "0009_paid_safety", "0010_delivery", "0011_xpivot", "0012_xpivot_health",
     "0013_xpivot_models", "0014_seedance25_per_request",
     "0015_seedance25_720_price", "0016_redeem90_cny",
-    "0017_seedance25_tiers", "0018_seedance25_duration_aspect",
+    "0017_seedance25_tiers", "0018_seedance25_duration_aspect", "0030_wan_prompt",
     "0019_eva_catalog", "0020_price01_open_all", "0021_decimal_credits",
     "0022_delist_no_channel",
   ]) db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));

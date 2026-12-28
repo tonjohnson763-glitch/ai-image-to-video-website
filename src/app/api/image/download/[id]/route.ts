@@ -23,6 +23,9 @@ async function handleGET(req: NextRequest, ctx: { params: Promise<{ id: string }
   // anonymous browser-session ownership used by the status route.
   if (!task || (task.mode !== "mock" && !user) || !(await owns(req, user, task)))
     return NextResponse.json({ error: "图片不存在或无权下载" }, { status: user ? 404 : 401 });
+  if (task.mode === "eva" && (task.status === "expired" ||
+      Date.parse(task.createdAt) + 7 * 86400_000 <= Date.now()))
+    return NextResponse.json({ error: "图片已超过7天保留期，已清理，无法下载" }, { status: 410 });
   const source = task.status === "succeeded" ? task.images[index] : undefined;
   if (!source) return NextResponse.json({ error: "图片不存在" }, { status: 404 });
   try {

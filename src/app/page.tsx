@@ -279,8 +279,9 @@ export default function Home() {
     setPrompt(item.prompt.slice(0, 500));
     setDuration(Math.min(30, Math.max(4, item.duration || 10)));
     setAspect(item.aspect || "9:16");
-    if (item.modelId) { setModelId(item.modelId); setBillingMode(billingModeOf(item.modelId)); }
-    setError(null);
+    if (item.modelId && ALL_VIDEO_MODELS.some((m) => m.id === item.modelId)) { setModelId(item.modelId); setBillingMode(billingModeOf(item.modelId)); }
+    else if (item.modelId) { setModelId("eva-muse-video-2"); setBillingMode(billingModeOf("eva-muse-video-2")); setError("该热门提示词的原模型已下架，已切换到默认模型"); }
+    else setError(null);
     document
       .getElementById("prompt-input")
       ?.scrollIntoView({ behavior: "smooth", block: "center" });

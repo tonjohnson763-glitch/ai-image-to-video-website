@@ -17,7 +17,7 @@ test("integer micro quotes: HappyWan/Kling/Flash/Muse anchors",()=>{
 });
 function db(){
  const d=new DatabaseSync(":memory:");
- for(const f of ["0001_init","0002_auth","0003_image","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price","0016_redeem90_cny","0017_seedance25_tiers","0018_seedance25_duration_aspect","0019_eva_catalog","0020_price01_open_all","0021_decimal_credits","0022_delist_no_channel","0023_fullcheck_fixes","0024_eva_budget","0025_expand_p0","0026_eva33_p0"])
+ for(const f of ["0001_init","0002_auth","0003_image","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price","0016_redeem90_cny","0017_seedance25_tiers","0018_seedance25_duration_aspect","0019_eva_catalog","0020_price01_open_all","0021_decimal_credits","0022_delist_no_channel","0023_fullcheck_fixes","0024_eva_budget","0025_expand_p0","0026_eva33_p0","0030_wan_prompt"])
   d.exec(read("migrations/"+f+".sql"));
  d.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits) VALUES('a','a','','','','yes',0);
  INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES('a','initial','grant',90,'seed')`);

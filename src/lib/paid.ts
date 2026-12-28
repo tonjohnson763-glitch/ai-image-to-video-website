@@ -161,12 +161,12 @@ export async function order(
         `INSERT INTO wan_jobs
         (id,user_id,request_key,fingerprint,resolution,duration,aspect,output_seconds,credits,input_rate_fen,output_rate_fen,
         estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version,provider,model_id,
-        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id)
-        VALUES(?,?,?,?,?,?,?,?,?,1,1,5,?,?,?,?,1,'eva',?,?,'CNY',?,10000,?)
+        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id,prompt)
+        VALUES(?,?,?,?,?,?,?,?,?,1,1,5,?,?,?,?,1,'eva',?,?,'CNY',?,10000,?,?)
         ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
       ).bind(id, user, key, fingerprint, storedRes, input.duration, input.aspect ?? "9:16",
         input.duration, credits, costFen, reserved, reserved, 2000,
-        route.priceModel, req ? "per_request" : "per_second", costFen, m.upstream)
+        route.priceModel, req ? "per_request" : "per_second", costFen, m.upstream, input.prompt.slice(0, 500))
         .first<Job>();
     } catch (error) {
       for (const code of ["budget", "paused", "concurrency", "unverified"])
@@ -190,14 +190,14 @@ export async function order(
         `INSERT INTO wan_jobs
         (id,user_id,request_key,fingerprint,resolution,duration,aspect,output_seconds,credits,input_rate_fen,output_rate_fen,
         estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version,provider,model_id,
-        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id)
+        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id,prompt)
         SELECT ?,?,?,?,resolution,?,?,?,credits,input_rate_fen,output_rate_fen,
         estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,estimated_cost_fen,overhead_bps,price_version,?,model,
-        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id FROM wan_quotes
+        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id,? FROM wan_quotes
         WHERE model=? AND resolution=? AND duration=5 AND (? IS NULL OR credits=?)
         ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
       )
-        .bind(id, user, key, fingerprint, input.duration, input.aspect ?? "9:16", input.duration, route.provider, route.priceModel, input.resolution, expected ?? null, expected ?? null)
+        .bind(id, user, key, fingerprint, input.duration, input.aspect ?? "9:16", input.duration, route.provider, input.prompt.slice(0, 500), route.priceModel, input.resolution, expected ?? null, expected ?? null)
         .first<Job>();
     } catch (error) {
       for (const code of ["budget", "paused", "concurrency"])

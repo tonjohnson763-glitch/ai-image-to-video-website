@@ -8,7 +8,7 @@ export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
  {id:"eva-llm-gemini-3.1-pro-preview-per-call",name:"gemini-3.1-pro-preview-per-call",family:"gemini",priceKnown:true,inputCreditsPerM:null,outputCreditsPerM:null,creditsPerCall:1.5,available:true},
  {id:"eva-llm-grok-4.6",name:"grok-4.6",family:"grok",priceKnown:true,inputCreditsPerM:13.5,outputCreditsPerM:40.5,creditsPerCall:null,available:true},
  {id:"eva-llm-deepseek-v4.1-flash-stable",name:"deepseek-v4.1-flash-stable",family:"deepseek",priceKnown:true,inputCreditsPerM:7.2,outputCreditsPerM:28.8,creditsPerCall:null,available:true},
- {id:"eva-llm-kimi-k3-1-pro-261024",name:"kimi-k3-1-pro-261024",family:"kimi",priceKnown:true,inputCreditsPerM:228.3,outputCreditsPerM:1193.4,creditsPerCall:null,available:true},
+ {id:"eva-llm-kimi-k3-1-pro-261024",name:"kimi-k3-1-pro-261024",family:"kimi",priceKnown:true,inputCreditsPerM:228.2,outputCreditsPerM:1193.4,creditsPerCall:null,available:true},
  {id:"eva-llm-gemini-3.6-flash-per-call",name:"gemini-3.6-flash-per-call",family:"gemini",priceKnown:true,inputCreditsPerM:null,outputCreditsPerM:null,creditsPerCall:0.4,available:true},
  {id:"eva-llm-gpt-6.2-astra",name:"gpt-6.2-astra",family:"gpt",priceKnown:true,inputCreditsPerM:30.3,outputCreditsPerM:151.2,creditsPerCall:null,available:true},
  {id:"eva-llm-gpt-6.1-sol",name:"gpt-6.1-sol",family:"gpt",priceKnown:true,inputCreditsPerM:7.6,outputCreditsPerM:37.8,creditsPerCall:null,available:true},
@@ -43,7 +43,7 @@ export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
  {id:"eva-llm-gpt-6.3-astra",name:"gpt-6.3-astra",family:"gpt",priceKnown:true,inputCreditsPerM:30.3,outputCreditsPerM:151.2,creditsPerCall:null,available:true},
  {id:"eva-llm-gpt-6.1-sol-ultrafast",name:"gpt-6.1-sol-ultrafast",family:"gpt",priceKnown:true,inputCreditsPerM:10.1,outputCreditsPerM:50.4,creditsPerCall:null,available:true},
  {id:"eva-llm-gpt-6.2-astra-ultrafast",name:"gpt-6.2-astra-ultrafast",family:"gpt",priceKnown:true,inputCreditsPerM:40.4,outputCreditsPerM:201.6,creditsPerCall:null,available:true},
- {id:"eva-llm-doubao-seed-2-1-lite-260915",name:"doubao-seed-2-1-lite-260915",family:"doubao",priceKnown:true,inputCreditsPerM:9.8,outputCreditsPerM:32.8,creditsPerCall:null,available:true},
+ {id:"eva-llm-doubao-seed-2-1-lite-260915",name:"doubao-seed-2-1-lite-260915",family:"doubao",priceKnown:true,inputCreditsPerM:9.8,outputCreditsPerM:32.9,creditsPerCall:null,available:true},
 ];
 export const EVA_IMAGE_PUBLIC: EvaImagePublicModel[] = [
  {id:"eva-img-seedream-5.0-pro",name:"seedream-5.0-pro",family:"seedream",priceKnown:true,creditsPerImage:0.3,available:true},

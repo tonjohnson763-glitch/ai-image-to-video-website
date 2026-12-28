@@ -1,5 +1,5 @@
 import { privateHeaders } from "./src/lib/private-api";
-import { cleanExpired } from "./src/lib/retention";
+import { cleanExpired, cleanExpiredImages } from "./src/lib/retention";
 import app from "./.open-next/worker.js";
 export * from "./.open-next/worker.js";
 import { processJob, timeout } from "./src/lib/paid";
@@ -66,6 +66,6 @@ async function recoverMedia(event, env) {
     .bind(timeout, Math.floor(event.scheduledTime / 1000))
     .all();
   const bound = withStorage(env);
-  await Promise.all([cleanExpired(bound), ...results.map(({ id }) => processJob(bound, id)),
+  await Promise.all([cleanExpired(bound), cleanExpiredImages(bound), ...results.map(({ id }) => processJob(bound, id)),
     recoverImages(bound)]);
 }

@@ -69,7 +69,7 @@ test("EVA base/download host allowlist rejects redirects of the key", () => {
 
 test("migration 0019: 54 EVA rows enabled=0, not quotable", () => {
   const d = new DatabaseSync(":memory:");
-  for (const f of ["0001_init", "0002_auth", "0007_auth_security", "0008_credits", "0009_paid_safety", "0010_delivery", "0011_xpivot", "0012_xpivot_health", "0013_xpivot_models", "0014_seedance25_per_request", "0015_seedance25_720_price", "0016_redeem90_cny", "0017_seedance25_tiers", "0018_seedance25_duration_aspect", "0019_eva_catalog"])
+  for (const f of ["0001_init", "0002_auth", "0007_auth_security", "0008_credits", "0009_paid_safety", "0010_delivery", "0011_xpivot", "0012_xpivot_health", "0013_xpivot_models", "0014_seedance25_per_request", "0015_seedance25_720_price", "0016_redeem90_cny", "0017_seedance25_tiers", "0018_seedance25_duration_aspect", "0019_eva_catalog", "0030_wan_prompt"])
     d.exec(readFileSync("migrations/" + f + ".sql", "utf8"));
   const row = d.prepare("SELECT count(*) n, sum(enabled) on_n FROM model_prices WHERE provider='eva'").get();
   assert.equal(row.n, 54);
