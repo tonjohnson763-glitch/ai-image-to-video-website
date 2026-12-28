@@ -56,6 +56,7 @@ export const EVA_TEST_VIDEO_SPECS: Record<string, EvaVerifiedSpec> = {
   "eva-happywan": { resolution: "480P", aspect: "9:16", duration: 4 },
   "eva-seedance-2-6-flash-second-line-v": { resolution: "480P", aspect: "9:16", duration: 4 },
   "eva-kling-4-5-preview-a": { resolution: "480P", aspect: "9:16", duration: 3 },
+  "eva-seedance-2-6-second-line-v": { resolution: "720P", aspect: "9:16", duration: 5 },
 };
 export function evaVideoVerified(id?: string | null): boolean {
   return Boolean(id && EVA_VERIFIED_VIDEO_MODELS.has(id));
