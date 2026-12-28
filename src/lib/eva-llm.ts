@@ -114,3 +114,39 @@ export async function evaImageGenerate(modelId: string, prompt: string, aspect: 
   if (!images.length) throw Error("upstream empty result");
   return images;
 }
+
+// SPEED-B: upstream SSE streaming. Yields text deltas; final event
+// carries usage when upstream sends it (stream_options.include_usage).
+export async function* evaChatStream(modelId: string, messages: { role: string; content: string }[]) {
+  const m = evaLlmModel(modelId);
+  if (!m) throw Error("model");
+  if (!evaLlmRealEnabled() || !evaLlmBaseUrl()) throw Error("disabled");
+  const res = await fetch(`${evaLlmBaseUrl()}/chat/completions`, {
+    method: "POST", redirect: "manual",
+    headers: { Authorization: `Bearer ${process.env.EVA_LLM_API_KEY!.trim()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: m.upstream, messages, stream: true, stream_options: { include_usage: true }, max_tokens: 1000 }),
+    signal: AbortSignal.timeout(120000),
+  });
+  if (!res.ok || !res.body) throw Error(`upstream ${res.status}`);
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") return;
+      try {
+        const j = JSON.parse(data);
+        const delta = j.choices?.[0]?.delta?.content ?? "";
+        if (delta) yield { delta: String(delta) };
+        if (j.usage) yield { usage: j.usage };
+      } catch { /* partial/non-JSON keepalive */ }
+    }
+  }
+}
