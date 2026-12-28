@@ -8,6 +8,10 @@ interface ImgTask {
   createdAt: string; demo: boolean;
 }
 const KEY = "image-history-v2";
+// Same-origin attachment download: EVA originals are cross-origin signed
+// URLs where the browser ignores `download` and only opens the image.
+const downloadHref = (taskId: string, index: number) =>
+  `/api/image/download/${encodeURIComponent(taskId)}?index=${index}`;
 function readLocal(): ImgTask[] {
   try { const p = JSON.parse(localStorage.getItem(KEY) ?? "[]"); return Array.isArray(p) ? p : []; } catch { return []; }
 }
@@ -137,7 +141,7 @@ export default function ImagePage() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={img} alt={`生成图 ${i + 1}`} className="aspect-[9/16] w-full object-cover" />
             <div className="flex gap-2 p-2">
-              <a href={img} download={`image-${i + 1}.png`} target="_blank" rel="noreferrer"
+              <a href={downloadHref(task.id, i)} download
                 className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 py-2 text-center text-sm font-semibold text-white">下载</a>
               <button type="button" onClick={() => upscale(i + 1)} disabled={upBusy !== null}
                 className="min-h-11 flex-1 rounded-lg bg-slate-800 py-2 text-sm font-semibold disabled:text-slate-500">
@@ -152,7 +156,7 @@ export default function ImagePage() {
         <h3 className="mb-2 font-semibold">放大结果</h3>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={upscaled.images[0]} alt="放大图" className="mx-auto max-h-[640px] rounded-xl" />
-        <a href={upscaled.images[0]} download="image-upscale.png" target="_blank" rel="noreferrer"
+        <a href={downloadHref(upscaled.id, 0)} download
           className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white">下载大图</a>
       </div>}
     </section>
@@ -166,6 +170,10 @@ export default function ImagePage() {
           : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-xs text-slate-500">{h.status}</span>}
         <span className="min-w-0 flex-1 truncate">{h.prompt}</span>
         <span className="shrink-0 text-xs text-slate-500">{h.aspect} · {h.action === "upscale" ? "放大" : h.speed}{h.demo ? " · 演示" : ""}</span>
+        {h.status === "succeeded" && h.images.map((_, i) => (
+          <a key={i} href={downloadHref(h.id, i)} download
+            className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-emerald-500/15 px-3 py-2 text-sm font-semibold text-emerald-300 hover:bg-emerald-500/25">
+            下载{h.images.length > 1 ? i + 1 : ""}</a>))}
       </li>)}</ul>}
     </section>
   </div></main>;
