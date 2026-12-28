@@ -271,7 +271,9 @@ export default function LanguagePage() {
     </div>
   );
   const composer = (
-    <div className="w-full">
+    <div className="relative w-full">
+      {modelMenu && <div className="lang-menu fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border border-[#334764] bg-[#0E192B] p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl md:absolute md:inset-x-auto md:bottom-full md:left-0 md:mb-2 md:w-[420px] md:max-w-full md:rounded-2xl md:pb-3">
+        {modelPanel}</div>}
       <div className="rounded-[24px] border border-[#334764] bg-[#152237] p-2 shadow-lg transition focus-within:border-[#9FC7FF]">
         <textarea ref={inputRef} value={input} maxLength={4000} rows={1}
           onChange={(e) => setInput(e.target.value)}
@@ -283,9 +285,13 @@ export default function LanguagePage() {
             }
           }}
           className="max-h-[216px] w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-base leading-[1.7] text-[#EFF4FF] outline-none placeholder:text-[#9FACBF]" />
-        <div className="flex items-center justify-between gap-2 px-1 pb-1">
-          <span className="truncate text-xs text-[#9FACBF]">
-            {model?.name} · {model ? saleText(model) : ""}{user ? ` · 余额 ${user.credits} ⚡` : ""}
+        <div className="flex items-center gap-2 px-1 pb-1">
+          <button type="button" onClick={() => setModelMenu((v) => !v)} aria-label="切换模型" aria-expanded={modelMenu}
+            className="flex min-h-11 min-w-0 max-w-[55%] shrink items-center gap-1 rounded-full border border-[#334764] bg-[#0E192B] px-3 text-sm font-medium text-[#EFF4FF] transition hover:border-[#9FC7FF] active:scale-[0.98]">
+            <span className="truncate">{model?.name ?? "选择模型"}</span>
+            <span className="shrink-0 text-xs text-[#9FACBF]">▾</span></button>
+          <span className="min-w-0 flex-1 truncate text-xs text-[#9FACBF]">
+            {model ? saleText(model) : ""}{user ? ` · 余额 ${user.credits} ⚡` : ""}
             {" · "}<a href={CREDIT_SHOP_URL} className="text-[#9FC7FF] hover:underline">购买积分</a>
             {input.length > 3500 ? ` · ${input.length}/4000` : ""}
           </span>
@@ -316,14 +322,7 @@ export default function LanguagePage() {
       <header className="relative z-20 flex items-center gap-2 border-b border-[#334764]/60 px-3 py-2">
         <button type="button" aria-label="历史对话" onClick={() => { if (window.innerWidth < 768) setSidebarOpen(true); else setSidebarCollapsed((v) => !v); }}
           className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-lg text-[#9FACBF] transition hover:bg-white/5 active:scale-95">☰</button>
-        <div className="relative">
-          <button type="button" onClick={() => setModelMenu((v) => !v)}
-            className="flex min-h-11 items-center gap-1 rounded-xl px-3 font-semibold transition hover:bg-white/5 active:scale-[0.98]">
-            {model?.name ?? "选择模型"} <span className="text-xs text-[#9FACBF]">▾</span></button>
-          {modelMenu && <div className="lang-menu fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border border-[#334764] bg-[#0E192B] p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl md:absolute md:inset-x-auto md:bottom-auto md:left-0 md:top-full md:mt-1 md:w-[420px] md:rounded-2xl md:pb-3">
-            {modelPanel}</div>}
-        </div>
-        <span className="hidden text-xs text-[#9FACBF] sm:block">{EVA_LLM_PUBLIC.length} 个模型</span>
+        <span className="text-sm font-semibold">语言创作</span>
         <div className="ml-auto"><AuthBar user={user} onAuthChange={setUser} /></div>
       </header>
       {modelMenu && <button type="button" aria-label="关闭模型菜单" className="fixed inset-0 z-10 cursor-default" onClick={() => setModelMenu(false)} />}

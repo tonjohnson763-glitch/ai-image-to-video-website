@@ -38,6 +38,13 @@ test("页面V2结构与业务保留", () => {
   for (const bad of ["附件上传", "联网搜索", "语音输入", "深度思考"]) assert.ok(!page.includes(bad), bad);
   // 旧大模型列表首屏已删除
   assert.ok(!page.includes("选择模型</h2>"));
+  // 模型切换在输入框内，顶部不再放选择器
+  const composerAt = page.indexOf("const composer");
+  const headerAt = page.indexOf("<header");
+  assert.ok(page.indexOf('aria-label="切换模型"') > composerAt);
+  assert.ok(!page.slice(headerAt, page.indexOf("</header>")).includes("setModelMenu"));
+  assert.match(page, /md:bottom-full/); // 桌面菜单向上弹出
+  assert.match(page, /fixed inset-x-0 bottom-0/); // 移动端底部面板
 });
 test("Markdown安全渲染不执行HTML", () => {
   const md = read("src/components/Markdown.tsx");
