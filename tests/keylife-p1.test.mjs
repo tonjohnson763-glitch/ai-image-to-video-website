@@ -10,7 +10,7 @@ import { transformSync } from "esbuild";
 const stubs = {
   "next/server": "export const NextResponse=Response,NextRequest=Request",
   "@/lib/paid-env": "export const bindings=()=>globalThis.p1",
-  "@/lib/db": "export const getDb=async()=>globalThis.p1.DB,getDatabaseKind=()=> 'd1'",
+  "@/lib/db": "export const getDb=async()=>globalThis.p1.DB,getDatabaseKind=()=> 'd1',saveModerationLog=async()=>{}",
   "@/lib/mail": "export const enqueueMail=()=>{},siteUrl=()=>'',mailSendStats=()=>({})",
 };
 registerHooks({resolve(name, ctx, next) {

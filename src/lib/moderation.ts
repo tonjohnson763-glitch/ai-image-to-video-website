@@ -2,7 +2,8 @@
 // 演示模式同样生效：命中直接拦截，不调用生成、不扣费。
 // 词表克制精准，避免误伤正常创作：舞蹈/泳装/古风/武侠打斗/性感穿搭等不拦，
 // 只拦露骨、极端、违法指导、仿冒、侵权 IP、赌博毒品等明确违规表达。
-// 局限：关键词规则挡不住谐音/拆字/隐喻绕过，正式收费前应接入专业内容审核 API。
+// 免费方案：本地关键词+归一化规则（零成本）。局限：挡不住谐音/隐喻绕过与图片内容，
+// 上游模型自身审核为第二层；量大后再评估专业内容审核 API。
 
 export type ModerationCategory =
   | "minor_sexual" | "pornographic" | "extreme_violence" | "illegal"
@@ -30,7 +31,10 @@ interface Rule { category: ModerationCategory; patterns: RegExp[] }
 
 // 归一化：小写、去掉空格与常见分隔符，防简单拆字（如「性 交」「p o r n」）
 function normalize(text: string): string {
-  return text.toLowerCase().replace(/[\s\-_·.。*,，、/\\|]+/g, "");
+  // NFKC 折全角/兼容字；去零宽字符与分隔符，防「性\u200b交」「ｐｏｒｎ」类绕过
+  return text.normalize("NFKC").toLowerCase()
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/[\s\-_·.。*,，、/\\|~`'"“”‘’()（）【】\[\]{}<>《》:：;；!！?？]+/g, "");
 }
 
 const RULES: Rule[] = [
