@@ -22,7 +22,9 @@ test("已知上限标注正确", () => {
   assert.match(modelLimit("eva-seedance-2-6-second-line-v"), /4-30秒/);
 });
 test("三页展示选中模型限制", () => {
-  for (const p of ["src/app/page.tsx", "src/app/image/page.tsx", "src/app/language/page.tsx"]) {
+  for (const p of ["src/app/page.tsx", "src/app/language/page.tsx"]) {
     assert.match(read(p), /模型限制：\{modelLimit\(/);
   }
+  assert.match(read("src/app/image/page.tsx"), /模型限制：/);
+  assert.match(read("src/app/image/page.tsx"), /modelLimit\(evaId\)/);
 });

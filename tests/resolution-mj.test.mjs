@@ -30,5 +30,5 @@ test("MJ 两项取消: image page + canvas + catalog", () => {
     assert.doesNotMatch(src, /MJ V8\.2|mj-relax|mj-fast|Relax/);
   }
   assert.match(models, /IMAGE_MODELS: ImageModel\[\] = \[\]/);
-  assert.match(image, /EVA 生图模型 · 27 个/);
+  assert.match(image, /EVA 生图模型 · \{EVA_IMAGE_PUBLIC\.length\} 个/);
 });
