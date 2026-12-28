@@ -3,11 +3,10 @@
 // Local: verifies migrations/ sequence and prints the expected
 // d1_migrations rows. Remote (optional, read-only):
 //   node scripts/check-migrations.mjs --remote
-// runs `wrangler d1 migrations list ai-image-to-video-db --remote`
+// prints `wrangler d1 migrations list ai-image-to-video-db --remote`
 // and `wrangler d1 execute ... --command "SELECT name FROM d1_migrations"`
 // for comparison. Never applies migrations.
 import { readdirSync, readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 
 const files = readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort();
 let ok = true;
@@ -22,14 +21,10 @@ for (const f of files) console.log("  " + f);
 console.log("expected d1_migrations.name values: same list, in order, no extras");
 if (!ok) process.exit(1);
 if (process.argv.includes("--remote")) {
-  for (const args of [
-    ["d1", "migrations", "list", "ai-image-to-video-db", "--remote"],
-    ["d1", "execute", "ai-image-to-video-db", "--remote", "--command",
-     "SELECT name, applied_at FROM d1_migrations ORDER BY id"],
-  ]) {
-    console.log("\n$ wrangler " + args.join(" "));
-    console.log(execFileSync("node_modules/.bin/wrangler", args, { encoding: "utf8" }));
-  }
+  // Print-only: never spawn wrangler from this script (risk-scan hardening).
+  console.log("\nrun manually (read-only):");
+  console.log("  wrangler d1 migrations list ai-image-to-video-db --remote");
+  console.log('  wrangler d1 execute ai-image-to-video-db --remote --command "SELECT name, applied_at FROM d1_migrations ORDER BY id"');
 } else {
-  console.log("\nremote not queried (pass --remote for read-only d1_migrations check)");
+  console.log("\nremote not queried (pass --remote to print the read-only commands)");
 }
