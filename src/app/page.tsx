@@ -21,6 +21,11 @@ import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import {
+  clearVideoPromptDraft,
+  readVideoPromptDraft,
+  writeVideoPromptDraft,
+} from "@/lib/prompt-draft";
+import {
   HOT_PROMPTS_FALLBACK,
   HOT_PROMPTS_SOURCE,
   type HotPrompt,
@@ -139,6 +144,9 @@ async function compressImage(file: File): Promise<{ file: File; note: string }> 
 
 export default function Home() {
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [lastImageFile, setLastImageFile] = useState<File | null>(null);
+  const [lastPreview, setLastPreview] = useState<string | null>(null);
+  const lastInputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(() =>
     typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("prompt") ?? ""));
@@ -180,6 +188,8 @@ export default function Home() {
   }
   const [resolution, setResolution] = useState("720P");
   const selectedEnabled = modelEnabled[modelId] ?? false;
+  const selectedModel = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
+  const flSupported = Boolean(selectedModel?.supportsFirstLastFrame);
   const mode = selectedEnabled ? selectedProvider : "mock";
   const [prices,setPrices] = useState<Record<string,number>>({});
   function quote(id:string, seconds:number, res?:string) {
@@ -246,6 +256,60 @@ export default function Home() {
   }, [loadCloudHistory, setHistory, setUser]);
   const inputRef = useRef<HTMLInputElement>(null);
   const userRef = useRef<AuthUserInfo | null>(null);
+
+  // 提示词草稿保护：按账号存 localStorage，刷新/切页/切账号后恢复
+  // 各自草稿；生成成功不清草稿，只有用户点「清空提示词」才清。
+  // 带 ?prompt= 打开时以链接提示词为准，并存为当前账号草稿。
+  const draftUserId = user?.id ?? null;
+  const draftLoadedForRef = useRef<string | null | undefined>(undefined);
+  const urlPromptRef = useRef(
+    typeof window === "undefined"
+      ? ""
+      : (new URLSearchParams(window.location.search).get("prompt") ?? ""),
+  );
+  const promptRef = useRef(prompt);
+  useEffect(() => { promptRef.current = prompt; }, [prompt]);
+  useEffect(() => {
+    if (draftLoadedForRef.current === draftUserId) return;
+    const first = draftLoadedForRef.current === undefined;
+    draftLoadedForRef.current = draftUserId;
+    if (urlPromptRef.current) {
+      const keepUrlPrompt =
+        first || !readVideoPromptDraft(localStorage, draftUserId);
+      if (keepUrlPrompt) {
+        if (!first) urlPromptRef.current = "";
+        return;
+      }
+      urlPromptRef.current = "";
+    }
+    setPrompt(readVideoPromptDraft(localStorage, draftUserId));
+  }, [draftUserId]);
+  useEffect(() => {
+    if (draftLoadedForRef.current !== draftUserId) return;
+    const t = setTimeout(
+      () => writeVideoPromptDraft(localStorage, draftUserId, prompt),
+      300,
+    );
+    return () => clearTimeout(t);
+  }, [prompt, draftUserId]);
+  useEffect(() => {
+    const flush = () => {
+      if (draftLoadedForRef.current !== undefined) {
+        writeVideoPromptDraft(
+          localStorage,
+          draftLoadedForRef.current,
+          promptRef.current,
+        );
+      }
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, []);
+  function clearPromptDraft() {
+    setPrompt("");
+    clearVideoPromptDraft(localStorage, draftUserId);
+    document.getElementById("prompt-input")?.focus();
+  }
 
   // 只读运行模式（异步请求后才 setState，不触发 lint 规则）
   useEffect(() => {
@@ -401,6 +465,16 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId, generating]);
 
+  const pickLastFile = useCallback(async (raw: File | undefined | null) => {
+    if (!raw) return;
+    if (!raw.type.startsWith("image/")) { setError("尾帧请选择一张图片（JPG / PNG / WebP）"); return; }
+    const { file } = await compressImage(raw);
+    if (file.size > 10 * 1024 * 1024) { setError("尾帧图片压缩后仍超过 10MB，请换一张更小的图片"); return; }
+    setError(null);
+    setLastImageFile(file);
+    setLastPreview((old) => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(file); });
+  }, []);
+
   const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
 
   async function handleGenerate() {
@@ -436,13 +510,14 @@ export default function Home() {
 
     const cameraSuffix =
       CAMERA_MOTIONS.find((c) => c.name === camera)?.suffix ?? "";
-    const referenceSuffix = REFERENCE_MODES.find((m) => m.name === referenceMode)?.suffix ?? "";
+    const referenceSuffix = (flSupported && lastImageFile) ? "" : (REFERENCE_MODES.find((m) => m.name === referenceMode)?.suffix ?? "");
     const colorSuffix = COLOR_PRESETS.find((c) => c.name === colorPreset)?.suffix ?? "";
     const styleSuffix = STYLE_PRESETS.find((s) => s.name === stylePreset)?.suffix ?? "";
     const finalPrompt = (prompt.trim() + referenceSuffix + colorSuffix + styleSuffix + cameraSuffix).slice(0, 5000);
     const buildForm = () => {
       const form = new FormData();
       form.append("image", imageFile);
+      if (flSupported && lastImageFile) form.append("lastImage", lastImageFile);
       form.append("prompt", finalPrompt);
       form.append("negativePrompt", negativePrompt.trim());
       form.append("duration", String(duration));
@@ -503,7 +578,6 @@ export default function Home() {
     : status === "failed" ? "生成失败，参数已保留，可重新生成"
     : !imageFile ? "请先上传图片" : "已就绪，点生成开始";
 
-  const selectedModel = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
   const totalQuote = Math.round(quote(modelId, duration, resolution) * count * 10) / 10;
   const familyFilter = billingMode === "second" ? evaFamily : evaReqFamily;
   const setFamilyFilter = billingMode === "second" ? setEvaFamily : setEvaReqFamily;
@@ -589,6 +663,27 @@ export default function Home() {
             />
           </div>
           {modelLimit(modelId) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#8FA3C0]">模型限制：{modelLimit(modelId)}</p>}
+          {flSupported && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 pl-[68px] text-xs text-[#A9BCD6]">
+              <span className="rounded-full bg-emerald-500/15 px-2 py-1 text-emerald-300">支持首尾帧双图输入</span>
+              <span>参考图为首帧，再上传尾帧图（与参考素材互斥）</span>
+              <button type="button" onClick={() => lastInputRef.current?.click()} aria-label="上传尾帧图片"
+                className="flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-[#2A3A5C] bg-white/5 px-3 py-1.5 text-slate-200 hover:bg-white/10">
+                {lastPreview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={lastPreview} alt="尾帧预览" className="h-9 w-7 rounded object-cover" />
+                ) : <span aria-hidden="true">＋</span>}
+                <span>{lastImageFile ? `尾帧：${lastImageFile.name}` : "上传尾帧图"}</span>
+              </button>
+              {lastImageFile && (
+                <button type="button" className="min-h-11 text-red-300 hover:underline"
+                  onClick={() => { setLastImageFile(null); setLastPreview(null); if (lastInputRef.current) lastInputRef.current.value = ""; }}>
+                  删除尾帧
+                </button>
+              )}
+              <input ref={lastInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickLastFile(e.target.files?.[0])} />
+            </div>
+          )}
           {imageFile && (
             <p className="mt-1 pl-[68px] text-xs text-[#A9BCD6]">
               已选参考图：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}{uploadNote ? ` · ${uploadNote}` : ""}
@@ -839,6 +934,13 @@ export default function Home() {
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8FA3C0]">
             <span>{selectedModel?.desc}</span>
             <span>{prompt.length} / 5000</span>
+            {prompt && (
+              <>
+                <span>草稿自动保存</span>
+                <button type="button" onClick={clearPromptDraft}
+                  className="min-h-11 rounded-full px-2 text-red-300 hover:underline">清空提示词</button>
+              </>
+            )}
             <span>{selectedEnabled ? "先冻结积分，成功扣除，异常待核查 · 1 元 = 10 积分" : "已开放，登录后生成"}</span>
             <details className="w-full sm:w-auto">
               <summary className="cursor-pointer text-[#A9BCD6]">负面提示词</summary>
@@ -881,10 +983,11 @@ export default function Home() {
             <span className="min-w-0 truncate text-xs text-[#8FA3C0]">{selectedModel?.name} · {aspect === "adaptive" ? "自适应" : aspect} · {resolution} · {duration}s</span>
           </div>
           {status === "completed" && videoUrl ? (
-            <button type="button" title="点击放大播放" onClick={() => setLightbox({ kind: "video", src: videoUrl })}
-              className="mt-3 block w-full cursor-zoom-in">
-              <video src={videoUrl} muted loop playsInline className="mx-auto max-h-[60vh] w-auto max-w-full rounded-xl bg-black object-contain" />
-            </button>
+            <div className="mt-3">
+              <video src={videoUrl} controls autoPlay muted loop playsInline className="mx-auto max-h-[60vh] w-auto max-w-full rounded-xl bg-black object-contain" />
+              <button type="button" onClick={() => setLightbox({ kind: "video", src: videoUrl })}
+                className="mt-2 flex min-h-11 w-full items-center justify-center rounded-xl bg-white/5 text-sm text-blue-300 hover:bg-white/10">▶ 放大播放</button>
+            </div>
           ) : preview ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={preview} alt="参考图大图预览" className="mx-auto mt-3 max-h-[52vh] w-auto max-w-full rounded-xl object-contain" />

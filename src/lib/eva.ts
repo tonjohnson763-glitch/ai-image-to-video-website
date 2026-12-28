@@ -1,4 +1,5 @@
 import { upstreamHttpError } from "./upstream-error";
+import { firstLastFrameError } from "./first-last-frame.ts";
 // EVA API (api.eveapis.com) adapter — Jordan's key is in the
 // "视频按秒" group (54 models, see eva-catalog.ts). Real calls OFF by
 // default, mirroring the XuanShu gates:
@@ -154,7 +155,8 @@ export function evaDownloadUrl(raw: string): URL {
 // parameters. Submit one video at a time". H3 gets only the official
 // minimal body with a single reference_images entry.
 export function evaVideoBody(input: { prompt: string; imageBase64: string;
-  imageMime: string; imageUrl?: string; resolution: string;
+  imageMime: string; imageUrl?: string; lastImageBase64?: string;
+  lastImageMime?: string; lastImageUrl?: string; resolution: string;
   duration: number; aspect?: string }, upstream: string) {
   const image = input.imageUrl
     || `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`;
@@ -186,10 +188,24 @@ export function evaVideoBody(input: { prompt: string; imageBase64: string;
     body.first_frame = image;
   }
   if (!/^veo/i.test(upstream)) body.seconds = input.duration;
+  // 真首尾帧：双图走 first_frame/last_frame 公网 URL，与参考素材
+  // 互斥（上游规则），故移除一切参考图字段只留双帧。
+  const last = input.lastImageUrl
+    || (input.lastImageBase64
+      ? `data:${input.lastImageMime || "image/png"};base64,${input.lastImageBase64}`
+      : null);
+  if (last) {
+    delete body.reference_images; delete body.reference_assets;
+    delete body.first_frame_image;
+    body.first_frame = image;
+    body.last_frame = last;
+    if (/^kling-4\.5/.test(upstream)) delete body.aspect_ratio;
+  }
   return body;
 }
 export type EvaSubmitInput = { modelId: string; imageBase64: string;
-  imageMime: string; imageUrl?: string; idempotencyKey?: string;
+  imageMime: string; imageUrl?: string; lastImageBase64?: string;
+  lastImageMime?: string; lastImageUrl?: string; idempotencyKey?: string;
   prompt: string; resolution: string; duration: number; aspect?: string };
 const mockVideo = new TextEncoder().encode("0000ftypisom");
 async function downloadEvaContent(videoUrl: string, keyName: "EVA_API_KEY" | "EVA_REQUEST_API_KEY"): Promise<Uint8Array> {
@@ -230,6 +246,7 @@ export const evaAdapter = {
     if (!m || !evaSpecOk(m.id, input.resolution, input.duration, input.aspect ?? "9:16"))
       throw Error("invalid spec");
     if (!input.imageBase64 || !input.prompt) throw Error("invalid input");
+    if (firstLastFrameError(m.upstream, Boolean(input.imageBase64), Boolean(input.lastImageBase64 || input.lastImageUrl))) throw Error("invalid first/last frame");
     if (evaMockEnabled()) return "mock-eva-" + crypto.randomUUID();
     if (!evaRealEnabled()) throw Error("disabled");
     const res = await fetch(`${evaBaseUrl()}/videos`, {
@@ -341,6 +358,7 @@ export const evaRequestAdapter = {
     if (!m || !evaRequestSpecOk(m.id, input.resolution, input.duration, input.aspect ?? "9:16"))
       throw Error("invalid spec");
     if (!input.imageBase64 || !input.prompt) throw Error("invalid input");
+    if (firstLastFrameError(m.upstream, Boolean(input.imageBase64), Boolean(input.lastImageBase64 || input.lastImageUrl))) throw Error("invalid first/last frame");
     if (evaMockEnabled()) return "mock-eva-req-" + crypto.randomUUID();
     if (!evaRequestRealEnabled()) throw Error("disabled");
     const res = await fetch(`${evaBaseUrl()}/videos`, {

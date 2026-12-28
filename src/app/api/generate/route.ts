@@ -16,6 +16,7 @@ import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
+import { firstLastFrameError } from "@/lib/first-last-frame";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
@@ -35,6 +36,7 @@ async function handlePOST(req: NextRequest) {
     if (form.has("expectedUserId") && form.get("expectedUserId") !== user?.id)
       return NextResponse.json({ error: "登录账号已更换，请重新确认" }, { status: 409 });
     const image = form.get("image");
+    const lastImage = form.get("lastImage");
     const prompt = String(form.get("prompt") ?? "").trim();
     const negativePrompt = String(form.get("negativePrompt") ?? "").trim();
     const durationRaw = String(form.get("duration") ?? "5");
@@ -92,6 +94,27 @@ async function handlePOST(req: NextRequest) {
     if (!(image instanceof File) || image.size === 0) {
       return NextResponse.json({ error: "请先上传一张图片" }, { status: 400 });
     }
+    // 真首尾帧：尾帧图仅支持模型可带（EVA 描述判定），单传尾帧
+    // 除明示可独立尾帧的模型外拒绝；计费/幂等不变。
+    const hasLast = lastImage instanceof File && lastImage.size > 0;
+    if (form.has("lastImage") && !hasLast)
+      return NextResponse.json({ error: "尾帧图片无效" }, { status: 400 });
+    if (hasLast) {
+      const upstream = modelDef.provider === "eva"
+        ? (evaReq ? evaRequestModel(modelId)?.upstream : evaModel(modelId)?.upstream)
+        : null;
+      const flError = firstLastFrameError(upstream, true, true);
+      if (flError) return NextResponse.json({ error: flError }, { status: 400 });
+      const lastMod = await moderateUploadedImage(lastImage as File);
+      if (!lastMod.ok)
+        return NextResponse.json({ error: lastMod.error ?? "尾帧图片校验未通过" }, { status: 400 });
+    }
+    const lastSniffedMime = hasLast ? await frameMime(lastImage as File) : null;
+    if (hasLast && (!lastSniffedMime || form.getAll("lastImage").length !== 1))
+      return NextResponse.json(
+        { error: "尾帧仅支持单张 JPG、PNG 或 WebP，尺寸 240–8000 像素，最大 10MB" },
+        { status: 400 },
+      );
     // 内容审核（演示模式同样生效）：命中直接拦截，不建任务、不扣费。
     const mod = moderatePrompt(prompt);
     if (mod.blocked) {
@@ -206,6 +229,10 @@ async function handlePOST(req: NextRequest) {
           {
             imageBase64: Buffer.from(await image.arrayBuffer()).toString("base64"),
             imageMime: sniffedMime,
+            ...(hasLast ? {
+              lastImageBase64: Buffer.from(await (lastImage as File).arrayBuffer()).toString("base64"),
+              lastImageMime: lastSniffedMime!,
+            } : {}),
             prompt,
             negativePrompt,
             resolution,

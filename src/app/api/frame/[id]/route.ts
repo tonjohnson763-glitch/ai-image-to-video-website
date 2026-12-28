@@ -20,7 +20,11 @@ async function handleGET(req: Request, { params }: { params: Promise<{ id: strin
   if (!valid) return missing();
   const file = await VIDEOS.get(id + ".json");
   if (!file) return missing();
-  const { imageBase64, imageMime } = JSON.parse(await file.text());
+  const parsed = JSON.parse(await file.text());
+  const which = new URL(req.url).searchParams.get("which");
+  const imageBase64 = which === "last" ? parsed.lastImageBase64 : parsed.imageBase64;
+  const imageMime = which === "last" ? parsed.lastImageMime : parsed.imageMime;
+  if (!imageBase64 || !imageMime) return missing();
   return new Response(Buffer.from(imageBase64, "base64"), {
     headers: {
       "Content-Type": imageMime,
