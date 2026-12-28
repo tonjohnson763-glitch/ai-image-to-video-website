@@ -9,6 +9,13 @@ export function evaLlmModel(id?: string | null) {
   return EVA_LLM_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
 }
 export const EVA_IMAGE_UNAVAILABLE = new Set(["eva-img-seedream-5.0-pro", "eva-img-seedream-5.5"]);
+// EVA-VERIFY-01: only real-test-verified models take paid submits
+// (language codex-auto-review-ultrafast 2026-12-28 success 0.1 credit;
+// image gemini-2.5-flash-image success 0.6). Others listed, disabled.
+export const EVA_VERIFIED_LLM_MODELS = new Set(["eva-llm-codex-auto-review-ultrafast"]);
+export const EVA_VERIFIED_IMAGE_MODELS = new Set(["eva-img-gemini-2.5-flash-image"]);
+export function evaLlmVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_LLM_MODELS.has(id)); }
+export function evaImageVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_IMAGE_MODELS.has(id)); }
 export function evaImageModel(id?: string | null) {
   return EVA_IMAGE_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
 }
@@ -48,7 +55,7 @@ export function evaImageQuoteCredits(id: string): number | null {
 // Public views: sale credits only, never purchase price/margin/secret state.
 export function evaLlmPublicModels() {
   return EVA_LLM_CATALOG.map((m) => ({
-    id: m.id, name: m.name, family: m.family, enabled: evaLlmRealEnabled() && evaLlmPriceKnown(m),
+    id: m.id, name: m.name, family: m.family, enabled: evaLlmRealEnabled() && evaLlmPriceKnown(m) && evaLlmVerified(m.id),
     priceKnown: evaLlmPriceKnown(m),
     inputCreditsPerM: m.inputYuanPerM === null ? null : saleCredits(m.inputYuanPerM),
     outputCreditsPerM: m.outputYuanPerM === null ? null : saleCredits(m.outputYuanPerM),
@@ -57,7 +64,7 @@ export function evaLlmPublicModels() {
 }
 export function evaImagePublicModels() {
   return EVA_IMAGE_CATALOG.map((m) => ({
-    id: m.id, name: m.name, family: m.family, enabled: evaImageRealEnabled() && m.yuanPerImage !== null,
+    id: m.id, name: m.name, family: m.family, enabled: evaImageRealEnabled() && m.yuanPerImage !== null && evaImageVerified(m.id) && !EVA_IMAGE_UNAVAILABLE.has(m.id),
     priceKnown: m.yuanPerImage !== null,
     creditsPerImage: evaImageQuoteCredits(m.id),
   }));

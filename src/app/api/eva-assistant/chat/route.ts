@@ -4,7 +4,8 @@ import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
 import { bindings } from "@/lib/paid-env";
-import { evaChat, evaLlmModel, evaLlmPriceKnown, evaLlmRealEnabled, saleCredits } from "@/lib/eva-llm";
+import { claimEvaBudget, creditsToCostFen, refundOnce } from "@/lib/eva-budget";
+import { evaChat, evaLlmModel, evaLlmPriceKnown, evaLlmRealEnabled, evaLlmVerified, saleCredits } from "@/lib/eva-llm";
 export const dynamic = "force-dynamic";
 async function handlePOST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -13,6 +14,8 @@ async function handlePOST(req: NextRequest) {
   if (!evaLlmModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
   if (!message || message.length > 4000) return NextResponse.json({ error: "消息为空或过长" }, { status: 400 });
   const def = evaLlmModel(model)!;
+  if (!evaLlmVerified(model))
+    return NextResponse.json({ error: "该模型协议待核实，暂未开放真实生成，未扣积分", code: "EVA_MODEL_UNVERIFIED" }, { status: 503 });
   if (!evaLlmPriceKnown(def))
     return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "EVA_LLM_PRICE_UNKNOWN" }, { status: 503 });
   if (!evaLlmRealEnabled()) return NextResponse.json({ error: "语言助手待开启，未扣积分", code: "EVA_LLM_DISABLED" }, { status: 503 });
@@ -41,10 +44,16 @@ async function handlePOST(req: NextRequest) {
     const dup = await db.prepare("SELECT ref FROM credit_ledger WHERE ref=?").bind(ref).first();
     if (dup) return NextResponse.json({ error: "重复提交，已拦截未重复扣费", code: "duplicate" }, { status: 409 });
   }
+  if (!(await claimEvaBudget(db, creditsToCostFen(credits))))
+    return NextResponse.json({ error: "EVA 预算已用完，未扣积分", code: "EVA_BUDGET" }, { status: 429 });
   try {
     await db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'remove',?,?)")
       .bind(user.id, ref, credits, model).run();
-  } catch { return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 }); }
+  } catch {
+    const dup = idem ? await db.prepare("SELECT ref FROM credit_ledger WHERE ref=?").bind(ref).first().catch(() => null) : null;
+    if (dup) return NextResponse.json({ error: "重复提交，已拦截未重复扣费", code: "duplicate" }, { status: 409 });
+    return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 });
+  }
   try {
     const raw = Array.isArray(body.messages) ? body.messages : [];
     const history = raw.slice(-20)
@@ -56,9 +65,8 @@ async function handlePOST(req: NextRequest) {
     const r = await evaChat(model, history.length ? history : [{ role: "user", content: message }]);
     return NextResponse.json({ text: r.text, usage: r.usage, credits });
   } catch {
-    await db.prepare("INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,?,'grant',?,?)")
-      .bind(user.id, ref + "-refund", credits, model).run().catch(() => {});
-    return NextResponse.json({ error: "上游调用失败，已退积分" }, { status: 502 });
+    const refunded = await refundOnce(db, user.id, ref, credits, model);
+    return NextResponse.json({ error: refunded ? "上游调用失败，已退积分" : "上游调用失败，退款待核对，请联系站长", code: refunded ? "EVA_UPSTREAM_FAILED" : "REFUND_PENDING" }, { status: 502 });
   }
 }
 export const POST = privateApi(handlePOST);
