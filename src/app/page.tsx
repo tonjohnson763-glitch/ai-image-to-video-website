@@ -9,6 +9,7 @@
 "use client";
 import { modelLimit } from "@/lib/model-limits";
 
+import { VideoFrameGate } from "@/lib/video-frame-gate";
 import { videoBatch } from "@/lib/generation-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -180,6 +181,9 @@ export default function Home() {
   }
   function switchBilling(mode: BillingMode) {
     if (mode === billingMode) return;
+    setModelQuery("");
+    if (mode === "second") setEvaFamily("全部");
+    else setEvaReqFamily("全部");
     lastModelByBilling.current[billingMode] = modelId;
     setBillingMode(mode);
     const remembered = lastModelByBilling.current[mode];
@@ -202,7 +206,27 @@ export default function Home() {
   const [batchLabel, setBatchLabel] = useState("");
   useEffect(() => () => { batch.current?.stop(); }, []);
 
-  const [generating, setGenerating] = useState(false);
+  const [generating, renderGenerating] = useState(false);
+  const submitting = useRef(false);
+  const setGenerating = useCallback((busy: boolean) => {
+    submitting.current = busy;
+    renderGenerating(busy);
+  }, []);
+  const frames = useRef(new VideoFrameGate());
+  const [preparing, setPreparing] = useState(false);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  useEffect(() => () => { if (lastPreview) URL.revokeObjectURL(lastPreview); }, [lastPreview]);
+  useEffect(() => {
+    const gate = frames.current;
+    return () => { gate.cancel("first"); gate.cancel("last"); };
+  }, []);
+  function clearTail() {
+    frames.current.cancel("last");
+    setPreparing(frames.current.busy);
+    setLastImageFile(null);
+    setLastPreview(null);
+    if (lastInputRef.current) lastInputRef.current.value = "";
+  }
   const [taskId, setTaskId] = useState<string | null>(null);
   const [status, setStatus] = useState<TaskStatus | null>(null);
   const [progress, setProgress] = useState(0);
@@ -221,6 +245,7 @@ export default function Home() {
   const [uploadNote, setUploadNote] = useState("");
   const [hotPrompts, setHotPrompts] = useState<HotPrompt[]>(HOT_PROMPTS_FALLBACK);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
+  const unavailableLabel = user ? "当前不可提交" : "请先登录";
   const [toast, setToast] = useState<{msg:string;kind:"info"|"error"}|null>(null);
   // VIDEO03 即梦式创作坞：底部控件行各弹窗（同一时间只开一个）
   const [openPanel, setOpenPanel] = useState<null | "model" | "reference" | "frame" | "count" | "duration" | "effect" | "at">(null);
@@ -236,16 +261,25 @@ export default function Home() {
 
   // 登录后历史从云端加载（跨设备）；退出恢复本浏览器 localStorage 记录。
   // 本地旧记录不强制迁移到账号。
+  const historyRead = useRef(0);
   const loadCloudHistory = useCallback(async () => {
+    const owner = userRef.current?.id;
+    const read = ++historyRead.current;
     try {
       const res = await fetch("/api/history");
       if (!res.ok) return;
       const data = (await res.json()) as { items?: HistoryItem[] };
-      if (Array.isArray(data.items)) setHistory(data.items);
+      if (owner && owner === userRef.current?.id && historyRead.current === read && Array.isArray(data.items)) setHistory(data.items);
     } catch { /* 网络抖动保留现有列表 */ }
   }, [setHistory]);
 
   const handleAuthChange = useCallback((next: AuthUserInfo | null) => {
+    if (userRef.current?.id !== next?.id) {
+      ++historyRead.current;
+      setHistory([]);
+      setModelEnabled({});
+      setLightbox(null);
+    }
     setUser(next);
     userRef.current = next;
     if (next) {
@@ -313,10 +347,11 @@ export default function Home() {
 
   // 只读运行模式（异步请求后才 setState，不触发 lint 规则）
   useEffect(() => {
+    let expired = false;
     fetch("/api/mode?scope=video")
       .then((r) => r.json())
       .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; evaModels?: {id:string;enabled?:boolean;testSpec?:{resolution:string;aspect:string;duration:number}|null}[]; evaRequestModels?: {id:string;enabled?:boolean;testSpec?:{resolution:string;aspect:string;duration:number}|null}[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; }) => {
-        if (d.videoModels) {
+        if (!expired && d.videoModels) {
           setPrices(Object.fromEntries(d.videoModels.map(m=>[m.id,m.credits5s])));
           const enabled = Object.fromEntries([...d.videoModels, ...(d.evaModels??[]), ...(d.evaRequestModels??[])].map(m=>[m.id,!!m.enabled]));
           setModelEnabled(enabled);
@@ -331,6 +366,7 @@ export default function Home() {
         }
       })
       .catch(() => {});
+    return () => { expired = true; };
   }, [user?.id]);
 
   // 热门提示词栏：优先读 /api/hot-prompts（D1），失败/为空保留静态兜底
@@ -361,29 +397,41 @@ export default function Home() {
       setError("请选择一张图片（JPG / PNG / WebP）");
       return;
     }
-    setError(null);
-    setUploadNote("正在本地压缩图片…");
-    const { file, note } = await compressImage(raw);
-    if (file.size > 10 * 1024 * 1024) {
-      setUploadNote("");
-      setError("图片压缩后仍超过 10MB，请换一张更小的图片");
-      return;
+    const ticket = frames.current.begin("first");
+    setPreparing(true);
+    try {
+      setError(null);
+      setUploadNote("正在本地压缩图片…");
+      const { file, note } = await compressImage(raw);
+      if (!ticket.current()) return;
+      if (file.size > 10 * 1024 * 1024) {
+        setUploadNote("");
+        setError("图片压缩后仍超过 10MB，请换一张更小的图片");
+        return;
+      }
+      setUploadNote(note);
+      setImageFile(file);
+      // 读图片尺寸，给竖图/横图与所选比例是否匹配一个提示（不拦截生成）
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        if (ticket.current()) setImageDims({ w: img.naturalWidth, h: img.naturalHeight });
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => { if (ticket.current()) setImageDims(null); URL.revokeObjectURL(url); };
+      img.src = url;
+      setPreview(URL.createObjectURL(file));
+    } catch {
+      if (ticket.current()) {
+        setUploadNote("");
+        setError("图片处理失败，请检查预览后重新选择");
+      }
+    } finally {
+      if (ticket.current()) {
+        ticket.finish();
+        setPreparing(frames.current.busy);
+      }
     }
-    setUploadNote(note);
-    setImageFile(file);
-    // 读图片尺寸，给竖图/横图与所选比例是否匹配一个提示（不拦截生成）
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      setImageDims({ w: img.naturalWidth, h: img.naturalHeight });
-      URL.revokeObjectURL(url);
-    };
-    img.onerror = () => { setImageDims(null); URL.revokeObjectURL(url); };
-    img.src = url;
-    setPreview((old) => {
-      if (old) URL.revokeObjectURL(old);
-      return URL.createObjectURL(file);
-    });
   }, []);
 
   // SPEED-A: adaptive status polling — 8s foreground, 30s hidden,
@@ -468,17 +516,38 @@ export default function Home() {
   const pickLastFile = useCallback(async (raw: File | undefined | null) => {
     if (!raw) return;
     if (!raw.type.startsWith("image/")) { setError("尾帧请选择一张图片（JPG / PNG / WebP）"); return; }
-    const { file } = await compressImage(raw);
-    if (file.size > 10 * 1024 * 1024) { setError("尾帧图片压缩后仍超过 10MB，请换一张更小的图片"); return; }
-    setError(null);
-    setLastImageFile(file);
-    setLastPreview((old) => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(file); });
+    const ticket = frames.current.begin("last");
+    setPreparing(true);
+    try {
+      const { file } = await compressImage(raw);
+      if (!ticket.current()) return;
+      if (file.size > 10 * 1024 * 1024) { setError("尾帧图片压缩后仍超过 10MB，请换一张更小的图片"); return; }
+      setError(null);
+      setLastImageFile(file);
+      setLastPreview(URL.createObjectURL(file));
+    } catch {
+      if (ticket.current()) {
+        setError("图片处理失败，请检查预览后重新选择");
+      }
+    } finally {
+      if (ticket.current()) {
+        ticket.finish();
+        setPreparing(frames.current.busy);
+      }
+    }
   }, []);
 
   const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
 
   async function handleGenerate() {
-    if (generating) return;
+    if (generating || submitting.current || frames.current.busy) return;
+    const paidProvider = selectedProvider === "wan" || selectedProvider === "xpivot" || selectedProvider === "eva";
+    const paidMode = paidProvider && selectedEnabled;
+    if (paidProvider && !paidMode) {
+      if (!user) { openAuth("login"); return; }
+      setToast({ msg: "当前模型不可提交，请检查邮箱验证或切换模型", kind: "error" });
+      return;
+    }
     if (!imageFile) {
       setError("请先上传一张参考图片");
       inputRef.current?.click();
@@ -487,14 +556,6 @@ export default function Home() {
     if (!prompt.trim()) {
       setError("请填写画面描述（提示词）");
       document.getElementById("prompt-input")?.focus();
-      return;
-    }
-    const paidProvider = selectedProvider === "wan" || selectedProvider === "xpivot" || selectedProvider === "eva";
-    // Server (/api/mode) decides real paid availability for this user.
-    const paidMode = paidProvider && selectedEnabled;
-    if (paidProvider && !paidMode) {
-      setError(user ? "邮箱验证后才能生成，未扣积分" : "请先登录后生成，未扣积分");
-      if (!user) openAuth("login");
       return;
     }
     if (!paidMode && remaining < count) {
@@ -601,13 +662,11 @@ export default function Home() {
             <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台 · 购买积分，兑换码回本站兑换</p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${mode === "mock" ? "bg-[#2563EB]/20 text-blue-300" : "bg-emerald-500/20 text-emerald-300"}`}>
             {selectedEnabled
               ? `真实模式 · ${selectedModel?.name} · ${resolution} · ${quote(modelId, duration, resolution)}积分`
-              : modelId.startsWith("xpivot-seedance25-")
-                ? `${selectedModel?.name} · ${resolution} · 已开放 · 登录后生成 · ${quote(modelId, duration, resolution)}积分`
-                : `${selectedModel?.name} · ${resolution} · 已开放 · 登录后生成 · ${quote(modelId, duration, resolution)}积分`}
+              : <>{selectedModel?.name} · {resolution} · {unavailableLabel} · {quote(modelId, duration, resolution)}积分</>}
           </span>
           <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-slate-200 md:inline-flex">
             ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
@@ -663,21 +722,27 @@ export default function Home() {
             />
           </div>
           {modelLimit(modelId) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#8FA3C0]">模型限制：{modelLimit(modelId)}</p>}
+          {!flSupported && lastImageFile && (
+            <div className="flex items-center gap-3 text-xs text-sky-200" role="status">
+              当前不提交尾帧，切回支持的模型会恢复。
+              <button type="button" onClick={clearTail} className="min-h-11 shrink-0 underline">删除尾帧</button>
+            </div>
+          )}
           {flSupported && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 pl-[68px] text-xs text-[#A9BCD6]">
+            <div className="mt-2 flex flex-wrap items-center gap-2 sm:pl-[68px] text-xs text-[#A9BCD6]">
               <span className="rounded-full bg-emerald-500/15 px-2 py-1 text-emerald-300">支持首尾帧双图输入</span>
               <span>参考图为首帧，再上传尾帧图（与参考素材互斥）</span>
               <button type="button" onClick={() => lastInputRef.current?.click()} aria-label="上传尾帧图片"
-                className="flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-[#2A3A5C] bg-white/5 px-3 py-1.5 text-slate-200 hover:bg-white/10">
+                className="flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-xl border border-dashed border-[#2A3A5C] bg-white/5 px-3 py-1.5 text-slate-200 hover:bg-white/10">
                 {lastPreview ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={lastPreview} alt="尾帧预览" className="h-9 w-7 rounded object-cover" />
                 ) : <span aria-hidden="true">＋</span>}
-                <span>{lastImageFile ? `尾帧：${lastImageFile.name}` : "上传尾帧图"}</span>
+                <span className="truncate">{lastImageFile ? `尾帧：${lastImageFile.name}` : "上传尾帧图"}</span>
               </button>
               {lastImageFile && (
                 <button type="button" className="min-h-11 text-red-300 hover:underline"
-                  onClick={() => { setLastImageFile(null); setLastPreview(null); if (lastInputRef.current) lastInputRef.current.value = ""; }}>
+                  onClick={clearTail}>
                   删除尾帧
                 </button>
               )}
@@ -687,7 +752,7 @@ export default function Home() {
           {imageFile && (
             <p className="mt-1 pl-[68px] text-xs text-[#A9BCD6]">
               已选参考图：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}{uploadNote ? ` · ${uploadNote}` : ""}
-              <button type="button" onClick={() => { setImageFile(null); setPreview(null); setImageDims(null); setUploadNote(""); if (inputRef.current) inputRef.current.value = ""; }} className="ml-2 min-h-11 text-red-300 hover:underline">删除参考图</button>
+              <button type="button" onClick={() => { frames.current.cancel("first"); clearTail(); setImageFile(null); setPreview(null); setImageDims(null); setUploadNote(""); if (inputRef.current) inputRef.current.value = ""; }} className="ml-2 min-h-11 text-red-300 hover:underline">{lastImageFile ? "删除参考图及尾帧" : "删除参考图"}</button>
               {imageDims && ((aspect === "9:16" && imageDims.w > imageDims.h) || (aspect === "16:9" && imageDims.h > imageDims.w)) ? (
                 <span className="text-blue-300"> · 提醒：图片方向与所选比例不一致，可能裁切</span>
               ) : null}
@@ -705,23 +770,33 @@ export default function Home() {
           {openPanel && <button type="button" aria-label="关闭面板" onClick={() => setOpenPanel(null)} className="fixed inset-0 z-30 cursor-default bg-transparent" />}
           {/* 弹窗层 */}
           {openPanel === "model" && (
-            <div className="absolute bottom-[76px] left-3 z-40 flex max-h-[70vh] w-[min(560px,calc(100vw-32px))] flex-col rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
+            <div id="video-picker" role="region" aria-label="选择视频模型"
+              className="fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:absolute lg:inset-x-auto lg:bottom-[76px] lg:left-3 lg:mx-0 lg:max-h-[70vh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
               <div className="flex items-center gap-2 rounded-xl bg-black/30 px-3">
                 <span aria-hidden="true" className="text-slate-400">⌕</span>
                 <input value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
                   className="min-h-11 w-full bg-transparent text-sm outline-none placeholder:text-[#8FA3C0]" />
                 <button type="button" onClick={() => setOpenPanel(null)} aria-label="关闭模型选择" className="min-h-11 px-2 text-slate-400 hover:text-white">✕</button>
               </div>
+              <div className="mt-2 flex shrink-0 gap-1 lg:hidden" role="group" aria-label="模型计费方式">
+                {(["second", "request"] as const).map((mode) => (
+                  <button key={mode} type="button" aria-pressed={mode === billingMode}
+                    onClick={() => switchBilling(mode)}
+                    className="min-h-11 flex-1 rounded-xl bg-white/5 text-sm aria-pressed:bg-[#2563EB]">
+                    {mode === "second" ? "按秒生成" : "按次生成"}
+                  </button>
+                ))}
+              </div>
               <p className="mt-2 text-xs text-[#8FA3C0]">
-                {billingMode === "second" ? "EVA API 视频项目（按秒 · 53 个）" : "EVA API 视频项目（按次 · 42 个）"} · 售价积分已标注 · 1 元 = 10 积分
+                {billingMode === "second" ? "EVA API 视频项目（按秒 · 53 个）" : "EVA API 视频项目（按次 · 42 个）"} · 本栏共 {modelsForBilling(billingMode).length} 项 · 1 元 = 10 积分
               </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2 flex shrink-0 gap-1.5 overflow-x-auto whitespace-nowrap lg:flex-wrap">
                 {familyOptions.map((f) => (
                   <button key={f} type="button" onClick={() => setFamilyFilter(f)}
                     className={`min-h-11 rounded-full px-3 py-1.5 text-[13px] ${familyFilter === f ? "bg-[#2563EB] font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{f}</button>
                 ))}
               </div>
-              <div className="mt-2 grid flex-1 grid-cols-1 gap-1 overflow-y-auto pr-1">
+              <div className="mt-2 grid min-h-28 flex-1 auto-rows-max grid-cols-1 gap-1 overflow-y-auto pr-1">
                 {billingMode === "second" && (
                   <p className="hidden">{EVA_MODELS.length}</p>
                 )}
@@ -733,7 +808,7 @@ export default function Home() {
                     className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-100">{m.name}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · 已开放</span>
+                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {modelEnabled[m.id] ? "可提交" : unavailableLabel}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>
@@ -922,17 +997,17 @@ export default function Home() {
               className="flex min-h-11 items-center rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">@</button>
             <span className="ml-auto flex items-center gap-2 text-sm text-slate-200" title="本次消耗积分">
               <span className="text-sky-300">✦</span>{totalQuote} 积分
-              {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">已开放</span>}
+              {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">{unavailableLabel}</span>}
             </span>
-            <button type="button" onClick={handleGenerate} aria-busy={generating} aria-label="生成视频"
-              disabled={generating}
-              title={selectedEnabled ? "生成视频" : "登录后生成"}
+            <button type="button" onClick={handleGenerate} aria-busy={generating || preparing} aria-label="生成视频"
+              disabled={generating || preparing}
+              title={selectedEnabled ? "生成视频" : unavailableLabel}
               className={`flex min-h-12 flex-1 shrink-0 items-center justify-center gap-1 rounded-full px-5 text-[15px] font-semibold transition active:scale-[0.98] sm:flex-none ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white hover:bg-[#3B82F6]"}`}>
-              {generating ? "生成中…" : selectedEnabled ? `生成视频 · ${totalQuote} 积分` : `登录后生成 · ${totalQuote} 积分`}
+              {preparing ? "处理图片…" : generating ? "生成中…" : selectedEnabled ? `生成视频 · ${totalQuote} 积分` : `${unavailableLabel} · ${totalQuote} 积分`}
             </button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8FA3C0]">
-            <span>{selectedModel?.desc}</span>
+            <span>{selectedEnabled ? selectedModel?.desc : selectedModel?.desc.replace(" · 已开放", "")}</span>
             <span>{prompt.length} / 5000</span>
             {prompt && (
               <>
@@ -941,14 +1016,14 @@ export default function Home() {
                   className="min-h-11 rounded-full px-2 text-red-300 hover:underline">清空提示词</button>
               </>
             )}
-            <span>{selectedEnabled ? "先冻结积分，成功扣除，异常待核查 · 1 元 = 10 积分" : "已开放，登录后生成"}</span>
+            <span>{selectedEnabled ? "先冻结积分，成功扣除，异常待核查 · 1 元 = 10 积分" : unavailableLabel}</span>
             <details className="w-full sm:w-auto">
               <summary className="cursor-pointer text-[#A9BCD6]">负面提示词</summary>
               <input value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)} maxLength={200} aria-label="负面提示词（不想出现的画面）"
                 className="mt-1 min-h-11 w-full rounded-xl border border-[#22304D] bg-black/40 p-3 text-base text-slate-100 outline-none focus:border-[#2563EB] sm:w-96" />
             </details>
           </div>
-          {error && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
+          {error && <p role="alert" className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
         </div>
 
         {/* 生成结果区 */}
@@ -1133,15 +1208,23 @@ export default function Home() {
         </footer>
       </section>
       {/* 手机单手：底部常驻生成栏（避开底部导航与安全区） */}
+      {!openPanel && !lightbox && (
       <div className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 flex items-center gap-2 rounded-2xl border border-[#2A3A5C] bg-[#0F1A2E]/95 p-2 shadow-2xl backdrop-blur lg:hidden">
-        <button type="button" onClick={() => togglePanel("model")} className="min-h-11 min-w-0 flex-1 truncate rounded-xl px-2 text-left text-sm text-slate-100">
-          {selectedModel?.name}<span className="block truncate text-xs text-[#8FA3C0]">{aspect === "adaptive" ? "自适应" : aspect} · {resolution} · {duration}s · ✦{totalQuote}积分</span>
+        <button type="button" aria-controls="video-picker" aria-label={"选择模型，" + (billingMode === "second" ? "按秒" : "按次") + selectedModel?.name}
+          onClick={() => togglePanel("model")} className="min-h-11 min-w-0 flex-1 rounded-xl px-1 text-left text-sm text-slate-100">
+          <span className="block truncate">{billingMode === "second" ? "按秒" : "按次"} · {selectedModel?.name}</span>
+          <span className="block truncate text-xs text-[#A9BCD6]">{resolution} · {duration}s · {aspect === "adaptive" ? "自适应" : aspect}{lastImageFile ? (flSupported ? " · 首尾帧" : " · 尾帧停用") : ""}</span>
         </button>
-        <button type="button" onClick={handleGenerate} disabled={generating} aria-busy={generating}
-          className={`min-h-12 shrink-0 rounded-xl px-5 font-semibold ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white active:scale-[0.98]"}`}>
-          {generating ? "生成中…" : "生成"}
+        <button type="button" className="min-h-11 min-w-11 rounded-xl bg-white/5 text-sm"
+          onClick={() => document.getElementById("prompt-input")?.scrollIntoView({ block: "center" })}>编辑</button>
+        <button type="button" onClick={handleGenerate} disabled={generating || preparing} aria-busy={generating || preparing}
+          className={`min-h-12 shrink-0 rounded-xl px-3 text-sm font-semibold ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white active:scale-[0.98]"}`}>
+          {preparing ? "处理图片…" : generating ? batchLabel || "生成中…" : (
+            <>{!selectedEnabled ? unavailableLabel : count > 1 ? "生成 " + count + " 条" : "生成"}<span className="block text-xs">共 {totalQuote} 积分</span></>
+          )}
         </button>
       </div>
+      )}
       <div aria-hidden="true" className="h-20 lg:hidden" />
       {lightbox && <Lightbox media={lightbox} onClose={() => setLightbox(null)} />}
     </main>
