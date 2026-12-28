@@ -388,7 +388,7 @@ function mapHotPrompt(row: HotPromptRow): HotPrompt {
     aspect: row.aspect && ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "adaptive"].includes(row.aspect) ? row.aspect : "9:16",
     uses: row.uses ?? 0,
     tag: row.tag ?? "GitHub热门",
-    modelId: row.model_id ?? "seedance-2.5",
+    modelId: row.model_id && /^(eva-|xpivot-|happywan)/.test(row.model_id) ? row.model_id : "eva-muse-video-2",
     camera: row.camera ?? "",
   };
 }

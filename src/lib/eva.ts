@@ -115,9 +115,14 @@ export function evaUnavailable(): string | null {
   if (!evaKeyConfigured()) return "EVA_NOT_CONFIGURED";
   return "EVA_UNAVAILABLE";
 }
+// wan_jobs DB constraints (0019): resolution set + duration 2-60. Catalog
+// specs outside these (360P, 1s) must be rejected before any freeze.
+export const DB_RESOLUTIONS = ["480P", "720P", "1080P", "2K", "4K"];
+export const dbSpecOk = (resolution: string, duration: number) =>
+  DB_RESOLUTIONS.includes(resolution) && Number.isSafeInteger(duration) && duration >= 2 && duration <= 60;
 export function evaSpecOk(id: string, resolution: string, duration: number, aspect: string): boolean {
   const m = evaModel(id);
-  return Boolean(m && resolution in m.rates
+  return Boolean(m && dbSpecOk(resolution, duration) && resolution in m.rates
     && Number.isSafeInteger(duration)
     && duration >= m.minDuration && duration <= m.maxDurationSec
     && EVA_ASPECTS.includes(aspect));
@@ -324,7 +329,7 @@ export function evaRequestUnavailable(): string | null {
 }
 export function evaRequestSpecOk(id: string, resolution: string, duration: number, aspect: string): boolean {
   const m = evaRequestModel(id);
-  return Boolean(m && resolution in m.prices
+  return Boolean(m && dbSpecOk(resolution, duration) && resolution in m.prices
     && Number.isSafeInteger(duration)
     && duration >= m.minDuration && duration <= m.maxDurationSec
     && EVA_ASPECTS.includes(aspect));

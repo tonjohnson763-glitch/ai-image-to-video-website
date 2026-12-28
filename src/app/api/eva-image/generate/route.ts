@@ -4,7 +4,8 @@ import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
 import { saveModerationLog } from "@/lib/db";
-import { bindings } from "@/lib/paid-env";
+import { bindings, storage } from "@/lib/paid-env";
+import { storageQuotaOk } from "@/lib/storage";
 import { creditsToCostFen } from "@/lib/eva-budget";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
 import { yuanToMicro } from "@/lib/money.ts";
@@ -53,6 +54,9 @@ async function handlePOST(req: NextRequest) {
     if (!t) return NextResponse.json({ error: "任务待核对，请勿重复提交" }, { status: 503 });
     return NextResponse.json({ id: t.id, status: "processing", images: [], pollAfterSeconds: 5 }, { status: 202 });
   }
+  // Storage soft limit (default 8GB): refuse before freezing credits.
+  if (!(await storageQuotaOk(storage())))
+    return NextResponse.json({ error: "存储空间已接近上限，暂时无法生成新图片，未扣积分", code: "STORAGE_FULL" }, { status: 503 });
   const ref = "eva-img-" + crypto.randomUUID();
   const taskId = crypto.randomUUID();
   const now = new Date().toISOString();

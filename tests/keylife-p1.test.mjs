@@ -9,7 +9,7 @@ import { transformSync } from "esbuild";
 
 const stubs = {
   "next/server": "export const NextResponse=Response,NextRequest=Request",
-  "@/lib/paid-env": "export const bindings=()=>globalThis.p1",
+  "@/lib/paid-env": "export const bindings=()=>globalThis.p1;export const storage=()=>globalThis.p1?.VIDEOS??null",
   "@/lib/db": `export const getDb=async()=>globalThis.p1.DB,getDatabaseKind=()=>'d1',saveModerationLog=async()=>{},runBatch=async(db,ss)=>{if(typeof db.batch==="function")return db.batch(ss);const o=[];for(const s of ss)o.push(await s.run());return o},batchChanges=r=>r?.meta?.changes??r?.changes`,
   "@/lib/mail": "export const enqueueMail=()=>{},siteUrl=()=>'',mailSendStats=()=>({})",
 };

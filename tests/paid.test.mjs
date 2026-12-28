@@ -46,7 +46,7 @@ function setup(t) {
     "0015_seedance25_720_price",
     "0016_redeem90_cny",
     "0017_seedance25_tiers",
-    "0018_seedance25_duration_aspect",
+    "0018_seedance25_duration_aspect", "0030_wan_prompt",
   ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)

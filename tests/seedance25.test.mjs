@@ -11,7 +11,7 @@ const { routeModel } = await import("../src/lib/provider-router.ts");
 
 function db() {
   const d = new DatabaseSync(":memory:");
-  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price","0016_redeem90_cny","0017_seedance25_tiers","0018_seedance25_duration_aspect"])
+  for (const f of ["0001_init","0002_auth","0007_auth_security","0008_credits","0009_paid_safety","0010_delivery","0011_xpivot","0012_xpivot_health","0013_xpivot_models","0014_seedance25_per_request","0015_seedance25_720_price","0016_redeem90_cny","0017_seedance25_tiers","0018_seedance25_duration_aspect","0030_wan_prompt"])
     d.exec(readFileSync("migrations/" + f + ".sql", "utf8"));
   return d;
 }
