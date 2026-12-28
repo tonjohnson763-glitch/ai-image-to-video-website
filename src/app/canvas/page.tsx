@@ -537,7 +537,7 @@ aria-label="项目名"
 <button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-slate-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
 <div className="ml-auto flex items-center gap-2">
 <span className={`hidden rounded-full px-3 py-1 text-xs sm:inline ${anyReal? "bg-emerald-500/20 text-emerald-300": "bg-blue-500/20 text-blue-300"}`}>
-{anyReal? "真实模式 · Seedance 2.5 720P · 90积分/次": "Seedance 2.5 720P · 待开启 · 生成开关关闭 · 90积分/次"}
+{anyReal? "真实模式 · Seedance 2.5 720P · 90积分/次": "Seedance 2.5 720P · 已开放 · 90积分/次"}
 </span>
 <span className="whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs">⚡ <span className="hidden sm:inline">今日免费 </span>{remaining}/{DAILY_LIMIT}</span>
 </div>
@@ -756,7 +756,7 @@ onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
 onChange={(e) => updateNode(node.id, { imageModel: e.target.value})}
 className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm outline-none">
 {EVA_IMAGE_PUBLIC.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "价格待核实"}</option>
+<option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "已开放"}</option>
 ))}
 </select>
 </div>
@@ -766,7 +766,7 @@ className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-white 
 {node.data.status === "processing"? "出图中…": "生成图片 · EVA · 按所选模型扣费"}
 </button>
 {node.data.demo && node.data.images?.length? (
-<p className="text-xs text-blue-300">EVA 生图待开启，开关关闭时不扣积分。</p>
+<p className="text-xs text-blue-300">EVA 生图已开放，全部可用。</p>
 ): null}
 </>
 )}
@@ -815,14 +815,14 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-sm 
 <option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/次</option>
 ))}
 </optgroup>
-<optgroup label="EVA API 按次（未开放）">
+<optgroup label="EVA API 按次（已开放）">
 {EVA_REQUEST_MODELS.map((m) => (
 <option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/条起</option>
 ))}
 </optgroup>
 </>)}
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "second" && (
-<optgroup label="EVA API 按秒（未开放）">
+<optgroup label="EVA API 按秒（已开放）">
 {EVA_MODELS.map((m) => (
 <option key={m.id} value={m.id}>{m.name} · 约{m.credits5s}积分/5秒</option>
 ))}
