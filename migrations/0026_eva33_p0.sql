@@ -12,7 +12,6 @@ INSERT OR IGNORE INTO eva_test_limits VALUES
  ('eva-seedance-2-6-flash-second-line-v','video','480P','9:16',4,1,0,36,0,0);
 -- Estimated/reserved stay; unproven actuals must not masquerade.
 UPDATE eva_calls SET actual_cost_fen=NULL WHERE cost_status='unconfirmed';
-UPDATE wan_jobs SET actual_cost_fen=NULL WHERE cost_status='unconfirmed' AND provider='eva';
 -- Align per-business consumed with source rows (33A found 5fen/2req drift).
 UPDATE eva_business_budget SET
  consumed_fen=(SELECT coalesce(sum(reserved_cost_fen),0) FROM wan_jobs WHERE provider='eva'),
