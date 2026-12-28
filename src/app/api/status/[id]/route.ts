@@ -83,11 +83,27 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
     const expired = complete && (!job.video_expires_at || job.video_expires_at * 1000 <= Date.now());
     if (_req.nextUrl.searchParams.has("download")) {
       if (expired) return new Response(null, { status: 410 });
-      const file = complete && (await storage()?.get(id + ".mp4"));
+      if (!complete) return new Response(null, { status: 404 });
+      const store = storage();
+      const range = _req.headers.get("range");
+      // SPEED-E: Range playback (seek / resume / fast first frame).
+      if (range && store?.getRange && /^bytes=\d*-\d*$/.test(range.trim())) {
+        const part = await store.getRange(id + ".mp4", range.trim());
+        if (!part) return new Response(null, { status: 404 });
+        const headers: Record<string, string> = {
+          "Content-Type": "video/mp4", "Accept-Ranges": "bytes",
+          "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        };
+        if (part.contentRange) headers["Content-Range"] = part.contentRange;
+        if (part.contentLength) headers["Content-Length"] = part.contentLength;
+        return new Response(part.status === 416 ? null : part.body,
+          { status: part.status === 206 || part.status === 416 ? part.status : 200, headers });
+      }
+      const file = await store?.get(id + ".mp4");
       if (!file) return new Response(null, { status: 404 });
       return new Response(file.body, {
         headers: {
-          "Content-Type": "video/mp4",
+          "Content-Type": "video/mp4", "Accept-Ranges": "bytes",
           "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff",
         },

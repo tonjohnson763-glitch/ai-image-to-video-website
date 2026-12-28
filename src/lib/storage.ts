@@ -11,6 +11,8 @@ export interface ObjectStore {
   }>;
   put(key: string, data: string | Uint8Array | ReadableStream): Promise<unknown>;
   get(key: string): Promise<{ body: ReadableStream; text(): Promise<string> } | null>;
+  getRange?(key: string, range: string): Promise<{ body: ReadableStream; status: number;
+    contentRange: string | null; contentLength: string | null } | null>;
   head?(key: string): Promise<{ size: number } | null>;
   delete(key: string): Promise<void>;
 }
@@ -123,8 +125,9 @@ export async function signedB2Request(cfg: B2Config, method: string, key: string
 
 export function b2Storage(cfg = b2Config(), fetchFn: typeof fetch = fetch): ObjectStore | null {
   if (!cfg) return null;
-  const call = async (method: string, key: string, body?: Uint8Array, query?: Query) => {
+  const call = async (method: string, key: string, body?: Uint8Array, query?: Query, extra?: Record<string, string>) => {
     const { url, headers } = await signedB2Request(cfg, method, key, body, query);
+    Object.assign(headers, extra ?? {});
     // Hard timeout + never follow redirects: a 3xx to an untrusted host
     // surfaces as a storage error instead of leaking the signed request.
     return fetchFn(url, { method, headers, body: body as BodyInit | undefined, redirect: "manual",
@@ -144,6 +147,16 @@ export function b2Storage(cfg = b2Config(), fetchFn: typeof fetch = fetch): Obje
       if (res.status === 404) return null;
       if (!res.ok || !res.body) throw Error("storage_get_" + res.status);
       return { body: res.body, text: () => res.clone().text() };
+    },
+    async getRange(key, range) {
+      const res = await call("GET", key, undefined, undefined, { range });
+      if (res.status === 404) return null;
+      if (res.status === 416) return { body: res.body!, status: 416,
+        contentRange: res.headers.get("content-range"), contentLength: "0" };
+      if (!res.ok || !res.body) throw Error("storage_get_" + res.status);
+      return { body: res.body, status: res.status,
+        contentRange: res.headers.get("content-range"),
+        contentLength: res.headers.get("content-length") };
     },
     // No B2 head(): HeadObject returned 403 with the least-privilege
     // bucket-only key (E-5.4, 17/18). No business caller needs it; size
