@@ -20,7 +20,9 @@ export async function upstreamHttpError(kind: string, res: Response): Promise<Er
   } catch {
     detail = "";
   }
-  return Error(detail ? `${kind}_http_${res.status}:${detail}` : `${kind}_http_${res.status}`);
+  const reqId = sanitizeUpstreamDetail(res.headers.get("x-oneapi-request-id") ?? "").slice(0, 64);
+  const suffix = [detail, reqId ? `req=${reqId}` : ""].filter(Boolean).join(" ");
+  return Error(suffix ? `${kind}_http_${res.status}:${suffix}` : `${kind}_http_${res.status}`);
 }
 
 export function uncertainReason(prefix: string, error: unknown): string {

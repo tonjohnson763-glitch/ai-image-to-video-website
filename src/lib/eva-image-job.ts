@@ -2,6 +2,7 @@ import { evaImageGenerate, evaImageModel } from "./eva-llm";
 import { fetchImageForDownload } from "./image-download";
 import { refundCall } from "./eva-settlement.ts";
 import { paidAccessAllowed } from "./paid-access.ts";
+import { sanitizeUpstreamDetail } from "./upstream-error.ts";
 import type { Bindings } from "./paid";
 
 type Env = Pick<Bindings, "DB" | "VIDEOS">;
@@ -57,9 +58,11 @@ export async function processEvaImageJob(env: Env, taskId: string) {
       WHERE id=? AND state IN ('held','charged') AND EXISTS(SELECT 1 FROM image_tasks
         WHERE id=? AND lease_owner=? AND status='generating')`)
       .bind(JSON.stringify(keys), JSON.stringify(payload), new Date().toISOString(), row.eva_call_id, taskId, owner).run();
-  } catch {
-    // No delivery. A lost commit acknowledgement cannot refund a successful call.
-    await refundCall(db, row.eva_call_id, "image_undelivered");
+  } catch (e) {
+    // No delivery. Persist sanitized upstream status/detail (2026-12-28
+    // MJ failures stored only a generic code, undiagnosable).
+    const detail = sanitizeUpstreamDetail(e instanceof Error ? e.message : String(e ?? ""));
+    await refundCall(db, row.eva_call_id, detail ? `image_undelivered:${detail}`.slice(0, 280) : "image_undelivered");
   }
 }
 

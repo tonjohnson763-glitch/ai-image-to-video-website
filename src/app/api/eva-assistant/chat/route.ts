@@ -7,6 +7,7 @@ import { bindings } from "@/lib/paid-env";
 import { creditsToCostFen } from "@/lib/eva-budget";
 import { evaChat, evaChatStream, evaLlmModel, evaLlmPriceKnown, evaLlmRealEnabled, evaLlmVerified, saleCreditsFromMicro } from "@/lib/eva-llm";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
+import { sanitizeUpstreamDetail } from "@/lib/upstream-error.ts";
 import { refundCall } from "@/lib/eva-settlement";
 import { ceilDiv, yuanToMicro } from "@/lib/money.ts";
 export const dynamic = "force-dynamic";
@@ -111,8 +112,9 @@ async function handlePOST(req: NextRequest) {
     }
     return pending("record_write_failed", text);
   };
-  const failed = async () => {
-    const refunded = await refundCall(db, ref, "upstream_failed");
+  const failed = async (e?: unknown) => {
+    const detail = sanitizeUpstreamDetail(e instanceof Error ? e.message : String(e ?? ""));
+    const refunded = await refundCall(db, ref, detail ? `upstream_failed:${detail}`.slice(0, 280) : "upstream_failed");
     return { error: refunded ? "上游调用失败，已退积分" : "上游调用失败，退款待核对",
       code: refunded ? "EVA_UPSTREAM_FAILED" : "REFUND_PENDING" };
   };
@@ -136,8 +138,8 @@ async function handlePOST(req: NextRequest) {
           if (!text.trim()) throw Error("empty_result");
           const result = await settle(text, usage);
           send("error" in result ? result : { done: true, credits: result.credits });
-        } catch {
-          send(text.trim() ? await pending("stream_interrupted", text) : await failed());
+        } catch (e) {
+          send(text.trim() ? await pending("stream_interrupted", text) : await failed(e));
         } finally {
           if (!cancelled) controller.close();
         }
@@ -151,8 +153,8 @@ async function handlePOST(req: NextRequest) {
     if (!r.text.trim()) throw Error("empty_result");
     const result = await settle(r.text, r.usage);
     return NextResponse.json(result, { status: "error" in result ? 409 : 200 });
-  } catch {
-    return NextResponse.json(await failed(), { status: 502 });
+  } catch (e) {
+    return NextResponse.json(await failed(e), { status: 502 });
   }
 }
 export const POST = privateApi(handlePOST);

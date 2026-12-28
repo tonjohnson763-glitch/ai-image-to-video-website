@@ -167,6 +167,15 @@ export function evaVideoBody(input: { prompt: string; imageBase64: string;
   // Seedance 官转 line P: first-frame aspect only "auto".
   // Kling 4.5: first_frame field, omit ratio/aspect with an image.
   if (/^seedance-2-[56]-request-line-p$/.test(upstream)) body.aspect_ratio = "auto";
+  // Official docs: line L uses reference_assets[] (single material
+  // style); lines S/J/V take first_frame_image for first-frame input.
+  if (/-line-l(-draft)?$/.test(upstream)) {
+    delete body.reference_images;
+    body.reference_assets = [{ media_type: "image", url: image, role: "reference" }];
+  } else if (/-line-(s|j|v|js)$/.test(upstream)) {
+    delete body.reference_images;
+    body.first_frame_image = image;
+  }
   if (/^kling-4\.5/.test(upstream)) {
     delete body.aspect_ratio; delete body.reference_images;
     body.first_frame = image;
