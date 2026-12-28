@@ -11,7 +11,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
 import { evaLlmPublicModels, evaImagePublicModels, evaLlmRealEnabled, evaImageRealEnabled } from "@/lib/eva-llm";
-import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified, EVA_TEST_VIDEO_SPECS, EVA_VERIFIED_VIDEO_SPECS } from "@/lib/eva";
+import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified } from "@/lib/eva";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -99,11 +99,11 @@ async function handleGET(req: Request) {
     evaGenerationOpen: evaRealEnabled(),
     evaModels: EVA_MODELS.map((m) => ({ ...m,
       enabled: evaRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaUpstreamUnavailable(m.id),
-      testSpec: EVA_VERIFIED_VIDEO_SPECS[m.id] ?? EVA_TEST_VIDEO_SPECS[m.id] ?? null })),
+      testSpec: null })),
     evaRequestOpen: evaRequestRealEnabled(),
     evaRequestModels: EVA_REQUEST_MODELS.map((m) => ({ ...m,
       enabled: evaRequestRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaRequestUpstreamUnavailable(m.id),
-      testSpec: EVA_TEST_VIDEO_SPECS[m.id] ?? null })),
+      testSpec: null })),
     evaLlmOpen: evaLlmRealEnabled(),
     evaLlmModels: evaLlmPublicModels(),
     evaImageOpen: evaImageRealEnabled(),

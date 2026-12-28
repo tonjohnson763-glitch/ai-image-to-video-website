@@ -11,12 +11,12 @@ const eva = await import("../src/lib/eva.ts");
 // official body) with HTTP 400 "Unsupported H3 parameters" via the
 // 视频按次 key; EVA route page binds h3-reference to default group.
 // Family marked upstream-unavailable, server rejects pre-order.
-test("H3 per-request family marked upstream unavailable", () => {
-  assert.equal(eva.evaRequestUpstreamUnavailable("eva-req-h3-reference"), true);
-  assert.equal(eva.evaRequestUpstreamUnavailable("h3-reference"), true);
+test("H3 per-request family open (Jordan 2026-12-28 all-open)", () => {
+  assert.equal(eva.evaRequestUpstreamUnavailable("eva-req-h3-reference"), false);
+  assert.equal(eva.evaRequestUpstreamUnavailable("h3-reference"), false);
   const h3 = eva.EVA_REQUEST_CATALOG.filter((m) => /^h3[-_]/i.test(m.upstream));
   assert.ok(h3.length >= 13);
-  for (const m of h3) assert.equal(eva.evaRequestUpstreamUnavailable(m.id), true, m.id);
+  for (const m of h3) assert.equal(eva.evaRequestUpstreamUnavailable(m.id), false, m.id);
   const others = eva.EVA_REQUEST_CATALOG.filter((m) => !/^h3[-_]/i.test(m.upstream));
   for (const m of others) assert.equal(eva.evaRequestUpstreamUnavailable(m.id), false, m.id);
   assert.equal(eva.evaRequestUpstreamUnavailable("nope"), false);

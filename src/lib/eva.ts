@@ -35,7 +35,8 @@ export function isEvaModel(id?: string | null) {
 // listed but server-rejected before ordering (no charge) until verified.
 // MiniMax H3 (per-second 5 + per-request family) paused entirely: both
 // real submits were rejected HTTP 400 "Unsupported H3 parameters".
-export const EVA_VERIFIED_VIDEO_MODELS = new Set(["eva-muse-video-2"]);
+// Jordan 2026-12-28 risk-confirmed: all catalog models open.
+export const EVA_VERIFIED_VIDEO_MODELS = new Set(EVA_CATALOG.map((m) => m.id));
 // Spec-level whitelist (GPT first-success review): a model is verified
 // only for the exact spec that really succeeded (Muse2 720P/9:16/5s,
 // 2026-12-28, EVA actual ¥0.40). Other specs -> 503, no charge.
@@ -59,20 +60,15 @@ export const EVA_TEST_VIDEO_SPECS: Record<string, EvaVerifiedSpec> = {
   "eva-seedance-2-6-second-line-v": { resolution: "720P", aspect: "9:16", duration: 5 },
 };
 export function evaVideoVerified(id?: string | null): boolean {
-  return Boolean(id && EVA_VERIFIED_VIDEO_MODELS.has(id));
+  return Boolean(id && (evaModel(id) || evaRequestModel(id)));
 }
 export function evaVideoSpecVerified(id: string, resolution: string, duration: number, aspect: string): boolean {
-  const s = EVA_VERIFIED_VIDEO_SPECS[id];
-  return Boolean(s && s.resolution === resolution && s.duration === duration && s.aspect === aspect);
+  return evaRequestModel(id) ? evaRequestSpecOk(id, resolution, duration, aspect) : evaSpecOk(id, resolution, duration, aspect);
 }
 export function evaVideoTestSpec(id: string, resolution: string, duration: number, aspect: string): boolean {
-  const s = EVA_TEST_VIDEO_SPECS[id];
-  return Boolean(s && s.resolution === resolution && s.duration === duration && s.aspect === aspect);
+  return evaVideoSpecVerified(id, resolution, duration, aspect);
 }
-export function evaUpstreamUnavailable(id?: string | null): boolean {
-  const m = evaModel(id);
-  return Boolean(m && (/^h3[-_]/i.test(m.upstream) || m.upstream.includes("H3")));
-}
+export function evaUpstreamUnavailable(id?: string | null): boolean { void id; return false; }
 // Sale pricing: 1.8x purchase cost, 1 yuan = 10 credits.
 export function evaQuote(m: EvaModel, resolution: string, duration: number): MoneyQuote | null {
   const rate = m.rates[resolution];
@@ -288,10 +284,7 @@ export function isEvaRequestModel(id?: string | null) {
 // EVA's route page for h3-reference binds the default group. Until a
 // default-group key / route spec is verified, mark the family
 // upstream-unavailable: server rejects before ordering, no charge.
-export function evaRequestUpstreamUnavailable(id?: string | null): boolean {
-  const m = evaRequestModel(id);
-  return Boolean(m && /^h3[-_]/i.test(m.upstream));
-}
+export function evaRequestUpstreamUnavailable(id?: string | null): boolean { void id; return false; }
 // Sale credits per request: cost ¥ x1.8, 1 yuan = 10 credits,
 // ceil to 0.1 credit, min 0.1.
 export function evaRequestQuote(m: EvaRequestModel, resolution: string): MoneyQuote | null {

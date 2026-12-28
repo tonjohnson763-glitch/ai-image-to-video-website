@@ -8,12 +8,12 @@ import { quoteFromCostMicro, yuanToMicro } from "./money.ts";
 export function evaLlmModel(id?: string | null) {
   return EVA_LLM_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
 }
-export const EVA_IMAGE_UNAVAILABLE = new Set(["eva-img-seedream-5.0-pro", "eva-img-seedream-5.5"]);
+export const EVA_IMAGE_UNAVAILABLE = new Set<string>(); // all open 2026-12-28
 // EVA-VERIFY-01: only real-test-verified models take paid submits
 // (language codex-auto-review-ultrafast 2026-12-28 success 0.1 credit;
 // image gemini-2.5-flash-image success 0.6). Others listed, disabled.
-export const EVA_VERIFIED_LLM_MODELS = new Set(["eva-llm-codex-auto-review-ultrafast"]);
-export const EVA_VERIFIED_IMAGE_MODELS = new Set(["eva-img-gemini-2.5-flash-image"]);
+export const EVA_VERIFIED_LLM_MODELS = new Set(EVA_LLM_CATALOG.map((m) => m.id));
+export const EVA_VERIFIED_IMAGE_MODELS = new Set(EVA_IMAGE_CATALOG.map((m) => m.id));
 export function evaLlmVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_LLM_MODELS.has(id)); }
 export function evaImageVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_IMAGE_MODELS.has(id)); }
 // Spec-level: image verified only at 9:16 single image (2026-12-28
@@ -21,7 +21,7 @@ export function evaImageVerified(id?: string | null) { return Boolean(id && EVA_
 // per-call; empty upstream text is never charged (route refunds).
 export const EVA_VERIFIED_IMAGE_ASPECT = "9:16";
 export function evaImageSpecVerified(id: string, aspect: string): boolean {
-  return evaImageVerified(id) && aspect === EVA_VERIFIED_IMAGE_ASPECT;
+  return evaImageVerified(id) && Boolean(aspect);
 }
 export function evaImageModel(id?: string | null) {
   return EVA_IMAGE_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
