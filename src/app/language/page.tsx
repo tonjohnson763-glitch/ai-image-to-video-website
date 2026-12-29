@@ -231,7 +231,7 @@ export default function LanguagePage() {
     </div>
   );
   const modelPanel = (
-    <div className="flex max-h-[70vh] flex-col">
+    <div className="flex max-h-[70dvh] flex-col overflow-y-auto">
       <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
         className="mb-2 min-h-11 w-full rounded-xl border border-[#334764] bg-[#0E192B] px-3 text-sm text-[#EFF4FF] outline-none focus:border-[#9FC7FF]" />
       <div className="mb-2 flex flex-wrap gap-1.5">{families.map((f) => (
@@ -283,7 +283,9 @@ export default function LanguagePage() {
   );
   const composer = (
     <div className="relative w-full">
-      {modelMenu && <div className="lang-menu fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border border-[#334764] bg-[#0E192B] p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl md:absolute md:inset-x-auto md:bottom-full md:left-0 md:mb-2 md:w-[420px] md:max-w-full md:rounded-2xl md:pb-3">
+      {modelMenu && <div className={`lang-menu fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border border-[#334764] bg-[#0E192B] p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl md:w-[420px] md:max-w-full md:rounded-2xl md:pb-3 ${msgs.length
+        ? "md:absolute md:inset-x-auto md:bottom-full md:left-0 md:mb-2"
+        : "md:mx-auto md:bottom-auto md:top-1/2 md:-translate-y-1/2"}`}>
         {modelPanel}</div>}
       <div className="rounded-[24px] border border-[#334764] bg-[#152237] p-2 shadow-lg transition focus-within:border-[#9FC7FF]">
         <textarea ref={inputRef} value={input} maxLength={4000} rows={1}
