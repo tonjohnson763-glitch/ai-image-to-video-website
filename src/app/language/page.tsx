@@ -39,7 +39,7 @@ function OwnedLanguage({ user, setUser }: {
   user: AuthUserInfo | null;
   setUser: (next: AuthUserInfo | null) => void;
 }) {
-  const [salesOpen, setSalesOpen] = useState(false);
+  const [salesOpen, setSalesOpen] = useState<boolean>();
   const userId = user?.id ?? null;
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeId, setActiveId] = useState<string>("");
@@ -306,9 +306,9 @@ function OwnedLanguage({ user, setUser }: {
     <div className="flex max-h-[70dvh] flex-col overflow-y-auto">
       <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
         className="mb-2 min-h-11 w-full rounded-xl border border-[#334764] bg-[#0E192B] px-3 text-base text-[#EFF4FF] outline-none focus:border-[#9FC7FF]" />
-      <div className="mb-2 flex flex-wrap gap-1.5">{families.map((f) => (
-        <button key={f} type="button" onClick={() => setFamily(f)}
-          className={`min-h-11 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#9FC7FF] text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{f}</button>))}</div>
+      <div className="mb-2 flex shrink-0 gap-1.5 overflow-x-auto py-1 md:flex-wrap">{families.map((f) => (
+        <button key={f} type="button" aria-pressed={family === f} onClick={() => setFamily(f)}
+          className={`min-h-11 shrink-0 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#9FC7FF] text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{f}</button>))}</div>
       <div className="flex min-h-11 shrink-0 items-center justify-between px-2 text-xs text-[#9FACBF]">
         <span role="status">匹配 {filtered.length} / 共 {EVA_LLM_PUBLIC.length} 个模型</span>
         <button type="button" className="min-h-11 px-2 text-blue-300 disabled:text-slate-500"
@@ -380,7 +380,7 @@ function OwnedLanguage({ user, setUser }: {
             <span className="shrink-0 text-xs text-[#9FACBF]">▾</span></button>
           <span className="min-w-0 flex-1 truncate text-xs text-[#9FACBF]">
             {model ? saleText(model) : ""}{user ? ` · 余额 ${user.credits} ⚡` : ""}
-            {!salesOpen && <span className="block">{CLOSED_NOTICE}</span>}
+            {salesOpen === false && <span className="block">{CLOSED_NOTICE}</span>}
             {input.length > 3500 ? ` · ${input.length}/4000` : ""}
           </span>
           <a href={CREDIT_SHOP_URL} className="inline-flex min-h-11 min-w-11 shrink-0 items-center text-xs text-[#9FC7FF] hover:underline">{salesOpen ? "购买积分" : "积分与兑换"}</a>
@@ -408,11 +408,11 @@ function OwnedLanguage({ user, setUser }: {
       <aside className="lang-menu absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-[#334764]">{sidebar}</aside>
     </div>}
     <section className="language-content relative flex min-w-0 flex-1 flex-col pb-[calc(60px+env(safe-area-inset-bottom))] md:pb-0">
-      <header className="relative z-20 flex items-center gap-2 border-b border-[#334764]/60 px-3 py-2">
+      <header className="relative z-20 flex flex-wrap items-center gap-2 border-b border-[#334764]/60 px-3 py-2">
         <button type="button" aria-label="历史对话" onClick={() => { if (window.innerWidth < 768) setSidebarOpen(true); else setSidebarCollapsed((v) => !v); }}
           className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-lg text-[#9FACBF] transition hover:bg-white/5 active:scale-95">☰</button>
         <span className="text-sm font-semibold">语言创作</span>
-        <div className="ml-auto"><AuthBar onSalesChange={setSalesOpen} user={user} onAuthChange={setUser} /></div>
+        <div className="ml-auto"><AuthBar compact onSalesChange={setSalesOpen} user={user} onAuthChange={setUser} /></div>
       </header>
       {modelMenu && <button type="button" aria-label="关闭模型菜单" className="fixed inset-0 z-10 cursor-default" onClick={closeModelMenu} />}
 

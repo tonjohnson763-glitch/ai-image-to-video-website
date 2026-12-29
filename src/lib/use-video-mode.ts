@@ -25,13 +25,14 @@ export function videoStatus(model: VideoModel | undefined, user: Account, data: 
   return row.enabled ? "可用" : "暂未开放";
 }
 
-export function useVideoMode(user: Account) {
+export function useVideoMode(user: Account, resolved = true) {
   const owner = user?.id ?? null;
   const key = JSON.stringify([owner, user?.emailVerified]);
   const [state, setState] = useState<{ key: string; data?: Snapshot | null }>({ key });
   // Invalidate synchronously, including A → guest → A before a response arrives.
   if (state.key !== key) setState({ key });
   useEffect(() => {
+    if (!resolved) return;
     const controller = new AbortController();
     const { signal } = controller;
     fetch("/api/mode?scope=video", { cache: "no-store", signal })
@@ -45,9 +46,10 @@ export function useVideoMode(user: Account) {
       })
       .catch(() => { if (!signal.aborted) setState({ key, data: null }); });
     return () => controller.abort();
-  }, [key, owner]);
+  }, [key, owner, resolved]);
   const data = state.key === key ? state.data : undefined;
   return {
+    snapshot: data,
     status: (model?: VideoModel) => videoStatus(model, user, data),
     canSubmit: (model?: VideoModel) => videoStatus(model, user, data) === "可用",
     row: (id: string) => data?.rows.get(id),

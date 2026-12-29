@@ -129,7 +129,8 @@ export default function Home() {
   const [modelId, setModelId] = useState("eva-muse-video-2");
   const [salesOpen, setSalesOpen] = useState(false);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
-  const videoMode = useVideoMode(user);
+  const [authResolved, setAuthResolved] = useState(false);
+  const videoMode = useVideoMode(user, authResolved);
   const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const [evaFamily, setEvaFamily] = useState("全部");
   const [evaReqFamily, setEvaReqFamily] = useState("全部");
@@ -137,13 +138,24 @@ export default function Home() {
   // 切换只换模型列表不扣费，两类各自记住上次模型。
   const [billingMode, setBillingMode] = useState<BillingMode>("second");
   const lastModelByBilling = useRef<Partial<Record<BillingMode, string>>>({});
+  const [restored, setRestored] = useState(false);
+  const preferenceKey = "video-model-v1";
+  function available(m: VideoModel) {
+    const row = videoMode.row(m.id);
+    return !m.unavailable && (!videoMode.snapshot || (!!row && !row.upstreamUnavailable));
+  }
+  function preferred(mode: BillingMode) {
+    const options = modelsForBilling(mode).filter(available);
+    return options.find(m => m.id === lastModelByBilling.current[mode])
+      ?? options.find(videoMode.canSubmit) ?? options[0];
+  }
   function pickModel(m: VideoModel) {
     setModelId(m.id);
     const spec = videoMode.row(m.id)?.testSpec;
     if (spec) { setResolution(spec.resolution); setDuration(spec.duration); setAspect(spec.aspect); return; }
     setResolution(defaultResolution(m.id));
     setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d)));
-    if (!m.aspects.includes(aspect)) setAspect("9:16");
+    if (!m.aspects.includes(aspect)) setAspect(m.aspects[0] ?? "9:16");
   }
   function switchBilling(mode: BillingMode) {
     if (mode === billingMode) return;
@@ -151,14 +163,53 @@ export default function Home() {
     if (mode === "second") setEvaFamily("全部");
     else setEvaReqFamily("全部");
     lastModelByBilling.current[billingMode] = modelId;
-    setBillingMode(mode);
-    const remembered = lastModelByBilling.current[mode];
-    const target = modelsForBilling(mode).find((m) => m.id === remembered) ?? modelsForBilling(mode)[0];
-    if (target) pickModel(target);
+    const target = preferred(mode);
+    if (target) {
+      setBillingMode(mode);
+      pickModel(target);
+    }
   }
   const [resolution, setResolution] = useState("720P");
   const selectedModel = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
-  const unavailableLabel = videoMode.status(selectedModel);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(safeStorage.getItem(preferenceKey) ?? "{}");
+      const mode = saved.mode === "request" ? "request" : "second";
+      lastModelByBilling.current = { second: saved.second, request: saved.request };
+      const model = preferred(mode);
+      if (model && saved[mode]) {
+        // Browser storage is unavailable during server rendering.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setBillingMode(mode);
+        pickModel(model);
+      }
+    } catch { /* Ignore malformed preferences. */ }
+    setRestored(true);
+    // Read browser preferences once, before persisting any selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!restored || !selectedModel) return;
+    if (!available(selectedModel)) {
+      const fallback = preferred(billingMode) ?? preferred(billingMode === "second" ? "request" : "second");
+      if (fallback) {
+        // Reconcile a removed model with the newly received server catalog.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setBillingMode(billingModeOf(fallback.id));
+        pickModel(fallback);
+      }
+      return;
+    }
+    lastModelByBilling.current[billingMode] = modelId;
+    safeStorage.setItem(preferenceKey, JSON.stringify({ mode: billingMode, ...lastModelByBilling.current }));
+    // Only catalog changes or a new selection require validation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restored, modelId, billingMode, selectedModel, videoMode.snapshot]);
+
+  const ready = restored && authResolved && videoMode.snapshot !== undefined;
+  const priced = ready && !!selectedModel && available(selectedModel) && !!videoMode.row(modelId);
+  const unavailableLabel = ready ? videoMode.status(selectedModel) : "配置加载中";
   const selectedEnabled = videoMode.canSubmit(selectedModel);
   const flSupported = Boolean(selectedModel?.supportsFirstLastFrame);
 
@@ -240,7 +291,6 @@ export default function Home() {
     } catch { /* 网络抖动保留现有列表 */ }
   }, [setHistory]);
 
-  const [authResolved, setAuthResolved] = useState(false);
   const accountEpoch = useRef(0);
   const handleAuthChange = useCallback((next: AuthUserInfo | null) => {
     if (userRef.current?.id !== next?.id) {
@@ -325,7 +375,7 @@ export default function Home() {
     setDuration(Math.min(30, Math.max(4, item.duration || 10)));
     setAspect(item.aspect || "9:16");
     const hotModel = item.modelId && ALL_VIDEO_MODELS.some((m) => m.id === item.modelId) ? ALL_VIDEO_MODELS.find((m) => m.id === item.modelId) : undefined;
-    if (hotModel && !hotModel.unavailable) { pickModel(hotModel); setBillingMode(billingModeOf(hotModel.id)); setError(null); }
+    if (hotModel && available(hotModel)) { pickModel(hotModel); setBillingMode(billingModeOf(hotModel.id)); setError(null); }
     else if (item.modelId) setError("该热门提示词的原模型暂不可用，请重新选择模型（不会自动换模型）");
     else setError(null);
     document
@@ -585,9 +635,10 @@ export default function Home() {
     : !imageFile ? "请先上传图片" : "已就绪，点生成开始";
 
   const batchCost = batchPrice(quote(modelId, duration, resolution), count);
-  const totalQuote = batchCost.total;
+  const totalQuote = priced ? batchCost.total : "—";
+  const priceLabel = priced ? batchCost.label : "—";
   const displayName = selectedModel ? canvasModelName(selectedModel) : modelId;
-  const pickerLabel = selectedModel?.name.startsWith("HappyWan") && selectedModel.resolutions?.length === 1
+  const pickerLabel = priced && selectedModel?.name.startsWith("HappyWan") && selectedModel.resolutions?.length === 1
     ? displayName + " · " + quote(modelId, duration, resolution) + "积分"
     : displayName;
   const familyFilter = billingMode === "second" ? evaFamily : evaReqFamily;
@@ -604,19 +655,19 @@ export default function Home() {
   return (
     <main className="min-h-screen bg-[#080D18] text-slate-100">
       {/* 顶栏：项目名 / 模式 / 额度 / 账号（LibTV 式：左项目、右积分与头像） */}
-      <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-[#22304D] bg-[#080D18]/90 px-4 backdrop-blur md:h-16 md:px-6 lg:px-8">
+      <header className="relative z-40 flex flex-wrap min-h-14 items-center justify-between gap-2 border-b border-[#22304D] bg-[#080D18] px-3 py-2 md:min-h-16 md:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-lg font-black text-white">K</span>
           <div>
             <h1 className="truncate text-[15px] font-semibold leading-tight md:text-lg">视频生成</h1>
-            <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台 · {salesOpen ? "购买积分，兑换码回本站兑换" : CLOSED_NOTICE}</p>
+            <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台</p>
           </div>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-          <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${!selectedEnabled ? "bg-[#2563EB]/20 text-blue-300" : "bg-emerald-500/20 text-emerald-300"}`}>
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:justify-between">
+          <span className={`hidden rounded-full px-3 py-1 text-xs font-medium xl:inline-flex ${!selectedEnabled ? "bg-[#2563EB]/20 text-blue-300" : "bg-emerald-500/20 text-emerald-300"}`}>
             {selectedEnabled
-              ? `真实模式 · ${displayName} · ${resolution} · ${batchCost.label}`
-              : <>{displayName} · {resolution} · {unavailableLabel} · {batchCost.label}</>}
+              ? `真实模式 · ${displayName} · ${resolution} · ${priceLabel}`
+              : <>{displayName} · {resolution} · {unavailableLabel} · {priceLabel}</>}
           </span>
           {(selectedProvider === "seedance" || selectedProvider === "kling") && !selectedEnabled && (
             <span className="text-xs text-slate-200">仅演示 · 今日剩余 {remaining} / {DAILY_LIMIT} 次</span>
@@ -625,7 +676,7 @@ export default function Home() {
             className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-emerald-400 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300 sm:px-4">
             {salesOpen ? "购买积分" : "积分与兑换"}
           </a>
-          {user && <button type="button" onClick={async()=>{
+          {user && <button type="button" className="min-h-11 min-w-11 text-sm" onClick={async()=>{
             const code=window.prompt("输入一次性积分兑换码（1 元 = 10 积分）");
             if(!code) return;
             try {
@@ -637,7 +688,7 @@ export default function Home() {
               setToast({msg:"兑换已确认",kind:"info"});
             } catch {setToast({msg:"请用相同兑换码重试",kind:"error"});}
           }}>兑换</button>}
-          <AuthBar onSalesChange={setSalesOpen} user={user} onAuthChange={handleAuthChange} />
+          <AuthBar compact onSalesChange={setSalesOpen} user={user} onAuthChange={handleAuthChange} />
         </div>
       </header>
 
@@ -724,10 +775,10 @@ export default function Home() {
           {openPanel === "model" && (
             <div id="video-picker" role="region" aria-label="选择视频模型"
               className="video-picker fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:bottom-auto lg:top-1/2 lg:-translate-y-1/2 lg:max-h-[70dvh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
-              <div className="flex items-center gap-2 rounded-xl bg-black/30 px-3">
+              <div className="flex shrink-0 items-center gap-2 rounded-xl bg-black/30 px-3">
                 <span aria-hidden="true" className="text-slate-400">⌕</span>
                 <input value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
-                  className="min-h-11 w-full bg-transparent text-sm outline-none placeholder:text-[#8FA3C0]" />
+                  className="min-h-11 min-w-0 w-full bg-transparent text-sm outline-none placeholder:text-[#8FA3C0]" />
                 <button type="button" onClick={() => setOpenPanel(null)} aria-label="关闭模型选择" className="min-h-11 px-2 text-slate-400 hover:text-white">✕</button>
               </div>
               <div className="mt-2 flex shrink-0 gap-1 lg:hidden" role="group" aria-label="模型计费方式">
@@ -739,23 +790,23 @@ export default function Home() {
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-[#8FA3C0]">
+              <p className="mt-2 shrink-0 text-xs text-[#8FA3C0]">
                 {billingMode === "second" && (<>EVA API 视频项目（按秒 · {EVA_MODELS.length} 个）</>)}
                 {billingMode === "request" && (<>EVA API 视频项目（按次 · {EVA_REQUEST_MODELS.length} 个）</>)} · 本栏共 {modelsForBilling(billingMode).length} 项 · 1 元 = 10 积分
               </p>
-              <div className="mt-2 flex shrink-0 gap-1.5 overflow-x-auto whitespace-nowrap lg:flex-wrap">
+              <div className="mt-2 flex shrink-0 gap-1.5 overflow-x-auto whitespace-nowrap py-1 lg:flex-wrap">
                 {familyOptions.map((f) => (
-                  <button key={f} type="button" onClick={() => setFamilyFilter(f)}
-                    className={`min-h-11 rounded-full px-3 py-1.5 text-[13px] ${familyFilter === f ? "bg-[#2563EB] font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{f}</button>
+                  <button key={f} type="button" aria-pressed={familyFilter === f} onClick={() => setFamilyFilter(f)}
+                    className={`min-h-11 shrink-0 rounded-full px-3 py-1.5 text-[13px] ${familyFilter === f ? "bg-[#2563EB] font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{f}</button>
                 ))}
               </div>
               <div className="mt-2 grid min-h-28 flex-1 auto-rows-max grid-cols-1 gap-1 overflow-y-auto pr-1">
                 {visibleModels.map((m) => (
-                  <button key={m.id} type="button" disabled={m.unavailable} onClick={() => { pickModel(m); setOpenPanel(null); }}
-                    className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${m.unavailable ? "cursor-not-allowed opacity-40" : modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
+                  <button key={m.id} type="button" disabled={!available(m)} onClick={() => { pickModel(m); setOpenPanel(null); }}
+                    className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${!available(m) ? "cursor-not-allowed opacity-40" : modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-100">{canvasModelName(m)}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {m.resolutions?.length === 1 && m.name.endsWith(m.resolutions[0]) ? "" : `${m.resolutions?.join("/") ?? ""} · `}{!m.unavailable && `${videoStartingPrice(m)} · `}{videoMode.status(m)}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
+                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {m.resolutions?.length === 1 && m.name.endsWith(m.resolutions[0]) ? "" : `${m.resolutions?.join("/") ?? ""} · `}{ready && videoMode.row(m.id) && available(m) && `${m.provider === "eva" ? videoStartingPrice(m) : quote(m.id, 5) + "积分/次"} · `}{videoMode.status(m)}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>
@@ -791,7 +842,7 @@ export default function Home() {
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {(selectedModel?.aspects ?? []).slice(6).map((a) => (
                     <button key={a} type="button" onClick={() => setAspect(a)}
-                      className={`min-h-11 rounded-full px-3 py-1.5 text-[13px] ${aspect === a ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{a === "adaptive" ? ASPECT_LABELS[a] : a}</button>
+                      className={`min-h-11 shrink-0 rounded-full px-3 py-1.5 text-[13px] ${aspect === a ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{a === "adaptive" ? ASPECT_LABELS[a] : a}</button>
                   ))}
                 </div>
               )}
@@ -799,10 +850,10 @@ export default function Home() {
               <div className="mt-2 flex flex-wrap gap-2">
                 {resolutionOptions(modelId, duration).map((o) => (
                   <button key={o.resolution} type="button" disabled={!o.enabled}
-                    title={o.enabled ? `${o.resolution} · ${o.credits}积分` : `${o.resolution} 未接入/不支持`}
+                    title={o.enabled ? `${o.resolution} · ${priced && videoMode.row(o.modelId) ? quote(o.modelId, duration, o.resolution) : "—"}积分` : `${o.resolution} 未接入/不支持`}
                     onClick={() => { setModelId(o.modelId); setResolution(o.resolution); }}
                     className={`min-h-11 flex-1 rounded-xl px-3 py-2.5 text-sm ${!o.enabled ? "cursor-not-allowed bg-white/5 text-slate-600 line-through" : resolution === o.resolution ? "bg-white/15 font-semibold text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>
-                    {o.resolution}{o.enabled ? <span className="ml-1 text-xs text-sky-300">✦{o.credits}</span> : ""}
+                    {o.resolution}{o.enabled ? <span className="ml-1 text-xs text-sky-300">✦{priced && videoMode.row(o.modelId) ? quote(o.modelId, duration, o.resolution) : "—"}</span> : ""}
                   </button>
                 ))}
               </div>
@@ -818,7 +869,7 @@ export default function Home() {
                     className={`min-h-11 rounded-xl py-2.5 text-sm ${count === n ? "bg-white/15 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>{n}</button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-[#8FA3C0]">逐条完成后再提交下一条，离开页面将停止后续提交。每条独立扣费。{batchCost.label}</p>
+              <p className="mt-2 text-xs text-[#8FA3C0]">逐条完成后再提交下一条，离开页面将停止后续提交。每条独立扣费。{priceLabel}</p>
             </div>
           )}
           {openPanel === "duration" && (
@@ -843,7 +894,7 @@ export default function Home() {
                 <p className="mt-2 text-sm text-slate-300">该模型固定 {selectedModel?.maxDurationSec ?? 5} 秒</p>
               )}
               <button type="button" onClick={() => setOpenPanel(null)} className="mt-3 min-h-11 w-full rounded-xl bg-[#2563EB] py-2.5 text-sm font-semibold text-white">确定 · {duration} 秒</button>
-              <p className="mt-2 text-xs text-[#8FA3C0]">{billingMode === "second" ? `按秒计费 · 本次约 ${quote(modelId, duration, resolution)} 积分/条` : `按次计费时长不加价 · 本次 ${quote(modelId, duration, resolution)} 积分/条`}</p>
+              <p className="mt-2 text-xs text-[#8FA3C0]">{billingMode === "second" ? `按秒计费 · 本次约 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条` : `按次计费时长不加价 · 本次 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条`}</p>
             </div>
           )}
           {openPanel === "effect" && (
@@ -943,11 +994,11 @@ export default function Home() {
               onClick={() => togglePanel("at")}
               className="flex min-h-11 min-w-11 items-center justify-center rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">@</button>
             <span className="ml-auto flex items-center gap-2 text-sm text-slate-200" aria-live="polite" title="本次消耗积分">
-              <span className="text-sky-300">✦</span>{batchCost.label}
+              <span className="text-sky-300">✦</span>{priceLabel}
               {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">{unavailableLabel}</span>}
             </span>
             <button type="button" onClick={handleGenerate} aria-busy={generating || preparing} aria-label="生成视频"
-              disabled={generating || preparing}
+              disabled={generating || preparing || !priced}
               title={selectedEnabled ? "生成视频" : unavailableLabel}
               className={`flex min-h-12 flex-1 shrink-0 items-center justify-center gap-1 rounded-full px-5 text-[15px] font-semibold transition active:scale-[0.98] sm:flex-none ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white hover:bg-[#3B82F6]"}`}>
               {preparing ? "处理图片…" : generating ? "生成中…" : selectedEnabled ? `生成视频 · ${totalQuote} 积分` : `${unavailableLabel} · ${totalQuote} 积分`}
@@ -1021,7 +1072,7 @@ export default function Home() {
           <dl className="mt-3 grid grid-cols-2 gap-2 text-xs text-[#A9BCD6]">
             <div className="rounded-xl bg-black/25 px-3 py-2">计费方式<br /><b className="text-sm text-slate-100">{billingMode === "second" ? "按秒生成" : "按次生成"}</b></div>
             <div className="rounded-xl bg-black/25 px-3 py-2">本次消耗<br /><b className="text-sm text-sky-300">✦ {totalQuote} 积分</b>{count > 1 ? `（${count} 条）` : ""}</div>
-            <div className="rounded-xl bg-black/25 px-3 py-2">余额<br /><b className="text-sm text-slate-100">{user ? `${user.credits} 积分` : "登录后查看"}</b></div>
+            <div className="rounded-xl bg-black/25 px-3 py-2">余额<br /><b className="text-sm text-slate-100">{!authResolved ? "—" : user ? `${user.credits} 积分` : "登录后查看"}</b></div>
             <div className="rounded-xl bg-black/25 px-3 py-2">状态<br /><b className="text-sm text-slate-100">{statusText}</b></div>
           </dl>
           <a href="#my-projects" className="mt-3 flex min-h-11 items-center justify-center rounded-xl bg-white/5 text-sm text-blue-300 hover:bg-white/10">最近生成 ↓</a>
@@ -1099,15 +1150,15 @@ export default function Home() {
       </section>
 
       {/* 历史记录 */}
-      <section className="mx-auto max-w-[1120px] px-4 pb-10 md:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1120px] px-4 pb-40 lg:pb-10 md:px-6 lg:px-8">
         <div className="rounded-3xl border border-[#22304D] bg-[#0E1626] p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h2 id="my-projects" className="scroll-mt-20 text-lg font-semibold">{user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
-            {!user && history.length > 0 && (
+            <h2 id="my-projects" className="scroll-mt-20 text-lg font-semibold">{!authResolved ? "我的项目" : user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
+            {authResolved && !user && history.length > 0 && (
               <button type="button" onClick={() => { setHistory([]); safeStorage.removeItem(HISTORY_KEY); }} className="text-xs text-[#A9BCD6] hover:text-red-300">清空记录</button>
             )}
           </div>
-          {history.length === 0 ? (
+          {!authResolved ? <p>加载中…</p> : history.length === 0 ? (
             <p className="text-sm text-[#A9BCD6]">{user ? "暂无云端记录，生成完成后保存在这里，换设备登录也能看。" : "暂无记录。登录账号后记录保存在云端，换设备也能看。"}</p>
           ) : (
             <ul className="space-y-3">
@@ -1148,10 +1199,10 @@ export default function Home() {
             </ul>
           </details>
         </div>
-        <footer className="mt-6 text-center text-xs leading-relaxed text-slate-600">
-          Seedance 2.5 720P · 90积分/次 · 1080P 126 · 2K 144 · 4K 180积分/次 · 1 元 = 10 积分 ·{" "}
-          <a href={CREDIT_SHOP_URL} className="text-blue-400 hover:underline">{salesOpen ? "购买积分" : "积分与兑换"}</a>
-          {salesOpen ? "，付款后凭兑换码回本站兑换" : CLOSED_NOTICE}
+        <footer className="mt-6 text-center text-xs leading-relaxed text-slate-400">
+          费用随模型和规格变化，请在生成前确认积分与可用状态 ·{" "}
+          <a href={CREDIT_SHOP_URL} className="inline-flex min-h-11 items-center text-blue-400 hover:underline">{salesOpen ? "购买积分" : "积分与兑换"}</a>
+          {!authResolved ? null : salesOpen ? "，付款后凭兑换码回本站兑换" : CLOSED_NOTICE}
         </footer>
       </section>
       {/* 手机单手：底部常驻生成栏（避开底部导航与安全区） */}
@@ -1164,7 +1215,7 @@ export default function Home() {
         </button>
         <button type="button" className="min-h-11 min-w-11 rounded-xl bg-white/5 text-sm"
           onClick={() => document.getElementById("prompt-input")?.scrollIntoView({ block: "center" })}>编辑</button>
-        <button type="button" onClick={handleGenerate} disabled={generating || preparing} aria-busy={generating || preparing}
+        <button type="button" onClick={handleGenerate} disabled={generating || preparing || !priced} aria-busy={generating || preparing}
           className={`min-h-12 shrink-0 rounded-xl px-3 text-sm font-semibold ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white active:scale-[0.98]"}`}>
           {preparing ? "处理图片…" : generating ? batchLabel || "生成中…" : (
             <>{!selectedEnabled ? unavailableLabel : count > 1 ? "生成 " + count + " 条" : "生成"}<span className="block text-xs">共 {totalQuote} 积分</span></>

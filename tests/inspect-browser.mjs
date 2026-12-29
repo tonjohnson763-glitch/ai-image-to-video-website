@@ -48,6 +48,7 @@ try {
         mode = route;
         return;
       }
+      if (!signedIn && url.pathname === "/api/auth/me") return route.fulfill({ json: { user: null } });
       if (signedIn && url.pathname === "/api/auth/me")
         return route.fulfill({ json: { user: { id: "local", email: "test@example.com", emailVerified: true, credits: 200 } } });
       if (url.pathname === "/api/auth/login") {
@@ -210,6 +211,17 @@ try {
       await request.click();
       const search = page.getByLabel("搜索模型", { exact: true });
       await search.fill("线路 D");
+      assert.match(await button("生成视频").innerText(), /—/);
+      assert.equal(await button("登录").count(), 0);
+      await mode.fulfill({
+        json: {
+          videoUserId: "local", evaModels: [{ id: "eva-muse-video-2", enabled: true }],
+          videoModels: [],
+          evaRequestModels: [
+            "eva-req-seedance-2-0-request-line-d", "eva-req-happywan-720p", "eva-req-h3-30s-portrait",
+          ].map(id => ({ id, enabled: true })),
+        },
+      });
       await shot("video");
       await page
         .locator("#video-picker button")
@@ -233,12 +245,6 @@ try {
       await button("选择生成数量").click();
       await button("2").click();
       const summary = page.locator('[title="本次消耗积分"]');
-      await mode.fulfill({
-        json: {
-          videoUserId: "local", evaModels: [], videoModels: [],
-          evaRequestModels: [{ id: "eva-req-happywan-720p", enabled: true }],
-        },
-      });
       await page
         .getByText(/真实模式/)
         .first()
@@ -258,6 +264,11 @@ try {
         .click();
       await page.getByText(/H3 系列曾出现参数提交失败/).waitFor();
       await shot("h3");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.getByText(/H3 系列曾出现参数提交失败/).waitFor();
+      assert.equal(await request.getAttribute("aria-selected"), "true");
+      assert.match(await button("生成视频").innerText(), /—/);
+      await page.locator("footer a").click({ trial: true });
       await go("/language");
       await button("切换模型").click();
       await search.fill("gpt");
