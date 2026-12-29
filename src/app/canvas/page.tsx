@@ -652,6 +652,7 @@ const image = inputs.find((n) => n.kind === "image" && n.data.imageDataUrl)
 ?? nodes.find((n) => n.kind === "image" && n.data.imageDataUrl);
 // 真首尾帧：支持的模型连第二张图片节点即作尾帧（双图输入）。
 const flModel = ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id));
+if (flModel?.unavailable) { updateNode(node.id, { error: "该模型暂不可用，请重新选择模型（不会自动换模型）"}, "none"); return;}
 const lastImage = flModel?.supportsFirstLastFrame
 ? inputs.filter((n) => n.kind === "image" && n.data.imageDataUrl && n.id !== image?.id)[0]
 : undefined;
@@ -1156,7 +1157,7 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 </optgroup>
 <optgroup label="EVA API 按次（已开放）">
 {EVA_REQUEST_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/条起</option>
+<option key={m.id} value={m.id} disabled={m.unavailable}>{m.name} · {m.unavailable? "暂不可用": `${m.credits5s}积分/条起`}</option>
 ))}
 </optgroup>
 </>)}
@@ -1206,10 +1207,10 @@ className="min-h-11 rounded-full bg-slate-800 px-3 py-1.5 text-sm outline-none" 
 </div>
 )}
 <button type="button"
-disabled={node.data.status === "queued" || node.data.status === "processing"}
+disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true}
 onClick={() => void generateVideo(node)}
 className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
-{node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
+{ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
 </button>
 </>
 )}

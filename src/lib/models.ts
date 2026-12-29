@@ -12,7 +12,7 @@ export interface VideoModel {
   billing?: "second" | "request"; creditsByResolution?: Record<string, number>;
   resolution?: string; creditsPerSecondByResolution?: Record<string, number>;
   maxDuration: string; audio: boolean; supportsFirstLastFrame?: boolean;
-  minDuration: number; maxDurationSec: number; aspects: string[];
+  minDuration: number; maxDurationSec: number; aspects: string[]; unavailable?: boolean;
 }
 // Seedance 2.5 (per-request): any whole second 4-30, price per request
 // does NOT change with duration. Expanded aspect ratios incl. adaptive.
@@ -118,7 +118,7 @@ export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
     credits5s: byRes[res], creditsByResolution: byRes,
     resolution: res, resolutions: Object.keys(m.prices),
     maxDuration: `${m.minDuration}–${m.maxDurationSec} 秒`, audio: false,
-    minDuration: m.minDuration, maxDurationSec: m.maxDurationSec, aspects: VIDEO_ASPECTS,
+    minDuration: m.minDuration, maxDurationSec: m.maxDurationSec, aspects: VIDEO_ASPECTS, unavailable: m.unavailable === true,
   };
 });
 export const ALL_VIDEO_MODELS: VideoModel[] = [...VIDEO_MODELS, ...EVA_MODELS, ...EVA_REQUEST_MODELS];
