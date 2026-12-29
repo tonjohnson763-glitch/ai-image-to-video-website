@@ -33,7 +33,7 @@ test("one busy gate covers both buttons; submission keeps quote, owner and batch
     assert.ok(page.includes(token), token);
 });
 test("mobile picker stays in viewport and has working billing and edit actions", () => {
-  assert.match(page, /id="video-picker"[^>]+fixed inset-x-2[^>]+lg:absolute/);
+  assert.match(page, /id="video-picker"[^>]+fixed inset-x-2[^>]+lg:bottom-auto lg:top-1\/2/);
   assert.match(page, /onClick=\{\(\) => switchBilling\(mode\)\}/);
   assert.match(page, /prompt-input"\)\?\.scrollIntoView/);
   assert.match(page, /共 \{totalQuote\} 积分/);

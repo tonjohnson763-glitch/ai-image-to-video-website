@@ -771,7 +771,7 @@ export default function Home() {
           {/* 弹窗层 */}
           {openPanel === "model" && (
             <div id="video-picker" role="region" aria-label="选择视频模型"
-              className="fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:absolute lg:inset-x-auto lg:bottom-[76px] lg:left-3 lg:mx-0 lg:max-h-[70vh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
+              className="fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:bottom-auto lg:top-1/2 lg:-translate-y-1/2 lg:max-h-[70dvh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
               <div className="flex items-center gap-2 rounded-xl bg-black/30 px-3">
                 <span aria-hidden="true" className="text-slate-400">⌕</span>
                 <input value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
