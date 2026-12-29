@@ -124,7 +124,7 @@ test("video status distinguishes identity, readiness, pause, failure and demo", 
 test("HappyWan single-tier names and prices remain distinct", () => {
   for (const [id, prefix, cost] of [["happywan-720", "WAN", 150], ["eva-req-happywan-720p", "EVA", 81]]) {
     const m = models.ALL_VIDEO_MODELS.find(m => m.id === id);
-    assert.ok(models.canvasModelName(m).startsWith("[" + prefix + "] HappyWan"));
+    assert.ok(models.canvasModelName(m).startsWith("[" + prefix + "] PVA HappyWan"));
     assert.ok(models.videoStartingPrice(m).startsWith(cost + "积分"));
   }
 });
