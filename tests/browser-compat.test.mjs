@@ -30,3 +30,8 @@ test("global compat layer present", () => {
   assert.ok(layout.includes("viewportFit"));
   assert.ok(layout.includes("InAppBrowserHint"));
 });
+test("page-enter animation keeps fixed bars in viewport", () => {
+  const keyframes = globals.match(/@keyframes hm-page-in \{[^}]*\}[^}]*\}/)?.[0] ?? "";
+  assert.ok(keyframes.length > 0);
+  assert.ok(!keyframes.includes("transform"), "hm-page-in must not retain transform on main");
+});

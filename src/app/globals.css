@@ -60,9 +60,12 @@ button:focus-visible, a:focus-visible {
 }
 @keyframes hm-ripple { to { transform: scale(2.2); opacity: 0; } }
 .hm-page-enter { animation: hm-page-in 320ms ease-out both; }
+/* Opacity only: a retained transform on <main> (animation fill both) makes
+   it the containing block for position:fixed descendants, pushing the
+   mobile bottom bar and model picker to the page bottom offscreen. */
 @keyframes hm-page-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .hm-nav-item { position: relative; }
 .hm-nav-item::after {
