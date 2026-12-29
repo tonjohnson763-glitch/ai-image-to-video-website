@@ -126,6 +126,7 @@ export default function LanguagePage() {
   }
   function pickModel(id: string) {
     setModelId(id); setRecent((r) => touchRecent(r, id)); setModelMenu(false);
+    setQuery(""); setFamily("全部");
   }
   async function copyText(text: string, mark: string) {
     try { await navigator.clipboard.writeText(text); setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); } catch { /* ignore */ }
@@ -236,12 +237,17 @@ export default function LanguagePage() {
       <div className="mb-2 flex flex-wrap gap-1.5">{families.map((f) => (
         <button key={f} type="button" onClick={() => setFamily(f)}
           className={`min-h-11 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#9FC7FF] text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{f}</button>))}</div>
+      <div className="flex min-h-11 shrink-0 items-center justify-between px-2 text-xs text-[#9FACBF]">
+        <span role="status">匹配 {filtered.length} / 共 {EVA_LLM_PUBLIC.length} 个模型</span>
+        <button type="button" className="min-h-11 px-2 text-blue-300 disabled:text-slate-500"
+          disabled={!query && family === "全部"} onClick={() => { setQuery(""); setFamily("全部"); }}>清空筛选</button>
+      </div>
       <div className="overflow-y-auto pr-1">
-        {!query && favorites.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">收藏</p>
+        {!query.trim() && family === "全部" && favorites.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">收藏</p>
           {favorites.map(byId).filter(Boolean).map((m) => modelRow(m!))}</>}
-        {!query && recent.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">最近使用</p>
+        {!query.trim() && family === "全部" && recent.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">最近使用</p>
           {recent.map(byId).filter(Boolean).map((m) => modelRow(m!))}</>}
-        <p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">全部模型（{EVA_LLM_PUBLIC.length}）</p>
+        <p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">{query.trim() || family !== "全部" ? "搜索结果" : "全部模型"}</p>
         {filtered.map(modelRow)}
         {filtered.length === 0 && <p className="px-3 py-4 text-sm text-[#9FACBF]">没有匹配的模型</p>}
       </div>
