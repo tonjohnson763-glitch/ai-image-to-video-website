@@ -7,7 +7,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-6-second-line-l",
   "upstream": "seedance-2-6-second-line-l",
-  "name": "PVA Seedance 2.6 线路L",
+  "name": "Seedance 2.6 线路L",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -20,7 +20,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-6-second-line-j",
   "upstream": "seedance-2-6-second-line-j",
-  "name": "PVA Seedance 2.6 线路J",
+  "name": "Seedance 2.6 线路J",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -33,7 +33,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-6-second-line-v",
   "upstream": "seedance-2-6-second-line-v",
-  "name": "PVA Seedance 2.6 官转V",
+  "name": "Seedance 2.6 官转V",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -46,7 +46,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-6-flash-second-line-js",
   "upstream": "seedance-2-6-flash-second-line-js",
-  "name": "PVA Seedance 2.6 Flash JS",
+  "name": "Seedance 2.6 Flash JS",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -58,7 +58,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-6-flash-second-line-l",
   "upstream": "seedance-2-6-flash-second-line-l",
-  "name": "PVA Seedance 2.6 Flash L",
+  "name": "Seedance 2.6 Flash L",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -70,7 +70,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-6-flash-second-line-j",
   "upstream": "seedance-2-6-flash-second-line-j",
-  "name": "PVA Seedance 2.6 Flash J",
+  "name": "Seedance 2.6 Flash J",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -83,7 +83,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-6-flash-second-line-v",
   "upstream": "seedance-2-6-flash-second-line-v",
-  "name": "PVA Seedance 2.6 Flash 官转V",
+  "name": "Seedance 2.6 Flash 官转V",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -96,7 +96,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-5-second-line-v",
   "upstream": "seedance-2-5-second-line-v",
-  "name": "PVA Seedance 2.5 官转V",
+  "name": "Seedance 2.5 官转V",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -110,7 +110,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-5-second-line-l",
   "upstream": "seedance-2-5-second-line-l",
-  "name": "PVA Seedance 2.5 线路L",
+  "name": "Seedance 2.5 线路L",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -124,7 +124,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-5-second-line-j",
   "upstream": "seedance-2-5-second-line-j",
-  "name": "PVA Seedance 2.5 线路J",
+  "name": "Seedance 2.5 线路J",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -138,7 +138,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-5-second-line-js",
   "upstream": "seedance-2-5-second-line-js",
-  "name": "PVA Seedance 2.5 线路JS",
+  "name": "Seedance 2.5 线路JS",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -152,7 +152,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-5-second-line-l-draft",
   "upstream": "seedance-2-5-second-line-l-draft",
-  "name": "PVA Seedance 2.5 Draft L",
+  "name": "Seedance 2.5 Draft L",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -164,7 +164,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-5-flash-second-line-v",
   "upstream": "seedance-2-5-flash-second-line-v",
-  "name": "PVA Seedance 2.5 Flash 官转V",
+  "name": "Seedance 2.5 Flash 官转V",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -176,7 +176,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-5-flash-second-line-j",
   "upstream": "seedance-2-5-flash-second-line-j",
-  "name": "PVA Seedance 2.5 Flash J",
+  "name": "Seedance 2.5 Flash J",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -188,7 +188,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-5-flash-second-line-l",
   "upstream": "seedance-2-5-flash-second-line-l",
-  "name": "PVA Seedance 2.5 Flash L",
+  "name": "Seedance 2.5 Flash L",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -199,7 +199,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-5-flash-second-line-js",
   "upstream": "seedance-2-5-flash-second-line-js",
-  "name": "PVA Seedance 2.5 Flash JS",
+  "name": "Seedance 2.5 Flash JS",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -211,7 +211,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-0-second-line-j",
   "upstream": "seedance-2-0-second-line-j",
-  "name": "PVA Seedance 2.0 线路J",
+  "name": "Seedance 2.0 线路J",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -225,7 +225,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-0-second-line-l",
   "upstream": "seedance-2-0-second-line-l",
-  "name": "PVA Seedance 2.0 线路L",
+  "name": "Seedance 2.0 线路L",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -239,7 +239,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-0-second-line-v",
   "upstream": "seedance-2-0-second-line-v",
-  "name": "PVA Seedance 2.0 官转V",
+  "name": "Seedance 2.0 官转V",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -253,7 +253,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-0-fast-second-line-l",
   "upstream": "seedance-2-0-fast-second-line-l",
-  "name": "PVA Seedance 2.0 Fast L",
+  "name": "Seedance 2.0 Fast L",
   "family": "Seedance",
   "minDuration": 5,
   "maxDurationSec": 15,
@@ -265,7 +265,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-0-fast-second-line-j",
   "upstream": "seedance-2-0-fast-second-line-j",
-  "name": "PVA Seedance 2.0 Fast J",
+  "name": "Seedance 2.0 Fast J",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -277,7 +277,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-0-fast-second-line-v",
   "upstream": "seedance-2-0-fast-second-line-v",
-  "name": "PVA Seedance 2.0 Fast 官转V",
+  "name": "Seedance 2.0 Fast 官转V",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -289,7 +289,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-0-mini-second-line-l",
   "upstream": "seedance-2-0-mini-second-line-l",
-  "name": "PVA Seedance 2.0 Mini L",
+  "name": "Seedance 2.0 Mini L",
   "family": "Seedance",
   "minDuration": 5,
   "maxDurationSec": 15,
@@ -301,7 +301,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-0-mini-second-line-v",
   "upstream": "seedance-2-0-mini-second-line-v",
-  "name": "PVA Seedance 2.0 Mini 官转V",
+  "name": "Seedance 2.0 Mini 官转V",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -313,7 +313,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-seedance-2-0-mini-second-special",
   "upstream": "seedance-2-0-mini-second-special",
-  "name": "PVA Seedance 2.0 Mini 特价",
+  "name": "Seedance 2.0 Mini 特价",
   "family": "Seedance",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -325,7 +325,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-muse-video-2",
   "upstream": "muse-video-2",
-  "name": "PVA Muse 2",
+  "name": "Muse 2",
   "family": "Muse",
   "minDuration": 5,
   "maxDurationSec": 30,
@@ -338,7 +338,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-muse-video-v2-720p",
   "upstream": "muse-video-v2-720p",
-  "name": "PVA Muse 2 720P长时",
+  "name": "Muse 2 720P长时",
   "family": "Muse",
   "minDuration": 5,
   "maxDurationSec": 60,
@@ -349,7 +349,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-muse-video-v2-1080p",
   "upstream": "muse-video-v2-1080p",
-  "name": "PVA Muse 2 1080P长时",
+  "name": "Muse 2 1080P长时",
   "family": "Muse",
   "minDuration": 5,
   "maxDurationSec": 60,
@@ -360,7 +360,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-muse-video-2-0-l",
   "upstream": "muse-video-2.0-L",
-  "name": "PVA Muse 2.0 稳定版",
+  "name": "Muse 2.0 稳定版",
   "family": "Muse",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -371,7 +371,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-muse-video-2-0-edit-l",
   "upstream": "muse-video-2.0-edit-L",
-  "name": "PVA Muse 2.0 编辑版",
+  "name": "Muse 2.0 编辑版",
   "family": "Muse",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -382,7 +382,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-muse-video-2-0-extend-l",
   "upstream": "muse-video-2.0-extend-L",
-  "name": "PVA Muse 2.0 续写版",
+  "name": "Muse 2.0 续写版",
   "family": "Muse",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -393,7 +393,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-h3-full",
   "upstream": "H3满血版",
-  "name": "PVA MiniMax H3 满血",
+  "name": "MiniMax H3 满血",
   "family": "海螺H3",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -406,7 +406,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-h3-video-prism",
   "upstream": "h3-video-prism",
-  "name": "PVA MiniMax H3 多参考",
+  "name": "MiniMax H3 多参考",
   "family": "海螺H3",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -419,7 +419,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-h3-video-frames",
   "upstream": "h3-video-frames",
-  "name": "PVA MiniMax H3 首尾帧",
+  "name": "MiniMax H3 首尾帧",
   "family": "海螺H3",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -432,7 +432,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-h3-video-flex",
   "upstream": "h3-video-flex",
-  "name": "PVA MiniMax H3 弹性",
+  "name": "MiniMax H3 弹性",
   "family": "海螺H3",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -445,7 +445,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-h3-video",
   "upstream": "h3-video",
-  "name": "PVA MiniMax H3 通用",
+  "name": "MiniMax H3 通用",
   "family": "海螺H3",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -458,7 +458,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-happywan-prime",
   "upstream": "happywan-prime",
-  "name": "PVA HappyWan Prime",
+  "name": "HappyWan Prime",
   "family": "HappyWan/Wan",
   "minDuration": 4,
   "maxDurationSec": 45,
@@ -471,7 +471,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-happywan",
   "upstream": "happywan",
-  "name": "PVA HappyWan (EVA)",
+  "name": "HappyWan (EVA)",
   "family": "HappyWan/Wan",
   "minDuration": 4,
   "maxDurationSec": 45,
@@ -484,7 +484,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-happywan-second-line-j",
   "upstream": "happywan-second-line-j",
-  "name": "PVA HappyWan 线路J",
+  "name": "HappyWan 线路J",
   "family": "HappyWan/Wan",
   "minDuration": 4,
   "maxDurationSec": 45,
@@ -497,7 +497,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-happywan-nv",
   "upstream": "happywan-nv",
-  "name": "PVA HappyWan NV",
+  "name": "HappyWan NV",
   "family": "HappyWan/Wan",
   "minDuration": 4,
   "maxDurationSec": 45,
@@ -510,7 +510,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-wan3-0-video-prime",
   "upstream": "wan3.0-video-prime",
-  "name": "PVA Wan 3.0 Prime",
+  "name": "Wan 3.0 Prime",
   "family": "HappyWan/Wan",
   "minDuration": 2,
   "maxDurationSec": 30,
@@ -523,7 +523,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-wan3-0-video",
   "upstream": "wan3.0-video",
-  "name": "PVA Wan 3.0",
+  "name": "Wan 3.0",
   "family": "HappyWan/Wan",
   "minDuration": 2,
   "maxDurationSec": 30,
@@ -536,7 +536,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-grok-imagine-video",
   "upstream": "grok-imagine-video",
-  "name": "PVA Grok Imagine Video",
+  "name": "Grok Imagine Video",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -548,7 +548,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-grok-imagine-video-1-5",
   "upstream": "grok-imagine-video-1.5",
-  "name": "PVA Grok Imagine 1.5",
+  "name": "Grok Imagine 1.5",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -561,7 +561,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-grok-imagine-video-1-5-xai",
   "upstream": "grok-imagine-video-1.5-xai",
-  "name": "PVA Grok Imagine 1.5 XAI",
+  "name": "Grok Imagine 1.5 XAI",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -574,7 +574,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-grok-imagine-video-1-5-lite",
   "upstream": "grok-imagine-video-1.5-lite",
-  "name": "PVA Grok Imagine 1.5 Lite",
+  "name": "Grok Imagine 1.5 Lite",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 15,
@@ -587,7 +587,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-kling-4-5-second-line-l",
   "upstream": "kling-4-5-second-line-l",
-  "name": "PVA 可灵 Kling 4.5 L",
+  "name": "可灵 Kling 4.5 L",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 45,
@@ -599,7 +599,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-kling-4-5-preview-a",
   "upstream": "kling-4.5-preview-A",
-  "name": "PVA 可灵 Kling 4.5 特价A",
+  "name": "可灵 Kling 4.5 特价A",
   "family": "其他",
   "minDuration": 3,
   "maxDurationSec": 45,
@@ -611,7 +611,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-kling-4-5-preview",
   "upstream": "kling-4.5-preview",
-  "name": "PVA 可灵 Kling 4.5 Preview",
+  "name": "可灵 Kling 4.5 Preview",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 45,
@@ -623,7 +623,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-pixverse-v7",
   "upstream": "pixverse-v7",
-  "name": "PVA PixVerse V7",
+  "name": "PixVerse V7",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 60,
@@ -637,7 +637,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-magi-2",
   "upstream": "magi-2",
-  "name": "PVA Magi-2",
+  "name": "Magi-2",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -648,7 +648,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-video-recast",
   "upstream": "video-recast",
-  "name": "PVA Recast 标准版",
+  "name": "Recast 标准版",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 30,
@@ -661,7 +661,7 @@ export const EVA_CATALOG: EvaModel[] = [
  {
   "id": "eva-video-recast-lite",
   "upstream": "video-recast-lite",
-  "name": "PVA Recast Lite",
+  "name": "Recast Lite",
   "family": "其他",
   "minDuration": 4,
   "maxDurationSec": 15,
