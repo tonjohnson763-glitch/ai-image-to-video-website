@@ -660,7 +660,7 @@ export default function Home() {
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-lg font-black text-white">K</span>
           <div>
             <h1 className="truncate text-[15px] font-semibold leading-tight md:text-lg">视频生成</h1>
-            <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台 · {!authResolved ? "视频创作" : salesOpen ? "购买积分，兑换码回本站兑换" : CLOSED_NOTICE}</p>
+            <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台</p>
           </div>
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:justify-between">
@@ -676,7 +676,7 @@ export default function Home() {
             className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-emerald-400 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300 sm:px-4">
             {salesOpen ? "购买积分" : "积分与兑换"}
           </a>
-          {user && <button type="button" onClick={async()=>{
+          {user && <button type="button" className="min-h-11 min-w-11 text-sm" onClick={async()=>{
             const code=window.prompt("输入一次性积分兑换码（1 元 = 10 积分）");
             if(!code) return;
             try {
