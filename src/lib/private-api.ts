@@ -4,6 +4,14 @@ export const privateHeaders = {
   "Cloudflare-CDN-Cache-Control": "no-store",
 };
 
+export function applyPrivateHeaders(response: Response) {
+  for (const [key, value] of Object.entries(privateHeaders)) response.headers.set(key, value);
+  if (/^text\/event-stream(?:;|$)/i.test(response.headers.get("content-type") ?? "")) {
+    response.headers.set("Cache-Control", "private, no-store, no-transform");
+    response.headers.set("X-Accel-Buffering", "no");
+  }
+}
+
 // Set at the Next route boundary, including errors, before either Worker entrypoint.
 export function privateApi<A extends unknown[]>(handler: (...args: A) => Promise<Response>) {
   return async (...args: A): Promise<Response> => {
@@ -11,7 +19,7 @@ export function privateApi<A extends unknown[]>(handler: (...args: A) => Promise
     const response = await handler(...args).catch(() =>
       Response.json({ error: "服务暂不可用" }, { status: 503 }),
     );
-    for (const [key, value] of Object.entries(privateHeaders)) response.headers.set(key, value);
+    applyPrivateHeaders(response);
     return response;
   };
 }

@@ -92,3 +92,18 @@ export function splitSseBuffer(buffer: string): [string[], string] {
 
 export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif";
 export const AUDIO_ACCEPT = "audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/ogg,audio/webm,.mp3,.wav,.m4a,.aac,.ogg";
+
+export function supportsFetchStream(): boolean {
+  try {
+    if (typeof fetch !== "function" || typeof ReadableStream !== "function"
+      || typeof ReadableStream.prototype.getReader !== "function" || typeof TextDecoder !== "function"
+      || typeof Response !== "function") return false;
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    if (decoder.decode(new Uint8Array([0xe4]), { stream: true }) !== ""
+      || decoder.decode(new Uint8Array([0xb8, 0xad])) !== "中") return false;
+    const reader = new Response("probe").body?.getReader();
+    if (!reader || typeof reader.read !== "function") return false;
+    reader.releaseLock();
+    return true;
+  } catch { return false; }
+}

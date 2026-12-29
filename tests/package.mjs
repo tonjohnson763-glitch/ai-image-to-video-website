@@ -97,6 +97,7 @@ execFileSync(
 let defer = false,
   posts = 0,
   polls = 0,
+  chatCalls = 0,
   copies = 0,
   frames = 0;
 const options = () => ({
@@ -145,9 +146,11 @@ const options = () => ({
       const url = new URL(req.url);
       if (url.href === "https://api.eveapis.com/v1/images/generations")
         return Response.json({data:[{b64_json:frame.toString("base64")}]});
-      if (url.href === "https://llm.eveapis.com/v1/chat/completions")
+      if (url.href === "https://llm.eveapis.com/v1/chat/completions") {
+        chatCalls++;
         return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"usage":{"prompt_tokens":10,"completion_tokens":10}}\n\ndata: [DONE]\n\n',
           {headers:{"content-type":"text/event-stream"}});
+      }
       if (url.origin === "https://video.invalid") {
         copies++;
         return new Response(movie, {
@@ -489,9 +492,28 @@ async function paidFlow(a, b) {
     const replay = await (await request("/api/eva-image/generate",200,image,a,imageKey)).json();
     assert.equal(replay.id,task.id);
     assert.ok(Buffer.from(await (await request(replay.images[0],200,null,a)).arrayBuffer()).equals(frame));
-    const chat = await request("/api/eva-assistant/chat",200,
-      {model:"eva-llm-kimi-k3-1-pro-261024", message:"hello", stream:true},a,{"idempotency-key":crypto.randomUUID()});
+    const chatPath = "/api/eva-assistant/chat";
+    const chatKey = {"idempotency-key":crypto.randomUUID()};
+    const prompt = {model:"eva-llm-kimi-k3-1-pro-261024", message:"hello"};
+    const lookup = {model:prompt.model, lookupMessage:prompt.message, checkOnly:true, stream:false};
+    await request(chatPath,401,lookup,"",chatKey);
+    await request(chatPath,403,lookup,b,chatKey);
+    await request(chatPath,401,{...lookup,owner:"other-user"},a,chatKey);
+    await request(chatPath,400,{...lookup,checkOnly:false},a,chatKey);
+    await request(chatPath,409,lookup,a,chatKey);
+    assert.equal(chatCalls,0);
+    const chat = await request(chatPath,200,{...prompt,stream:true},a,chatKey);
+    assert.equal(chat.headers.get("content-type"),"text/event-stream; charset=utf-8");
+    assert.equal(chat.headers.get("cache-control"),"private, no-store, no-transform");
+    assert.equal(chat.headers.get("x-accel-buffering"),"no");
     assert.match(await chat.text(),/"done":true,"credits":0.1/);
+    await request(chatPath,409,{...lookup,lookupMessage:"changed"},a,chatKey);
+    const recovered = await (await request(chatPath,200,lookup,a,chatKey)).json();
+    assert.equal(recovered.text,"ok");
+    assert.equal(recovered.credits,0.1);
+    assert.equal(chatCalls,1);
+    assert.equal((await first(`SELECT count(*) n FROM credit_ledger l JOIN eva_calls c ON c.id=l.ref
+      WHERE c.business='llm' AND c.idempotency_key=? AND l.kind='settle'`,chatKey["idempotency-key"])).n,1);
     assert.deepEqual(await first("SELECT credits,frozen FROM users WHERE email='localone@example.invalid'"),
       {credits:74.3,frozen:0});
     console.log("Local EVA image queue, delivery/replay and streamed token settlement OK");

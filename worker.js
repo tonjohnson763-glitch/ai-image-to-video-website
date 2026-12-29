@@ -1,4 +1,4 @@
-import { privateHeaders } from "./src/lib/private-api";
+import { applyPrivateHeaders, privateHeaders } from "./src/lib/private-api";
 import { cleanExpired, cleanExpiredImages } from "./src/lib/retention";
 import app from "./.open-next/worker.js";
 export * from "./.open-next/worker.js";
@@ -29,7 +29,7 @@ const worker = {
     const response = await app.fetch(request, env, ctx);
     if (!url.pathname.startsWith("/api/")) return response;
     const privateResponse = new Response(response.body, response);
-    for (const [key, value] of Object.entries(privateHeaders)) privateResponse.headers.set(key, value);
+    applyPrivateHeaders(privateResponse);
     return privateResponse;
   },
   async queue(batch, env) {
