@@ -43,3 +43,21 @@ test("video limits follow the same first/last frame gate as upload inputs", () =
     assert.match(note, m.supportsFirstLastFrame ? /首帧、尾帧各 1 张/ : /仅可上传 1 张参考图/);
   }
 });
+
+test("MODEL-INFO-01 advisories leave H3 and Seedream available", async () => {
+  const { stabilityNote } = await import("../src/lib/model-limits.ts");
+  const { EVA_IMAGE_PUBLIC } = await import("../src/lib/eva-public-catalog.ts");
+  const h3 = models.ALL_VIDEO_MODELS.filter(m => m.name.includes("H3"));
+  assert.equal(h3.length, 18);
+  for (const m of h3) {
+    assert.match(stabilityNote(m.id), /失败.*稳定性待确认/);
+    assert.ok(!m.unavailable);
+  }
+  assert.equal(EVA_IMAGE_PUBLIC.length, 27);
+  const initial = EVA_IMAGE_PUBLIC.find(m => m.available);
+  assert.equal(initial.id, "eva-img-seedream-5.0-pro");
+  assert.equal(initial.creditsPerImage, 0.3);
+  for (const m of EVA_IMAGE_PUBLIC)
+    assert.equal(stabilityNote(m.id).includes("稳定性待确认"), m.id.includes("seedream"));
+  assert.equal(stabilityNote("eva-muse-video-2"), "");
+});

@@ -7,7 +7,7 @@
 //      CC0 公开示例视频（公开地址），页面上会明确标注，不是 AI 生成的。
 
 "use client";
-import { modelLimit } from "@/lib/model-limits";
+import { modelLimit, stabilityNote } from "@/lib/model-limits";
 
 import { VideoFrameGate } from "@/lib/video-frame-gate";
 import { videoBatch } from "@/lib/generation-client";
@@ -725,6 +725,7 @@ export default function Home() {
             />
           </div>
           {modelLimit(modelId) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#8FA3C0]">模型限制：{modelLimit(modelId, flSupported)}</p>}
+          {stabilityNote(modelId) && <p className="mt-1 text-xs text-amber-300">{stabilityNote(modelId)}</p>}
           {!flSupported && lastImageFile && (
             <div className="flex items-center gap-3 text-xs text-sky-200" role="status">
               当前不提交尾帧，切回支持的模型会恢复。

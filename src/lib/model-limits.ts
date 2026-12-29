@@ -171,3 +171,12 @@ export function modelLimit(id: string, firstLast?: boolean): string {
   current.push(firstLast ? "本站可上传首帧、尾帧各 1 张" : "本站仅可上传 1 张参考图");
   return current.join(" · ");
 }
+
+// Advisory only. Admission and billing continue to use the catalog.
+export function stabilityNote(id: string): string {
+  if (/^eva-(?:req-)?h3-/.test(id))
+    return "H3 系列曾出现参数提交失败，近期上游稳定性待确认。";
+  if (/^eva-img-(?:doubao-)?seedream-/.test(id))
+    return "Seedream 系列曾有部分线路不可用，近期上游稳定性待确认。";
+  return "";
+}

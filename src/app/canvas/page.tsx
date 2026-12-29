@@ -8,6 +8,7 @@
 
 "use client";
 
+import { stabilityNote } from "@/lib/model-limits";
 import { canvasReplica, SyncFailure, type Remote } from "@/lib/canvas-replica";
 import { RequestKeys } from "@/lib/generation-client";
 import Link from "next/link";
@@ -1115,6 +1116,7 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 <option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "已开放"}</option>
 ))}
 </select>
+{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id) && <p className="text-xs text-amber-300">{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id)}</p>}
 </div>
 <button type="button" disabled={node.data.status === "processing"}
 onClick={() => void generateImage(node)}
@@ -1185,6 +1187,7 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 </optgroup>
 )}
 </select>
+{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id) && <p className="text-xs text-amber-300">{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id)}</p>}
 <div className="flex flex-wrap items-center gap-1.5">
 {(() => { const m = ALL_VIDEO_MODELS.find((x) => x.id === (node.data.model?? VIDEO_MODELS[0].id)); return (<>
 {(m?.maxDurationSec?? 5) > 5 ? (<>
