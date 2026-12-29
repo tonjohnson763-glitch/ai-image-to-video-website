@@ -14,7 +14,7 @@ import { RequestKeys } from "@/lib/generation-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, videoStartingPrice, billingModeOf, modelsForBilling, type BillingMode} from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, videoStartingPrice, billingModeOf, modelsForBilling, type BillingMode, type VideoModel} from "@/lib/models";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
@@ -24,6 +24,13 @@ const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
 const CANVAS_KEY = "i2v-canvas-v1"; // suffixed per account via userStorageKey
 const HISTORY_KEY = "i2v-history";
+// Keep the catalog's J/L/P labels. Unnumbered routes only have a provider.
+function canvasModelName(model: VideoModel) {
+  if (!model.name.startsWith("HappyWan") || model.name.includes("线路")) return model.name;
+  const provider = model.provider.toUpperCase();
+  return model.name.includes(provider) ? model.name : `[${provider}] ${model.name}`;
+}
+
 const NODE_W = 300;
 
 type NodeKind = "text" | "script" | "image" | "video" | "audio";
@@ -1048,7 +1055,8 @@ onPointerCancel={() => { dragRef.current = null;}}>
 </div>
 <div className="space-y-3 p-3" data-video-controls={node.kind === "video" || undefined}
 style={node.kind === "video" ? {
-  maxHeight: `max(124px, calc((100cqh - 100px) / ${viewport.k} - 64px))`,
+  // Reserve the 64px header and 73px footer outside the scrollport.
+  maxHeight: `max(124px, calc((100cqh - 100px) / ${viewport.k} - 137px))`,
   overflowY: "auto", overscrollBehavior: "contain", touchAction: "pan-y",
 } : undefined}>
 {(node.kind === "text" || node.kind === "script") && (
@@ -1176,19 +1184,19 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
 <optgroup label="玄枢 / HappyWan（按次）">
 {VIDEO_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {videoStartingPrice(m)}</option>
+<option key={m.id} value={m.id}>{canvasModelName(m)} · {videoStartingPrice(m)}</option>
 ))}
 </optgroup>
 <optgroup label="EVA API 按次（已开放）">
 {EVA_REQUEST_MODELS.map((m) => (
-<option key={m.id} value={m.id} disabled={m.unavailable}>{m.name} · {videoStartingPrice(m)}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable}>{canvasModelName(m)} · {videoStartingPrice(m)}</option>
 ))}
 </optgroup>
 </>)}
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "second" && (
 <optgroup label="EVA API 按秒（已开放）">
 {EVA_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {videoStartingPrice(m)}</option>
+<option key={m.id} value={m.id}>{canvasModelName(m)} · {videoStartingPrice(m)}</option>
 ))}
 </optgroup>
 )}
@@ -1213,7 +1221,7 @@ className={`${chip((node.data.resolution?? defaultResolution(node.data.model?? V
 onClick={() => updateNode(node.id, { model: o.modelId, resolution: o.resolution})}>{o.resolution}{o.enabled? ` · ${o.credits}积分`: ""}</button>
 ))}
 {(m?.aspects?? ["9:16", "16:9"]).map((a) => (
-<button key={a} type="button" className={chip(node.data.aspect === a)}
+<button key={a} type="button" aria-pressed={node.data.aspect === a} className={chip(node.data.aspect === a)}
 onClick={() => updateNode(node.id, { aspect: a})}>{a === "adaptive"? ASPECT_LABELS[a]: a}</button>
 ))}
 </>); })()}
@@ -1231,12 +1239,6 @@ className="min-h-11 rounded-full bg-slate-800 px-3 py-1.5 text-sm outline-none" 
 </div>
 </div>
 )}
-<button type="button"
-disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true}
-onClick={() => void generateVideo(node)}
-className="sticky bottom-0 min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
-{ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
-</button>
 </>
 )}
 
@@ -1269,6 +1271,16 @@ r.readAsDataURL(f);
 <p className="rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{node.data.error}</p>
 )}
 </div>
+{node.kind === "video" && (
+<footer className="border-t border-slate-700 p-3">
+<button type="button"
+disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true}
+onClick={() => void generateVideo(node)}
+className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
+{ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
+</button>
+</footer>
+)}
 </section>
 ))}
 </div>
