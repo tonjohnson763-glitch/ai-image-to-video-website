@@ -230,12 +230,12 @@ test("canvas export downloads JSON and import confirms before overwriting", () =
 });
 
 test("video page autosaves and restores prompt draft per account", () => {
-  assert.match(page, /readVideoPromptDraft\(localStorage, draftUserId\)/);
-  assert.match(page, /writeVideoPromptDraft\(localStorage, draftUserId, prompt\)/);
+  assert.match(page, /readVideoPromptDraft\(safeStorage, draftUserId\)/);
+  assert.match(page, /writeVideoPromptDraft\(safeStorage, draftUserId, prompt\)/);
   assert.match(page, /const draftUserId = user\?\.id \?\? null;/);
   assert.match(page, /addEventListener\("pagehide", flush\)/);
   assert.match(page, /清空提示词/);
-  assert.match(page, /clearVideoPromptDraft\(localStorage, draftUserId\)/);
+  assert.match(page, /clearVideoPromptDraft\(safeStorage, draftUserId\)/);
   // 生成成功不清草稿：completed 分支附近没有清草稿/清空提示词
   assert.doesNotMatch(page, /status === "completed"[\s\S]{0,300}clearVideoPromptDraft/);
   assert.equal((page.match(/setPrompt\(""\)/g) ?? []).length, 1);

@@ -1,4 +1,5 @@
 "use client";
+import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generation-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -81,7 +82,10 @@ export default function BuyPage() {
 
   const buy = async (packageId: string) => {
     if (!salesOpen) return;
-    requestIds.current[packageId] ??= crypto.randomUUID();
+    try {
+      requirePaymentCrypto();
+      requestIds.current[packageId] ??= secureUUID();
+    } catch { setMsg(upgradeMessage); return; }
     const data = await post("/api/buy/orders", {
       packageId,
       requestId: requestIds.current[packageId],

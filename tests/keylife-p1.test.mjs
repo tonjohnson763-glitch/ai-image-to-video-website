@@ -90,6 +90,7 @@ test("01 image page unlocks after HTTP failures, network errors and successful r
     return [slots[n],x=>{slots[n]=typeof x==="function"?x(slots[n]):x;}];
   }
   const deps={"react/jsx-runtime":{jsx,jsxs:jsx},react:{useState,useRef:v=>useState({current:v})[0],useCallback:f=>f,useEffect:()=>{}},
+    "@/lib/browser-compat":await import("../src/lib/browser-compat.ts"),
     "@/lib/generation-client":client,"@/lib/eva-public-catalog":{EVA_IMAGE_PUBLIC:[{id:img.model,name:"mock",family:"mock",available:true,priceKnown:true,creditsPerImage:1}]},
     "@/lib/shop":{CREDIT_SHOP_URL:"/buy"},"@/lib/model-limits":{modelLimit:()=>"提示词≤5000字(本站)",stabilityNote:()=>""},
     "@/lib/credits":{formatCredits:v=>String(v)},"@/lib/user-storage":{userStorageKey:(k,u)=>k+":"+(u??"guest")},
@@ -109,6 +110,17 @@ test("01 image page unlocks after HTTP failures, network errors and successful r
   elements().find(n=>n.props?.onAuthChange)?.props.onAuthChange({id:"u1",credits:10,emailVerified:true});
   elements().find(n=>n.type==="textarea").props.onChange({target:{value:"fixture"}});
   const button=()=>elements().find(n=>n.type==="button" && n.props.onClick?.name==="generate").props;
+  const attempts = [];
+  const offline = async (_url, init) => {
+    attempts.push(init.headers["Idempotency-Key"]);
+    throw Error("offline");
+  };
+  fetch.mock.mockImplementation(offline);
+  const click = button().onClick;
+  await Promise.all([click(), click()]);
+  assert.equal(attempts.length, 1);
+  await button().onClick();
+  assert.deepEqual(attempts, [attempts[0], attempts[0]]);
   for(const status of [401,402,503,0,200,202]){
     fetch.mock.mockImplementation(async()=>{
       if(!status) throw Error("network");

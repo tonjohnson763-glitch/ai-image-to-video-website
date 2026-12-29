@@ -51,6 +51,7 @@ export default function AuthBar({
   const [attempt, setAttempt] = useState(0);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<HTMLDivElement>(null);
+  const authRevision = useRef(0);
   const widgetId = useRef<string | null>(null);
 
   useEffect(() => {
@@ -64,13 +65,16 @@ export default function AuthBar({
   }, []);
 
   useEffect(() => {
+    const revision = ++authRevision.current;
     fetch("/api/auth/me")
       .then((r) => r.json())
       .then((d: { user?: AuthUserInfo | null; manualPaymentEnabled?: boolean }) => {
+        if (authRevision.current !== revision) return;
         onSalesChange?.(d.manualPaymentEnabled === true);
         onAuthChange(d.user ?? null);
       })
       .catch(() => {});
+    return () => { authRevision.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -166,6 +170,7 @@ export default function AuthBar({
       }
       const { res, data } = await post("/api/auth/login", { email: email.trim(), password });
       if (!res.ok || !data.user) { setError(data.error ?? "操作失败，请重试"); return; }
+      authRevision.current++;
       onAuthChange(data.user);
       setOpen(false); setPassword("");
     } catch {
@@ -200,12 +205,14 @@ export default function AuthBar({
       currentPassword: current, newPassword: next,
     });
     if (!res.ok) { window.alert(data.error ?? "改密失败"); return; }
+    authRevision.current++;
     onAuthChange(null);
     window.alert(data.message ?? "密码已修改，请重新登录");
   }
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    authRevision.current++;
     onAuthChange(null);
   }
 

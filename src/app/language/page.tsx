@@ -1,4 +1,6 @@
 "use client";
+import { safeStorage, splitSseBuffer, supportsStreamBody } from "@/lib/browser-compat";
+import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generation-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC, type EvaLlmPublicModel } from "@/lib/eva-public-catalog";
 import { modelLimit } from "@/lib/model-limits";
@@ -6,7 +8,6 @@ import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Markdown from "@/components/Markdown";
 import { userStorageKey } from "@/lib/user-storage";
-import { splitSseBuffer, supportsStreamBody } from "@/lib/browser-compat";
 import {
   SESSIONS_KEY, PREFS_KEY, LEGACY_KEY, titleFromText, newSession,
   parseSessions, migrateLegacy, groupSessions, parsePrefs, touchRecent,
@@ -26,8 +27,16 @@ const saleText = (m: EvaLlmPublicModel) => m.creditsPerCall !== null
   : m.priceKnown ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token` : "价格待核实";
 
 export default function LanguagePage() {
-  const [salesOpen, setSalesOpen] = useState(false);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
+  // A new owner gets independent state, refs, undo history and async callbacks.
+  return <OwnedLanguage key={user?.id ?? "guest"} user={user} setUser={setUser} />;
+}
+
+function OwnedLanguage({ user, setUser }: {
+  user: AuthUserInfo | null;
+  setUser: (next: AuthUserInfo | null) => void;
+}) {
+  const [salesOpen, setSalesOpen] = useState(false);
   const userId = user?.id ?? null;
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeId, setActiveId] = useState<string>("");
@@ -50,6 +59,7 @@ export default function LanguagePage() {
   const [copiedAt, setCopiedAt] = useState<string | null>(null);
   const pendingRequest = useRef<{ key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const loadedFor = useRef<string | null | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -73,6 +83,8 @@ export default function LanguagePage() {
   const msgs = useMemo(() => active?.msgs ?? [], [active]);
   const model = EVA_LLM_PUBLIC.find((m) => m.id === modelId) ?? null;
 
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   // Load per-account sessions/prefs; migrate legacy v1 read-only.
   useEffect(() => {
     if (loadedFor.current === userId) return;
@@ -80,28 +92,28 @@ export default function LanguagePage() {
     pendingRequest.current = null; setError(null); setInput(""); setBusy(false);
     let list: ChatSession[] = [];
     try {
-      list = parseSessions(localStorage.getItem(userStorageKey(SESSIONS_KEY, userId))) ?? [];
-      if (!list.length) list = migrateLegacy(localStorage.getItem(userStorageKey(LEGACY_KEY, userId)));
-      const prefs = parsePrefs(localStorage.getItem(userStorageKey(PREFS_KEY, userId)));
+      list = parseSessions(safeStorage.getItem(userStorageKey(SESSIONS_KEY, userId))) ?? [];
+      if (!list.length) list = migrateLegacy(safeStorage.getItem(userStorageKey(LEGACY_KEY, userId)));
+      const prefs = parsePrefs(safeStorage.getItem(userStorageKey(PREFS_KEY, userId)));
       // eslint-disable-next-line react-hooks/set-state-in-effect -- load per-account local data on account change
       setFavorites(prefs.favorites); setRecent(prefs.recent);
       if (prefs.modelId && EVA_LLM_PUBLIC.some((m) => m.id === prefs.modelId)) setModelId(prefs.modelId);
-      setInput(localStorage.getItem(userStorageKey("language-draft-v2", userId)) ?? "");
+      setInput(safeStorage.getItem(userStorageKey("language-draft-v2", userId)) ?? "");
     } catch { /* storage unavailable */ }
     if (!list.length) list = [newSession()];
-    setSessions(list); setActiveId(list[0].id);
+    setSessions(list); setActiveId(list[0].id); setLoaded(true);
   }, [userId]);
   useEffect(() => {
-    if (loadedFor.current !== userId || !sessions.length) return;
-    try { localStorage.setItem(userStorageKey(SESSIONS_KEY, userId), JSON.stringify(sessions.slice(0, 100))); } catch { /* ignore */ }
-  }, [sessions, userId]);
+    if (!loaded || loadedFor.current !== userId || !sessions.length) return;
+    try { safeStorage.setItem(userStorageKey(SESSIONS_KEY, userId), JSON.stringify(sessions.slice(0, 100))); } catch { /* ignore */ }
+  }, [loaded, sessions, userId]);
   useEffect(() => {
-    if (loadedFor.current !== userId) return;
+    if (!loaded || loadedFor.current !== userId) return;
     try {
-      localStorage.setItem(userStorageKey(PREFS_KEY, userId), JSON.stringify({ modelId, favorites, recent }));
-      localStorage.setItem(userStorageKey("language-draft-v2", userId), input);
+      safeStorage.setItem(userStorageKey(PREFS_KEY, userId), JSON.stringify({ modelId, favorites, recent }));
+      safeStorage.setItem(userStorageKey("language-draft-v2", userId), input);
     } catch { /* ignore */ }
-  }, [modelId, favorites, recent, input, userId]);
+  }, [loaded, modelId, favorites, recent, input, userId]);
 
   // Auto-grow input (max 8 lines) + auto-scroll only when stuck to bottom.
   useEffect(() => {
@@ -144,12 +156,13 @@ export default function LanguagePage() {
 
   async function send(rawText?: string, baseMsgs?: ChatMsg[]) {
     const text = (rawText ?? input).trim();
-    if (!text || busy || !active) return;
+    if (!loaded || !text || busy || abortRef.current || !active) return;
+    try { requirePaymentCrypto(); } catch { setError(upgradeMessage); return; }
     const sessionId = active.id;
     const ownerAtSend = userId;
     const previous = pendingRequest.current;
     const intent = previous && previous.text === text && previous.model === modelId && previous.sessionId === sessionId ? previous
-      : { key: crypto.randomUUID(), text, model: modelId, sessionId,
+      : { key: secureUUID(), text, model: modelId, sessionId,
           messages: [...(baseMsgs ?? msgs), { role: "user" as const, content: text, ts: Date.now() }] };
     pendingRequest.current = intent;
     const next = intent.messages;

@@ -10,5 +10,5 @@ test("video submit error clears fake queued",()=>{
  const page=read("src/app/page.tsx");
  assert.match(page,/setGenerating\(false\); setStatus\(null\)/);
  assert.match(page,/status === "queued" && taskId/);
- assert.match(page,/AbortSignal\.timeout\(60000\)/);
+ assert.match(page,/withDeadline\(60000, undefined, async signal/);
 });

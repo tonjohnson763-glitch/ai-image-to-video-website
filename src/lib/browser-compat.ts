@@ -1,48 +1,71 @@
-// Preliminary cross-browser compatibility helpers (2026-12-29).
-// Covers Safari / Firefox / Edge / Chrome, Android & iPhone browsers and
-// WeChat / Douyin in-app webviews. Everything degrades gracefully:
-// storage failures fall back to memory, streaming falls back to a plain
-// JSON response, and in-app browsers only get a hint banner.
+export type SaveResult = "persistent" | "memory" | "failed";
 
-const memoryStore = new Map<string, string>();
+// A null overlay masks a deleted value until removal can be persisted.
+const overlay = new Map<string, string | null>();
+const unreadable = new Set<string>();
+const failed = new Set<string>();
+const subscribers = new Set<() => void>();
 
-function backing(): Storage | null {
+export function subscribeStorage(listener: () => void) {
+  subscribers.add(listener);
+  return () => { subscribers.delete(listener); };
+}
+
+export function storageWarning() {
+  if (failed.size) return "保存失败，请复制或导出后再离开。";
+  if (overlay.size) return "部分更改仅保存在内存中，刷新后可能丢失或恢复旧数据。";
+  if (unreadable.size) return "本机存储不可读，编辑可能无法持久保存。";
+  return "";
+}
+
+function notifyStorage() {
+  // Writes can occur inside React state updaters.
+  if (subscribers.size) void Promise.resolve().then(() => subscribers.forEach(fn => fn()));
+}
+
+function getItem(key: string): string | null {
+  if (overlay.has(key)) return overlay.get(key) ?? null;
+  if (typeof window === "undefined") return null;
   try {
-    if (typeof window === "undefined") return null;
-    const probe = "__kl_probe__";
-    window.localStorage.setItem(probe, "1");
-    window.localStorage.removeItem(probe);
-    return window.localStorage;
+    const value = window.localStorage.getItem(key);
+    if (unreadable.delete(key)) notifyStorage();
+    return value;
   } catch {
-    return null; // private mode / disabled storage / quota
+    unreadable.add(key);
+    notifyStorage();
+    return null;
+  }
+}
+
+function save(key: string, value: string | null): SaveResult {
+  try {
+    // Never overwrite an unreadable snapshot with an empty initial render.
+    if (!unreadable.has(key) && typeof window !== "undefined") {
+      const storage = window.localStorage;
+      if (value === null) storage.removeItem(key);
+      else storage.setItem(key, value);
+      overlay.delete(key);
+      failed.delete(key);
+      return "persistent";
+    }
+  } catch { /* quota or blocked storage */ }
+  finally { notifyStorage(); }
+  try {
+    overlay.set(key, value);
+    failed.delete(key);
+    return "memory";
+  } catch {
+    failed.add(key);
+    return "failed";
   }
 }
 
 export const safeStorage = {
-  get(key: string): string | null {
-    try {
-      return backing()?.getItem(key) ?? memoryStore.get(key) ?? null;
-    } catch {
-      return memoryStore.get(key) ?? null;
-    }
-  },
-  set(key: string, value: string): boolean {
-    memoryStore.set(key, value);
-    try {
-      backing()?.setItem(key, value);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  remove(key: string): void {
-    memoryStore.delete(key);
-    try {
-      backing()?.removeItem(key);
-    } catch {
-      /* ignore */
-    }
-  },
+  get: getItem, getItem,
+  set: (key: string, value: string) => save(key, value) === "persistent",
+  setItem: (key: string, value: string) => save(key, value),
+  remove: (key: string) => save(key, null),
+  removeItem: (key: string) => save(key, null),
 };
 
 export type InAppBrowser = "wechat" | "douyin" | null;

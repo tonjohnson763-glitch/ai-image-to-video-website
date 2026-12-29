@@ -1,6 +1,7 @@
 "use client";
+import { upgradeMessage, RequestKeys, submitImage } from "@/lib/generation-client";
+import { safeStorage } from "@/lib/browser-compat";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RequestKeys, submitImage } from "@/lib/generation-client";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import { formatCredits } from "@/lib/credits";
 import { modelLimit, stabilityNote } from "@/lib/model-limits";
@@ -29,7 +30,7 @@ const downloadHref = (taskId: string, index: number) =>
   `/api/image/download/${encodeURIComponent(taskId)}?index=${index}`;
 function readLocal(userId: string | null): ImgTask[] {
   try {
-    const p = JSON.parse(localStorage.getItem(userStorageKey(KEY, userId)) ?? "[]");
+    const p = JSON.parse(safeStorage.getItem(userStorageKey(KEY, userId)) ?? "[]");
     return Array.isArray(p) ? p : [];
   } catch {
     return [];
@@ -263,7 +264,7 @@ export default function ImagePage() {
         const next = [t, ...old.filter((h) => h.id !== t.id)].slice(0, 20);
         if (!cloudHistory) {
           try {
-            localStorage.setItem(userStorageKey(KEY, userId), JSON.stringify(next));
+            safeStorage.setItem(userStorageKey(KEY, userId), JSON.stringify(next));
           } catch {
             /* 忽略 */
           }
@@ -292,7 +293,7 @@ export default function ImagePage() {
         const next = old.filter((x) => x.id !== h.id);
         if (!cloudHistory) {
           try {
-            localStorage.setItem(userStorageKey(KEY, userId), JSON.stringify(next));
+            safeStorage.setItem(userStorageKey(KEY, userId), JSON.stringify(next));
           } catch {
             /* 忽略 */
           }
@@ -418,8 +419,8 @@ export default function ImagePage() {
             remember(t);
             setError(null);
           } else setError(d.error ?? "提交结果待确认，请先检查历史记录");
-        } catch {
-          if (session === epoch.current) setError("网络中断，结果待核对。请先查看最近生成。");
+        } catch (error) {
+          if (session === epoch.current) setError(error instanceof Error && error.message === upgradeMessage ? upgradeMessage : "网络中断，结果待核对。请先查看最近生成。");
         }
         return false;
       },
