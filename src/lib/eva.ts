@@ -69,7 +69,17 @@ export function evaVideoSpecVerified(id: string, resolution: string, duration: n
 export function evaVideoTestSpec(id: string, resolution: string, duration: number, aspect: string): boolean {
   return evaVideoSpecVerified(id, resolution, duration, aspect);
 }
-export function evaUpstreamUnavailable(id?: string | null): boolean { void id; return false; }
+// 2026-12-30: EVA removed these upstream IDs from its catalog
+// (kling-4.5-preview-A, seedance-2-0-mini-second-special). Keep the
+// entries, mark paused: submit returns 503 without charge. Do not
+// delete or auto-swap IDs; restore only after EVA confirms.
+const EVA_UPSTREAM_REMOVED = new Set([
+  "eva-kling-4-5-preview-a",
+  "eva-seedance-2-0-mini-second-special",
+]);
+export function evaUpstreamUnavailable(id?: string | null): boolean {
+  return Boolean(id && EVA_UPSTREAM_REMOVED.has(id));
+}
 // Sale pricing: 1.8x purchase cost, 1 yuan = 10 credits.
 export function evaQuote(m: EvaModel, resolution: string, duration: number): MoneyQuote | null {
   const rate = m.rates[resolution];
