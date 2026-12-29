@@ -244,6 +244,7 @@ export default function Home() {
   const [dragOver, setDragOver] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
   const [hotPrompts, setHotPrompts] = useState<HotPrompt[]>(HOT_PROMPTS_FALLBACK);
+  const userRef = useRef<AuthUserInfo | null>(null);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const unavailableLabel = user ? "当前不可提交" : "请先登录";
   const [toast, setToast] = useState<{msg:string;kind:"info"|"error"}|null>(null);
@@ -289,7 +290,6 @@ export default function Home() {
     }
   }, [loadCloudHistory, setHistory, setUser]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const userRef = useRef<AuthUserInfo | null>(null);
 
   // 提示词草稿保护：按账号存 localStorage，刷新/切页/切账号后恢复
   // 各自草稿；生成成功不清草稿，只有用户点「清空提示词」才清。
@@ -357,12 +357,8 @@ export default function Home() {
           setModelEnabled(enabled);
           testSpecs.current = Object.fromEntries([...(d.evaModels??[]), ...(d.evaRequestModels??[])]
             .filter((m) => m.testSpec).map((m) => [m.id, m.testSpec!]));
-          // If the selected real model just became unavailable, fall back.
-          setModelId((prev) => {
-            const def = VIDEO_MODELS.find((m) => m.id === prev);
-            return def && (def.provider === "wan" || def.provider === "xpivot") && !enabled[prev]
-              ? "xpivot-seedance25-720" : prev;
-          });
+          // Readiness is keyed by ID. A late reply must not replace
+          // the user's current model or leave its previous tier selected.
         }
       })
       .catch(() => {});
@@ -384,7 +380,7 @@ export default function Home() {
     setDuration(Math.min(30, Math.max(4, item.duration || 10)));
     setAspect(item.aspect || "9:16");
     const hotModel = item.modelId && ALL_VIDEO_MODELS.some((m) => m.id === item.modelId) ? ALL_VIDEO_MODELS.find((m) => m.id === item.modelId) : undefined;
-    if (hotModel && !hotModel.unavailable) { setModelId(hotModel.id); setBillingMode(billingModeOf(hotModel.id)); setError(null); }
+    if (hotModel && !hotModel.unavailable) { pickModel(hotModel); setBillingMode(billingModeOf(hotModel.id)); setError(null); }
     else if (item.modelId) setError("该热门提示词的原模型暂不可用，请重新选择模型（不会自动换模型）");
     else setError(null);
     document
@@ -433,7 +429,7 @@ export default function Home() {
         setPreparing(frames.current.busy);
       }
     }
-  }, []);
+  }, [setError]);
 
   // SPEED-A: adaptive status polling — 8s foreground, 30s hidden,
   // immediate check when the tab becomes visible again.
@@ -536,7 +532,7 @@ export default function Home() {
         setPreparing(frames.current.busy);
       }
     }
-  }, []);
+  }, [setError]);
 
   const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
 
@@ -725,7 +721,7 @@ export default function Home() {
             />
           </div>
           {modelLimit(modelId) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#8FA3C0]">模型限制：{modelLimit(modelId, flSupported)}</p>}
-          {stabilityNote(modelId) && <p className="mt-1 text-xs text-amber-300">{stabilityNote(modelId)}</p>}
+          {stabilityNote(modelId) && <p className="mt-1 text-xs text-sky-300">{stabilityNote(modelId)}</p>}
           {!flSupported && lastImageFile && (
             <div className="flex items-center gap-3 text-xs text-sky-200" role="status">
               当前不提交尾帧，切回支持的模型会恢复。
@@ -974,13 +970,13 @@ export default function Home() {
             </div>
             <button type="button" onClick={() => togglePanel("model")} aria-expanded={openPanel === "model"}
               className="flex min-h-11 max-w-[240px] items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
-              <span aria-hidden="true">⬡</span><span className="truncate">{selectedModel?.name}</span><span className="text-sky-300">✦</span>
+              <span aria-hidden="true">⬡</span><span className="truncate">{displayName}</span><span className="text-sky-300">✦</span>
             </button>
             <button type="button" onClick={() => togglePanel("reference")} aria-expanded={openPanel === "reference"}
               className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">⛶</span>{referenceMode}
             </button>
-            <button type="button" onClick={() => togglePanel("frame")} aria-expanded={openPanel === "frame"}
+            <button type="button" aria-label="选择画幅和分辨率" onClick={() => togglePanel("frame")} aria-expanded={openPanel === "frame"}
               className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">▭</span>{aspect === "adaptive" ? "自适应" : aspect} · {resolution}<span className="text-sky-300">✦</span>
             </button>

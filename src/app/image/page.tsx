@@ -525,7 +525,7 @@ export default function ImagePage() {
                 setError(null);
               }}
             />
-            {stabilityNote(evaId) && <p className="mt-2 text-xs text-amber-300">{stabilityNote(evaId)}</p>}
+            {stabilityNote(evaId) && <p className="mt-2 text-xs text-sky-300">{stabilityNote(evaId)}</p>}
             <div className="mt-3 flex items-center justify-between">
               <h2 className="text-sm font-medium">画面比例</h2>
               <button
