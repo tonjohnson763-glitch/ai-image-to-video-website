@@ -247,19 +247,16 @@ useEffect(() => {
   loadedForRef.current = userId;
   historyRef.current.clear();
   if (debounceRef.current) { clearTimeout(debounceRef.current.timer); debounceRef.current = null; }
-  bumpHist();
-  setSelected(null); setPendingFrom(null); setMenu(null);
-  setSyncConflict(null); setSyncRetry(false); setSaveWarn(false); setLocalSaved(false);
   const key = userStorageKey(CANVAS_KEY, userId);
   const initial = loadState(userId);
   stateRef.current = initial;
-  setState(initial);
   let pristine = false;
+  let localHistory: HistoryItem[] = [];
   try {
     pristine = localStorage.getItem(key) === null;
     const raw = localStorage.getItem(userStorageKey(HISTORY_KEY, userId));
-    setHistory(raw ? (JSON.parse(raw) as HistoryItem[]) : []);
-  } catch { setHistory([]); }
+    localHistory = raw ? (JSON.parse(raw) as HistoryItem[]) : [];
+  } catch { localHistory = []; }
 
   // Capture the owner and immutable snapshot together; never flush A into B.
   let pending: CanvasState | undefined;
@@ -336,8 +333,17 @@ useEffect(() => {
   window.addEventListener("online", online);
   window.addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", hide);
-  if (sync) void sync.start();
-  else setSyncStatus("仅本地（登录后云同步）");
+  // Batch the storage snapshot and UI reset. A superseded owner's
+  // effect must never restore its draft or start a stale cloud read.
+  queueMicrotask(() => {
+    if (abort.signal.aborted) return;
+    setSelected(null); setPendingFrom(null); setMenu(null);
+    setSyncConflict(null); setSyncRetry(false); setSaveWarn(false); setLocalSaved(false);
+    setState(initial);
+    setHistory(localHistory);
+    if (sync) void sync.start();
+    else setSyncStatus("仅本地（登录后云同步）");
+  });
   return () => {
     sync?.close();
     abort.abort();
@@ -348,7 +354,7 @@ useEffect(() => {
     document.removeEventListener("visibilitychange", hide);
     flush();
   };
-}, [userId, bumpHist, pushHistory]);
+}, [userId, pushHistory]);
 
 useEffect(() => {
   if (loadedForRef.current === userId && stateRef.current === state) recordEdit.current?.(state);
@@ -1116,7 +1122,7 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 <option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "已开放"}</option>
 ))}
 </select>
-{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id) && <p className="text-xs text-amber-300">{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id)}</p>}
+{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id) && <p className="text-xs text-sky-300">{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id)}</p>}
 </div>
 <button type="button" disabled={node.data.status === "processing"}
 onClick={() => void generateImage(node)}
@@ -1187,7 +1193,7 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 </optgroup>
 )}
 </select>
-{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id) && <p className="text-xs text-amber-300">{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id)}</p>}
+{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id) && <p className="text-xs text-sky-300">{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id)}</p>}
 <div className="flex flex-wrap items-center gap-1.5">
 {(() => { const m = ALL_VIDEO_MODELS.find((x) => x.id === (node.data.model?? VIDEO_MODELS[0].id)); return (<>
 {(m?.maxDurationSec?? 5) > 5 ? (<>
