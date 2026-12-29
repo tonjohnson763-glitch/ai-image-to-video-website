@@ -27,7 +27,7 @@ test("first/last processing is independent and removals invalidate late callback
   assert.equal(first.current(), false);
 });
 test("one busy gate covers both buttons; submission keeps quote, owner and batch key", () => {
-  assert.equal(page.match(/disabled=\{generating \|\| preparing\}/g)?.length, 2);
+  assert.equal(page.match(/disabled=\{generating \|\| preparing \|\| !priced\}/g)?.length, 2);
   assert.match(page, /generating \|\| submitting.current \|\| frames.current.busy/);
   for (const token of ["expectedCredits", "expectedUserId", "Idempotency-Key", "videoBatch(count,", "flSupported && lastImageFile", "videoMode.status(m)"])
     assert.ok(page.includes(token), token);

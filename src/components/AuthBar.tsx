@@ -36,11 +36,14 @@ export default function AuthBar({
   user,
   onAuthChange,
   onSalesChange,
+  compact = false,
 }: {
+  compact?: boolean;
   user: AuthUserInfo | null;
   onSalesChange?: (enabled: boolean) => void;
   onAuthChange: (user: AuthUserInfo | null) => void;
 }) {
+  const [session, setSession] = useState<"pending" | "ready" | "failed">("pending");
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"login" | "register" | "forgot">("login");
   const [email, setEmail] = useState("");
@@ -69,14 +72,19 @@ export default function AuthBar({
   useEffect(() => {
     const revision = ++authRevision.current;
     const controller = new AbortController();
-    fetch("/api/auth/me", { signal: controller.signal })
-      .then((r) => r.json())
+    fetch("/api/auth/me", { cache: "no-store", signal: controller.signal })
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok || !("user" in data)) throw Error();
+        return data;
+      })
       .then((d: { user?: AuthUserInfo | null; manualPaymentEnabled?: boolean }) => {
         if (controller.signal.aborted || authRevision.current !== revision) return;
+        setSession("ready");
         onSalesChange?.(d.manualPaymentEnabled === true);
         onAuthChange(d.user ?? null);
       })
-      .catch(() => {});
+      .catch(() => { if (!controller.signal.aborted && authRevision.current === revision) setSession("failed"); });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -225,6 +233,7 @@ export default function AuthBar({
       const { res, data } = await post("/api/auth/login", { email: email.trim(), password });
       if (!res.ok || !data.user) { setError(data.error ?? "操作失败，请重试"); return; }
       authRevision.current++;
+      setSession("ready");
       onAuthChange(data.user);
       setOpen(false); setPassword("");
     } catch {
@@ -270,8 +279,14 @@ export default function AuthBar({
     onAuthChange(null);
   }
 
+  if (!user && !open && session !== "ready") {
+    return session === "failed"
+      ? <button type="button" className="min-h-11 text-sm" onClick={() => location.reload()}>重新加载账号</button>
+      : <span aria-label="账号加载中" role="status" className="hm-skeleton block h-11 w-32" />;
+  }
+
   if (user) {
-    return (
+    const controls = (
       <div className="flex flex-wrap items-center justify-end gap-2">
         <span className="max-w-56 truncate rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-200" title={user.email}>
           👤 {user.email}{user.emailVerified ? " ✓" : "（未验证）"}
@@ -295,6 +310,18 @@ export default function AuthBar({
         </button>
         {notice && <span className="w-full text-right text-xs text-emerald-300">{notice}</span>}
       </div>
+    );
+    if (!compact) return controls;
+    return (
+      <details className="relative">
+        <summary className="flex min-h-11 w-32 cursor-pointer items-center justify-center rounded-full bg-slate-800 px-2 text-sm">
+          <span className="truncate">{formatCredits(user.credits)} ⚡</span>
+          <span className="shrink-0">{user.emailVerified ? "账号" : "待验证"} ▾</span>
+        </summary>
+        <div className="absolute right-0 top-full z-10 mt-1 w-64 rounded-xl border border-slate-700 bg-slate-900 p-3">
+          {controls}
+        </div>
+      </details>
     );
   }
 

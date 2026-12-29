@@ -39,7 +39,7 @@ test("canvas greys paused models, blocks submit, keeps history nodes", () => {
 
 test("video page greys paused models; hot prompt never auto-switches", () => {
   const page = read("../src/app/page.tsx");
-  assert.match(page, /disabled=\{m\.unavailable\}/);
+  assert.match(page, /disabled=\{!available\(m\)\}/);
   assert.match(page, /videoMode\.status\(m\)/);
   assert.match(page, /请重新选择模型（不会自动换模型）/);
   assert.doesNotMatch(page, /已切换到默认模型/);

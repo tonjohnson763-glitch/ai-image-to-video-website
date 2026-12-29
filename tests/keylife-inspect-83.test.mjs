@@ -168,6 +168,8 @@ test("account changes invalidate permissions immediately and discard late mode r
     }));
     await new Promise(resolve => setImmediate(resolve));
   }
+  assert.equal(hook(null, false).snapshot, undefined);
+  assert.equal(requests.length, 0);
   assert.equal(hook(null).canSubmit(model), false);
   assert.equal(hook(a).canSubmit(model), false);
   await reply(1, "a", true);

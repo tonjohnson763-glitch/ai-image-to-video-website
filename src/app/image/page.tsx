@@ -220,7 +220,9 @@ export default function ImagePage() {
   const userId = user?.id ?? null;
   const epoch = useRef(0);
   const pending = useRef(false);
+  const [authReady, setAuthReady] = useState(false);
   function authChanged(next: AuthUserInfo | null) {
+    setAuthReady(true);
     if (!next && !userId) setHistory(readLocal(null));
     if (userId !== (next?.id ?? null)) {
       setAccountOpen(false);
@@ -598,11 +600,11 @@ export default function ImagePage() {
               <button
                 type="button"
                 onClick={generate}
-                disabled={busy || !enabled || length === 0 || length > limit}
+                disabled={!authReady || busy || !enabled || length === 0 || length > limit}
                 aria-busy={busy}
                 className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-500 px-3 py-2 font-semibold text-white hover:bg-blue-600 disabled:bg-slate-700 disabled:text-slate-300"
               >
-                {busy
+                {!authReady ? "加载中…" : busy
                   ? (statusText ?? "生成中…")
                   : !enabled
                     ? "请选择可用模型"
@@ -611,7 +613,7 @@ export default function ImagePage() {
               <div className="mt-1 flex items-start justify-between gap-2 text-xs text-slate-400">
                 <details className="flex-1">
                   <summary className="min-h-11 cursor-pointer py-3.5">计费说明</summary>1 元 = 10 积分，单次最低
-                  0.1 积分。按当前所选模型的单次任务报价，实际以服务端结算为准。{salesOpen ? "付款后凭兑换码回首页兑换。" : CLOSED_NOTICE}
+                  0.1 积分。按当前所选模型的单次任务报价，实际以服务端结算为准。{!authReady ? null : salesOpen ? "付款后凭兑换码回首页兑换。" : CLOSED_NOTICE}
                 </details>
                 <a href={CREDIT_SHOP_URL} className="flex min-h-11 items-center text-blue-300">
                   {salesOpen ? "购买积分" : "积分与兑换"}
@@ -703,7 +705,7 @@ export default function ImagePage() {
             </button>
           </div>
           {history.length === 0 ? (
-            <p className="py-2 text-sm text-slate-400">{userId ? "暂无记录" : "登录后可查看云端历史记录。"}</p>
+            <p className="py-2 text-sm text-slate-400">{!authReady ? "加载中…" : userId ? "暂无记录" : "登录后可查看云端历史记录。"}</p>
           ) : (
             <ul className="mt-2 grid gap-3 lg:grid-cols-2">
               {history.map((h) => (
