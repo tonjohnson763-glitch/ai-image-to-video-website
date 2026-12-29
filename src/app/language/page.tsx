@@ -1,5 +1,6 @@
 "use client";
-import { safeStorage, splitSseBuffer, supportsStreamBody } from "@/lib/browser-compat";
+import { safeStorage, supportsFetchStream } from "@/lib/browser-compat";
+import { readChat } from "@/lib/language-stream";
 import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generation-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC, type EvaLlmPublicModel } from "@/lib/eva-public-catalog";
@@ -16,6 +17,8 @@ import {
 
 // 语言页 V2.0：ChatGPT 式多模型对话工作台。业务逻辑不变（原 API、
 // 积分冻结结算、Idempotency-Key、SSE/JSON 兼容、账号隔离）。
+type Intent = { owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string };
+const uncertain = "回复可能不完整，服务端可能已生成并计费，结果待核对，请勿重复发送";
 const PRESETS = [
   { label: "提示词优化", text: "把下面这段视频提示词优化成首尾帧描述，保留主体、服装、场景和运镜：\n" },
   { label: "脚本创作", text: "帮我写一个 30 秒短视频脚本，包含分镜、台词和运镜，主题是：\n" },
@@ -57,7 +60,10 @@ function OwnedLanguage({ user, setUser }: {
   const [editText, setEditText] = useState("");
   const [showBottom, setShowBottom] = useState(false);
   const [copiedAt, setCopiedAt] = useState<string | null>(null);
-  const pendingRequest = useRef<{ key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string } | null>(null);
+  const [pending, setPending] = useState<Record<string, Intent>>({});
+  const resolved = useRef(new WeakSet<Intent>());
+  const checking = useRef(false);
+  const activeKey = useRef("");
   const abortRef = useRef<AbortController | null>(null);
   const [loaded, setLoaded] = useState(false);
   const loadedFor = useRef<string | null | undefined>(undefined);
@@ -83,13 +89,16 @@ function OwnedLanguage({ user, setUser }: {
   const msgs = useMemo(() => active?.msgs ?? [], [active]);
   const model = EVA_LLM_PUBLIC.find((m) => m.id === modelId) ?? null;
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => () => {
+    loadedFor.current = undefined;
+    abortRef.current?.abort();
+  }, []);
 
   // Load per-account sessions/prefs; migrate legacy v1 read-only.
   useEffect(() => {
     if (loadedFor.current === userId) return;
     loadedFor.current = userId;
-    pendingRequest.current = null; setError(null); setInput(""); setBusy(false);
+    setError(null); setInput(""); setBusy(false);
     let list: ChatSession[] = [];
     try {
       list = parseSessions(safeStorage.getItem(userStorageKey(SESSIONS_KEY, userId))) ?? [];
@@ -101,6 +110,15 @@ function OwnedLanguage({ user, setUser }: {
       setInput(safeStorage.getItem(userStorageKey("language-draft-v2", userId)) ?? "");
     } catch { /* storage unavailable */ }
     if (!list.length) list = [newSession()];
+    const restored: Record<string, Intent> = {};
+    if (userId) for (const session of list) {
+      try {
+        const saved = JSON.parse(safeStorage.getItem(userStorageKey("language-pending-" + session.id, userId)) ?? "null");
+        if (saved?.owner === userId && saved.sessionId === session.id && typeof saved.key === "string"
+          && Array.isArray(saved.messages)) restored[session.id] = saved;
+      } catch { /* ignore invalid local data */ }
+    }
+    setPending(restored);
     setSessions(list); setActiveId(list[0].id); setLoaded(true);
   }, [userId]);
   useEffect(() => {
@@ -135,6 +153,7 @@ function OwnedLanguage({ user, setUser }: {
     setInput(""); setError(null); setSidebarOpen(false); stickBottom.current = true;
   }
   function deleteChat(id: string) {
+    if (pending[id]) { setError(uncertain); return; }
     if (!window.confirm("删除这个对话？删除后无法恢复。")) return;
     setSessions((prev) => {
       const next = prev.filter((s) => s.id !== id);
@@ -154,80 +173,110 @@ function OwnedLanguage({ user, setUser }: {
     try { await navigator.clipboard.writeText(text); setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); } catch { /* ignore */ }
   }
 
-  async function send(rawText?: string, baseMsgs?: ChatMsg[]) {
-    const text = (rawText ?? input).trim();
-    if (!loaded || !text || busy || abortRef.current || !active) return;
-    try { requirePaymentCrypto(); } catch { setError(upgradeMessage); return; }
-    const sessionId = active.id;
-    const ownerAtSend = userId;
-    const previous = pendingRequest.current;
-    const intent = previous && previous.text === text && previous.model === modelId && previous.sessionId === sessionId ? previous
-      : { key: secureUUID(), text, model: modelId, sessionId,
-          messages: [...(baseMsgs ?? msgs), { role: "user" as const, content: text, ts: Date.now() }] };
-    pendingRequest.current = intent;
-    const next = intent.messages;
-    const modelName = model?.name ?? modelId;
-    patchSession(sessionId, (s) => ({
-      ...s, msgs: next, updatedAt: Date.now(),
-      title: s.msgs.length === 0 ? titleFromText(text) : s.title,
-    }));
-    if (rawText === undefined) setInput("");
-    setError(null); setBusy(true); stickBottom.current = true;
-    const ac = new AbortController(); abortRef.current = ac;
+  const runChat = useCallback(async (intent: Intent, checkOnly: boolean) => {
+    if (resolved.current.has(intent) || intent.owner !== userId || (checkOnly ? checking.current : abortRef.current)) return;
+    const { key, model, text, messages, sessionId } = intent;
+    const storageKey = userStorageKey("language-pending-" + sessionId, userId);
+    const ac = new AbortController();
+    if (checkOnly) checking.current = true;
+    else {
+      activeKey.current = key;
+      abortRef.current = ac;
+      setBusy(true);
+      safeStorage.setItem(storageKey, JSON.stringify(intent));
+      setPending(prev => ({ ...prev, [sessionId]: intent }));
+    }
+    setError(null);
+    const stale = () => resolved.current.has(intent) || loadedFor.current !== intent.owner;
+    const deadline = checkOnly ? setTimeout(() => ac.abort(), 15000) : undefined;
+    const slow = setTimeout(() => !stale() && setNotice("模型正在回复，请勿重复发送"), 8000);
+    const received = () => { clearTimeout(slow); setNotice(null); };
+    const modelName = EVA_LLM_PUBLIC.find(m => m.id === model)?.name ?? model;
     const writeAssistant = (content: string) => {
-      if (loadedFor.current !== ownerAtSend) return; // account switched: never write into another account
-      patchSession(sessionId, (s) => ({ ...s, updatedAt: Date.now(), msgs: [...next, { role: "assistant", content, model: modelName, ts: Date.now() }] }));
+      if (ac.signal.aborted || stale()) return;
+      received();
+      setSessions(prev => prev.map(s => s.id !== sessionId ? s : { ...s, updatedAt: Date.now(),
+        msgs: [...messages, { role: "assistant", content, model: modelName, ts: Date.now() }] }));
     };
     try {
       const r = await fetch("/api/eva-assistant/chat", {
         method: "POST", signal: ac.signal,
-        headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key },
-        body: JSON.stringify({ model: modelId, message: text, messages: next, stream: true }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify({
+          model, messages, owner: intent.owner, checkOnly, stream: !checkOnly && supportsFetchStream(),
+          ...(checkOnly ? { lookupMessage: text } : { message: text }),
+        }),
       });
-      if (r.ok && supportsStreamBody(r.body) && (r.headers.get("content-type") ?? "").includes("text/event-stream")) {
-        let terminal = false; let acc = "";
-        const reader = r.body!.getReader(); const dec = new TextDecoder(); let buf = "";
-        for (;;) {
-          const { done, value } = await reader.read(); if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const [chunks, rest] = splitSseBuffer(buf); buf = rest;
-          for (const chunk of chunks) {
-            const line = chunk.split("\n").find((l) => l.startsWith("data:"));
-            if (!line) continue;
-            try { const d = JSON.parse(line.slice(5));
-              if (d.delta) { acc += d.delta; writeAssistant(acc); }
-              if (d.done || d.error) terminal = true;
-              if (d.done || d.code === "EVA_UPSTREAM_FAILED") pendingRequest.current = null;
-              if (d.error) setError(d.error);
-            } catch { /* keepalive */ }
-          }
-        }
-        if (!terminal) setError("回复中断，结果待核对，请勿重复提交");
-      } else {
-        const d = await r.json().catch(() => ({}));
-        if (r.status === 401) { pendingRequest.current = null; setError("请先登录后发送，未扣积分"); openAuth("login"); }
-        if (r.ok || d.code === "EVA_UPSTREAM_FAILED" || (r.status < 500 && r.status !== 409)) pendingRequest.current = null;
-        if (r.ok && d.text) writeAssistant(String(d.text));
-        else if (r.status !== 401) setError(d.error ?? "结果待核对，请勿重复提交");
-      }
-    } catch (e) {
-      if ((e as Error)?.name === "AbortError") setNotice("已停止接收。服务端可能已生成并计费，请在余额中核对，勿重复提交。");
-      else setError("连接中断，请用原内容查询，避免重复提交");
+      // readChat handles text/event-stream and JSON replays of completed requests.
+      if (stale()) return;
+      if (r.status === 401) openAuth("login");
+      const result = await readChat(r, writeAssistant);
+      if (ac.signal.aborted || stale()) return;
+      const rejected = !checkOnly && ([400, 401, 402, 403, 413, 429].includes(r.status)
+        || ["EVA_MODEL_UNVERIFIED", "EVA_LLM_PRICE_UNKNOWN", "EVA_LLM_DISABLED"].includes(result.code ?? ""));
+      if ((result.text && !result.error) || result.code === "EVA_UPSTREAM_FAILED" || rejected) {
+        resolved.current.add(intent);
+        if (checkOnly && abortRef.current && activeKey.current === key) abortRef.current.abort();
+        if (safeStorage.getItem(storageKey) === JSON.stringify(intent)) safeStorage.removeItem(storageKey);
+        setPending(prev => {
+          if (prev[sessionId]?.key !== key) return prev;
+          const next = { ...prev };
+          delete next[sessionId];
+          return next;
+        });
+        setError(result.error ?? null);
+      } else if (!abortRef.current || !checkOnly) setError(uncertain);
+    } catch {
+      if (!stale()) setError(uncertain);
+    } finally {
+      clearTimeout(deadline);
+      received();
+      if (checkOnly) checking.current = false;
+      else { abortRef.current = null; setBusy(false); }
     }
-    abortRef.current = null; setBusy(false);
+  }, [userId]);
+
+  const original = pending[activeId];
+  useEffect(() => {
+    if (!original || typeof document === "undefined") return;
+    const resume = () => {
+      if (document.visibilityState === "visible") void runChat(original, true);
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", resume);
+    };
+  }, [original, runChat]);
+
+  async function send(rawText?: string, baseMsgs?: ChatMsg[]) {
+    const text = (rawText ?? input).trim();
+    if (!loaded || !text || busy || abortRef.current || checking.current || !active) return;
+    if (!userId) { openAuth("login"); return; }
+    if (original) return runChat(original, true);
+    try { requirePaymentCrypto(); } catch { setError(upgradeMessage); return; }
+    const messages = [...(baseMsgs ?? msgs), { role: "user" as const, content: text, ts: Date.now() }];
+    const intent = { owner: userId, key: secureUUID(), text, model: modelId, sessionId: active.id, messages };
+    patchSession(active.id, s => ({ ...s, msgs: messages, updatedAt: Date.now(),
+      title: s.msgs.length === 0 ? titleFromText(text) : s.title }));
+    if (rawText === undefined) setInput("");
+    stickBottom.current = true;
+    await runChat(intent, false);
   }
   function regenerate() {
     const lastUserIdx = [...msgs].map((m, i) => (m.role === "user" ? i : -1)).filter((i) => i >= 0).pop();
     if (lastUserIdx === undefined || busy) return;
+    if (original) { void runChat(original, true); return; }
     if (!window.confirm("重新生成属于新的生成请求，可能再次扣除积分，确定继续？")) return;
-    pendingRequest.current = null;
     void send(msgs[lastUserIdx].content, msgs.slice(0, lastUserIdx));
   }
   function resendEdited() {
     if (editingMsg === null || busy) return;
+    if (original) { void runChat(original, true); return; }
     if (!window.confirm("编辑后重新发送可能产生新的积分费用，确定继续？")) return;
     const idx = editingMsg; const text = editText;
-    setEditingMsg(null); pendingRequest.current = null;
+    setEditingMsg(null);
     void send(text, msgs.slice(0, idx));
   }
 
@@ -310,6 +359,9 @@ function OwnedLanguage({ user, setUser }: {
         ? "md:absolute md:inset-x-auto md:bottom-full md:left-0 md:mb-2"
         : "md:mx-auto md:bottom-auto md:top-1/2 md:-translate-y-1/2"}`}>
         {modelPanel}</div>}
+      {original && (!busy || error === uncertain) && <p role="status" className="mb-2 text-sm text-[#9FC7FF]">
+        {error !== uncertain && uncertain + "。"}<button type="button" className="underline" onClick={() => void runChat(original, true)}>核查原请求</button>
+      </p>}
       <div className="rounded-[24px] border border-[#334764] bg-[#152237] p-2 shadow-lg transition focus-within:border-[#9FC7FF]">
         <textarea ref={inputRef} value={input} maxLength={4000} rows={1}
           onChange={(e) => setInput(e.target.value)}

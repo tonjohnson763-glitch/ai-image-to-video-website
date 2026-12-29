@@ -135,6 +135,25 @@ test("language page effects isolate restored chats and edits across A → logout
     getItem: key => disk.get(key) ?? null,
     setItem(key, value) { writes.push([key,value]); disk.set(key,value); },
   } });
+  const render = languageRenderer();
+  let view = render();
+  for (const [id, expected] of [["A","A"],[null,"guest"],["B","B"],["A","A!"]]) {
+    writes.length = 0;
+    view.auth(id ? {id} : null);
+    render();
+    assert.equal(writes.length, 0);
+    view = render();
+    assert.equal(view.input.value, expected);
+    view.input.onChange({target:{value:expected+"!"}});
+    view = render();
+    for (const [name, value] of writes) {
+      assert.ok(name.endsWith(":" + (id ?? "guest")));
+      if (name.startsWith("language-sessions")) assert.equal(JSON.parse(value)[0].id, id ?? "guest");
+    }
+  }
+});
+
+function languageRenderer() {
   // Render the actual page and execute effects after each commit, including
   // the first render where setSessions has not yet reached the save effects.
   let slots, index, effects;
@@ -166,21 +185,117 @@ test("language page effects isolate restored chats and edits across A → logout
       if (el?.props) { nodes.push(el.props); walk(el.props.children); }
     }
     walk(tree);
-    return { auth:nodes.find(p=>p.onAuthChange).onAuthChange, input:nodes.find(p=>p["aria-label"]==="输入问题") };
+    return { nodes, auth:nodes.find(p=>p.onAuthChange).onAuthChange, input:nodes.find(p=>p["aria-label"]==="输入问题") };
   }
-  let view = render();
-  for (const [id, expected] of [["A","A"],[null,"guest"],["B","B"],["A","A!"]]) {
-    writes.length = 0;
-    view.auth(id ? {id} : null);
+  return render;
+}
+
+test("language JSON fallback, double click, lost reply and foreground lookup use one snapshot", async t => {
+  const disk = new Map(), events = new Map(), calls = [];
+  let logins = 0;
+  browser(t, {
+    dispatchEvent() { logins++; },
+    addEventListener(name, fn) { events.set(name, fn); }, removeEventListener() {},
+    localStorage: {
+      getItem: key => disk.get(key) ?? null,
+      setItem: (key, value) => disk.set(key, value),
+      removeItem: key => disk.delete(key),
+    },
+  });
+  globalThis.document = { visibilityState:"hidden", addEventListener:window.addEventListener, removeEventListener() {} };
+  t.after(() => { delete globalThis.document; });
+  const results = [new Response("{"), Response.json({error:"login"}, {status:401}),
+    Response.json({error:"pending"}, {status:409}), Response.json({text:"已完成"})];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url,"/api/eva-assistant/chat");
+    calls.push({key:init.headers["Idempotency-Key"], ...JSON.parse(init.body)});
+    return results.shift();
+  });
+  const render = languageRenderer();
+  render().auth({id:"A"});
+  render();
+  render().input.onChange({target:{value:"你好"}});
+  const click = render().nodes.find(p => p["aria-label"] === "发送").onClick;
+  const original = globalThis.ReadableStream;
+  try {
+    globalThis.ReadableStream = undefined;
+    click(); click();
+  } finally { globalThis.ReadableStream = original; }
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  await flush();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].stream,false);
+  assert.equal(calls[0].checkOnly,false);
+  assert.equal(calls[0].owner,"A");
+  render();
+  // Simulate the WebView discarding the page in the background.
+  const restored = languageRenderer();
+  restored().auth({id:"A"});
+  restored();
+  restored();
+  events.get("visibilitychange")();
+  assert.equal(calls.length,1);
+  document.visibilityState = "visible";
+  for (let i=0; i<3; i++) {
+    events.get("visibilitychange")();
+    await flush();
+    const {message, ...snapshot} = calls[0];
+    assert.deepEqual(calls[i+1], {...snapshot, lookupMessage:message, checkOnly:true});
+    restored();
+  }
+  assert.equal(logins,1);
+  assert.equal(JSON.parse(disk.get("language-sessions-v2:A"))[0].msgs.at(-1).content,"已完成");
+  assert.equal([...disk.keys()].some(k => k.startsWith("language-pending-")),false);
+});
+
+test("language partial answer survives disconnect and late lookup cannot overwrite completion", async t => {
+  const disk = new Map(), events = new Map(), calls = [];
+  browser(t, {
+    addEventListener(name, fn) { events.set(name, fn); }, removeEventListener() {},
+    localStorage: {
+      getItem: key => disk.get(key) ?? null,
+      setItem: (key, value) => disk.set(key, value),
+      removeItem: key => disk.delete(key),
+    },
+  });
+  globalThis.document = { visibilityState:"visible", addEventListener:window.addEventListener, removeEventListener() {} };
+  t.after(() => { delete globalThis.document; });
+  let controller, finishLookup;
+  const stream = new ReadableStream({start(c) { controller = c; }});
+  const encode = frame => new TextEncoder().encode("data: "+JSON.stringify(frame)+"\r\n\r\n");
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    calls.push(JSON.parse(init.body));
+    if (calls.length === 1) return new Response(stream, {headers:{"content-type":"text/event-stream"}});
+    if (calls.length === 2) return new Promise(resolve => { finishLookup = resolve; });
+    return new Response('data: {"delta":"部分"}\n\n', {headers:{"content-type":"text/event-stream"}});
+  });
+  const render = languageRenderer();
+  render().auth({id:"A"});
+  render();
+  const send = value => {
+    render().input.onChange({target:{value}});
+    render().nodes.find(p => p["aria-label"] === "发送").onClick();
     render();
-    assert.equal(writes.length, 0);
-    view = render();
-    assert.equal(view.input.value, expected);
-    view.input.onChange({target:{value:expected+"!"}});
-    view = render();
-    for (const [name, value] of writes) {
-      assert.ok(name.endsWith(":" + (id ?? "guest")));
-      if (name.startsWith("language-sessions")) assert.equal(JSON.parse(value)[0].id, id ?? "guest");
-    }
-  }
+  };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.enable({apis:["setTimeout"]});
+  send("问题一");
+  t.mock.timers.tick(8000);
+  assert.ok(render().nodes.some(p => p.children === "模型正在回复，请勿重复发送"));
+  assert.equal(calls[0].stream,true);
+  controller.enqueue(encode({delta:"完成"}));
+  await flush();
+  events.get("visibilitychange")();
+  assert.equal(calls[1].checkOnly,true);
+  controller.enqueue(encode({done:true,credits:0.1}));
+  await flush();
+  finishLookup(Response.json({error:"pending"},{status:409}));
+  await flush();
+  assert.ok(!render().nodes.some(p => p.children === "核查原请求"));
+  send("问题二");
+  await flush();
+  const view = render();
+  assert.equal(JSON.parse(disk.get("language-sessions-v2:A"))[0].msgs.at(-1).content,"部分");
+  assert.ok(view.nodes.some(p => typeof p.children === "string" && p.children.includes("待核对")));
+  assert.equal(calls.filter(c => !c.checkOnly).length,2);
 });

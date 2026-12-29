@@ -15,7 +15,9 @@ export const dynamic = "force-dynamic";
 async function handlePOST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const model = String(body.model ?? "");
-  const message = String(body.message ?? "").trim();
+  // Older servers require "message". A lookup must fail closed during a rollback.
+  const checkOnly = body.checkOnly === true;
+  const message = String((checkOnly ? body.lookupMessage : body.message) ?? "").trim();
   if (!evaLlmModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
   if (!message || message.length > 4000) return NextResponse.json({ error: "消息为空或过长" }, { status: 400 });
   const def = evaLlmModel(model)!;
@@ -28,6 +30,8 @@ async function handlePOST(req: NextRequest) {
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
   if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
+  if (body.owner !== undefined && body.owner !== user?.id)
+    return NextResponse.json({ error: "账号已切换，请重新登录" }, { status: 401 });
   const rawHist0 = Array.isArray(body.messages) ? body.messages : [];
   const normalizedMessages = rawHist0.slice(-20)
     .filter((m): m is { role: string; content: string } =>
@@ -37,7 +41,10 @@ async function handlePOST(req: NextRequest) {
     .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
   const sendMessages = normalizedMessages.length ? normalizedMessages : [{ role: "user", content: message }];
   const mod = moderatePrompt(sendMessages.map((m) => m.content).join("\n"));
-  if (mod.blocked) { await saveModerationLog(mod.category!, "eva-assistant-chat", message); return NextResponse.json({ error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel }, { status: 400 }); }
+  if (mod.blocked) {
+    if (!checkOnly) await saveModerationLog(mod.category!, "eva-assistant-chat", message);
+    return NextResponse.json({ error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel }, { status: 400 });
+  }
   // Only freeze a ceiling. UTF-8 bytes plus chat framing give headroom
   // for multilingual tokenization. Never debit above the authorized hold.
   const rawHist = normalizedMessages;
@@ -64,6 +71,9 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: "上游调用失败，已退积分", code: "EVA_UPSTREAM_FAILED" }, { status: 502 });
     return NextResponse.json({ error: "相同请求处理中，请勿重复提交", code: "duplicate_in_progress" }, { status: 409 });
   }
+  // A lookup miss (including unavailable storage) must never fall through to a hold.
+  if (checkOnly)
+    return NextResponse.json({ error: "暂未查到结果，请稍后核对", code: "REVIEW_PENDING" }, { status: 409 });
   const ref = "eva-llm-" + crypto.randomUUID();
   try {
     await db.prepare(`INSERT INTO eva_calls(id,user_id,business,model_id,idempotency_key,credits,reserved_cost_fen,request_fingerprint,estimated_cost_micro,created_at,updated_at,state,held_credits)
@@ -147,7 +157,7 @@ async function handlePOST(req: NextRequest) {
       },
     });
     return new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" } });
+      "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no" } });
   }
   try {
     const r = await evaChat(model, sendMessages);
