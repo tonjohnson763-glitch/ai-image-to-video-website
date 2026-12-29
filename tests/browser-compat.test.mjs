@@ -8,6 +8,8 @@ const layout = readFileSync("src/app/layout.tsx", "utf8");
 
 test("in-app browser detection", () => {
   assert.equal(detectInAppBrowser("Mozilla MicroMessenger/8.0"), "wechat");
+  assert.equal(detectInAppBrowser("Mozilla Mobile QQ/9.0"), "qq");
+  assert.equal(detectInAppBrowser("Mozilla MQQBrowser/13.2"), null);
   assert.equal(detectInAppBrowser("aweme_1.0"), "douyin");
   assert.equal(detectInAppBrowser("Mozilla Chrome/120 Safari"), null);
 });

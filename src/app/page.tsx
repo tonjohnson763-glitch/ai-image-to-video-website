@@ -763,7 +763,7 @@ export default function Home() {
           {/* 弹窗层 */}
           {openPanel === "model" && (
             <div id="video-picker" role="region" aria-label="选择视频模型"
-              className="fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:bottom-auto lg:top-1/2 lg:-translate-y-1/2 lg:max-h-[70dvh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
+              className="video-picker fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:bottom-auto lg:top-1/2 lg:-translate-y-1/2 lg:max-h-[70dvh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
               <div className="flex items-center gap-2 rounded-xl bg-black/30 px-3">
                 <span aria-hidden="true" className="text-slate-400">⌕</span>
                 <input value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
@@ -986,7 +986,7 @@ export default function Home() {
             </button>
             <button type="button" aria-label="插入参考标记" title="插入 @图片1 / 运镜 / 效果" aria-expanded={openPanel === "at"}
               onClick={() => togglePanel("at")}
-              className="flex min-h-11 items-center rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">@</button>
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">@</button>
             <span className="ml-auto flex items-center gap-2 text-sm text-slate-200" aria-live="polite" title="本次消耗积分">
               <span className="text-sky-300">✦</span>{batchCost.label}
               {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">{unavailableLabel}</span>}
@@ -1201,7 +1201,7 @@ export default function Home() {
       </section>
       {/* 手机单手：底部常驻生成栏（避开底部导航与安全区） */}
       {!openPanel && !lightbox && (
-      <div className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 flex items-center gap-2 rounded-2xl border border-[#2A3A5C] bg-[#0F1A2E]/95 p-2 shadow-2xl backdrop-blur lg:hidden">
+      <div className="video-actions fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 flex items-center gap-2 rounded-2xl border border-[#2A3A5C] bg-[#0F1A2E]/95 p-2 shadow-2xl backdrop-blur lg:hidden">
         <button type="button" aria-controls="video-picker" aria-label={"选择模型，" + (billingMode === "second" ? "按秒" : "按次") + pickerLabel}
           onClick={() => togglePanel("model")} className="min-h-11 min-w-0 flex-1 rounded-xl px-1 text-left text-sm text-slate-100">
           <span className="block truncate">{billingMode === "second" ? "按秒" : "按次"} · {pickerLabel}</span>
