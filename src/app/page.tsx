@@ -694,7 +694,7 @@ export default function Home() {
                 <img src={preview} alt="参考图预览" className="h-full w-full object-cover" />
               ) : (<><span aria-hidden="true">＋</span><span className="text-[11px] leading-none text-[#8FA3C0]">参考图</span></>)}
             </button>
-            <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickFile(e.target.files?.[0])} />
+            <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif" className="hidden" onChange={(e) => void pickFile(e.target.files?.[0])} />
             <textarea
               id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
               maxLength={5000} rows={3}
@@ -728,7 +728,7 @@ export default function Home() {
                   删除尾帧
                 </button>
               )}
-              <input ref={lastInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickLastFile(e.target.files?.[0])} />
+              <input ref={lastInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif" className="hidden" onChange={(e) => void pickLastFile(e.target.files?.[0])} />
             </div>
           )}
           {imageFile && (

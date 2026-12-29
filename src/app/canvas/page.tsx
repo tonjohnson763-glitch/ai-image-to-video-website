@@ -806,7 +806,7 @@ const addMenu = (at: { x: number; y: number} | null) => (
 
 return (
 <main className="flex h-[calc(100dvh-60px-env(safe-area-inset-bottom))] flex-col overflow-hidden bg-slate-950 text-slate-100 md:h-dvh">
-<input ref={uploadRef} type="file" accept="image/*,audio/*" className="hidden"
+<input ref={uploadRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/ogg,audio/webm,.mp3,.wav,.m4a,.aac,.ogg" className="hidden"
 onChange={(e) => { void onUploadFile(e.target.files?.[0]); e.target.value = "";}} />
 <input ref={importRef} type="file" accept=".json,application/json" className="hidden" aria-label="导入画布项目 JSON"
 onChange={(e) => { void importProject(e.target.files?.[0]); e.target.value = "";}} />
@@ -1106,7 +1106,7 @@ className="inline-flex min-h-11 items-center rounded-full bg-slate-800 px-3 py-1
 <><span className="text-sm text-slate-300">点击上传图片</span>
 <span className="mt-1 text-xs text-slate-500">或在下方输入提示词生成</span></>
 )}
-<input type="file" accept="image/*" className="hidden"
+<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif" className="hidden"
 onChange={(e) => void pickImage(node.id, e.target.files?.[0])} />
 </label>
 {node.data.images && node.data.images.length > 1 && (
@@ -1260,7 +1260,7 @@ className="min-h-11 rounded-full bg-slate-800 px-3 py-1.5 text-sm outline-none" 
 )}
 <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-slate-800 py-2.5 text-center text-sm hover:bg-slate-700">
 上传音频
-<input type="file" accept="audio/*" className="hidden"
+<input type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/ogg,audio/webm,.mp3,.wav,.m4a,.aac,.ogg" className="hidden"
 onChange={(e) => {
 const f = e.target.files?.[0];
 if (!f) return;

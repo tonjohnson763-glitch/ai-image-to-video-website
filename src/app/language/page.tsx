@@ -6,6 +6,7 @@ import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Markdown from "@/components/Markdown";
 import { userStorageKey } from "@/lib/user-storage";
+import { splitSseBuffer, supportsStreamBody } from "@/lib/browser-compat";
 import {
   SESSIONS_KEY, PREFS_KEY, LEGACY_KEY, titleFromText, newSession,
   parseSessions, migrateLegacy, groupSessions, parsePrefs, touchRecent,
@@ -170,14 +171,14 @@ export default function LanguagePage() {
         headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key },
         body: JSON.stringify({ model: modelId, message: text, messages: next, stream: true }),
       });
-      if (r.ok && r.body && (r.headers.get("content-type") ?? "").includes("text/event-stream")) {
+      if (r.ok && supportsStreamBody(r.body) && (r.headers.get("content-type") ?? "").includes("text/event-stream")) {
         let terminal = false; let acc = "";
-        const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+        const reader = r.body!.getReader(); const dec = new TextDecoder(); let buf = "";
         for (;;) {
           const { done, value } = await reader.read(); if (done) break;
           buf += dec.decode(value, { stream: true });
-          let i; while ((i = buf.indexOf("\n\n")) >= 0) {
-            const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+          const [chunks, rest] = splitSseBuffer(buf); buf = rest;
+          for (const chunk of chunks) {
             const line = chunk.split("\n").find((l) => l.startsWith("data:"));
             if (!line) continue;
             try { const d = JSON.parse(line.slice(5));
