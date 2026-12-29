@@ -129,3 +129,36 @@ test("无绑定旧兑换码行为不变", async (t) => {
   assert.equal((await redeem(db, "b", "KL-LEGACY-CODE")).amount, 90);
   assert.equal(balance("b"), 90);
 });
+
+test("BUY-READY-01 rejects new orders by default, still lists existing orders", async (t) => {
+  const { db, raw } = setup(t);
+  const env = process.env;
+  process.env = { ...env };
+  const hooks = registerHooks({ resolve(name, ctx, next) {
+    if (name === "@/lib/auth" || name === "@/lib/db" || name === "@/lib/ownership")
+      return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(
+        'export const getCurrentUser=async()=>({id:"a"}),requireVerified=()=>null,disabled=async()=>false,getDb=async()=>globalThis.orderFixture') };
+    if (name.startsWith("@/")) return next(new URL("../src/" + name.slice(2) + ".ts", import.meta.url).href, ctx);
+    return next(name, ctx);
+  }});
+  globalThis.orderFixture = db;
+  t.after(() => { hooks.deregister(); process.env = env; delete globalThis.orderFixture; });
+  const { POST, GET } = await import("../src/app/api/buy/orders/route.ts");
+  const create = (requestId) => POST(new Request("https://localhost/api/buy/orders", {
+    method: "POST", body: JSON.stringify({ packageId: "KL075", requestId }),
+  }));
+  for (const value of [undefined, "false", "1", ""]) {
+    if (value === undefined) delete process.env.MANUAL_PAYMENT_ENABLED;
+    else process.env.MANUAL_PAYMENT_ENABLED = value;
+    const response = await create("req-disabled");
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "PURCHASE_CLOSED");
+    assert.equal(raw.prepare("SELECT count(*) n FROM purchase_orders").get().n, 0);
+  }
+  process.env.MANUAL_PAYMENT_ENABLED = "true";
+  assert.equal((await create("req-enabled-01")).status, 200);
+  delete process.env.MANUAL_PAYMENT_ENABLED;
+  assert.equal((await create("req-disabled-02")).status, 503);
+  const list = await GET(new Request("https://localhost/api/buy/orders"));
+  assert.equal((await list.json()).orders.length, 1);
+});
