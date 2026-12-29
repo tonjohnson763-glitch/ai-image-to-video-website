@@ -32,7 +32,7 @@ test("queue guard: paused queued rejected pre-submit, in-flight untouched", () =
 
 test("canvas greys paused models, blocks submit, keeps history nodes", () => {
   const canvas = read("../src/app/canvas/page.tsx");
-  assert.match(canvas, /disabled=\{m\.unavailable\}/);
+  assert.match(canvas, /disabled=\{m\.unavailable \|\|/);
   assert.match(read("../src/lib/use-video-mode.ts"), /model\?\.unavailable.*上游暂不可用/);
   assert.match(canvas, /videoMode\.status\(flModel\)/);
 });

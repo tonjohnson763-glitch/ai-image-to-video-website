@@ -19,7 +19,7 @@ test("VIDEO02 首页开关: 按秒/按次切换弹出对应界面, 各记上次�
   assert.match(home, /billingMode === "request" && \(/);
   assert.match(home, /lastModelByBilling/);
   assert.match(home, /EVA API 视频项目（按秒 · \{EVA_MODELS\.length\} 个）/);
-  assert.match(home, /EVA API 视频项目（按次 · \{EVA_REQUEST_MODELS\.length\} 个）/);
+  assert.match(home, /EVA 按次 \{EVA_REQUEST_MODELS\.length\} 个 \+ 其他线路/);
 });
 
 test("VIDEO02 画布开关: 视频节点按秒/按次过滤模型下拉", () => {

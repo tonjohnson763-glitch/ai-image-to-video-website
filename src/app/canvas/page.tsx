@@ -121,7 +121,7 @@ if (kind === "script") return { text: SCRIPT_TEMPLATES[0].text};
 if (kind === "image") return { prompt: "", aspect: "9:16", imageModel: EVA_IMAGE_PUBLIC[0]?.id};
 if (kind === "video") return {
 prompt: "", negativePrompt: DEFAULT_NEGATIVE_PROMPT,
-camera: CAMERA_MOTIONS[1].name, duration: 5, aspect: "9:16", model: VIDEO_MODELS[0].id, billingMode: "request", resolution: "720P",
+camera: CAMERA_MOTIONS[1].name, duration: 5, aspect: "9:16", model: EVA_REQUEST_MODELS[0].id, billingMode: "request", resolution: "720P",
 };
 return {};
 }
@@ -1196,7 +1196,8 @@ className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-
 <button key={mode} type="button" role="tab" aria-selected={bm === mode}
 onClick={() => { if (bm === mode) return;
 const remembered = mode === "second"? node.data.modelSecond: node.data.modelRequest;
-const target = modelsForBilling(mode).find((x) => x.id === remembered)?? modelsForBilling(mode)[0];
+const pool = modelsForBilling(mode).filter((x) => !x.unavailable && videoMode.status(x) !== "上游暂不可用");
+const target = pool.find((x) => x.id === remembered && (x.provider === "eva" || videoMode.canSubmit(x)))?? pool.find((x) => videoMode.canSubmit(x))?? pool.find((x) => x.provider === "eva")?? pool[0];
 updateNode(node.id, { billingMode: mode,
 ...(bm === "second"? { modelSecond: node.data.model}: { modelRequest: node.data.model}),
 model: target.id, resolution: defaultResolution(target.id),
@@ -1214,19 +1215,19 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
 <optgroup label="玄枢 / HappyWan（按次）">
 {VIDEO_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "上游暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 <optgroup label="EVA API 按次">
 {EVA_REQUEST_MODELS.map((m) => (
-<option key={m.id} value={m.id} disabled={m.unavailable}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "上游暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 </>)}
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "second" && (
 <optgroup label="EVA API 按秒">
 {EVA_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "上游暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 )}

@@ -142,12 +142,13 @@ export default function Home() {
   const preferenceKey = "video-model-v1";
   function available(m: VideoModel) {
     const row = videoMode.row(m.id);
-    return !m.unavailable && (!videoMode.snapshot || (!!row && !row.upstreamUnavailable));
+    return !m.unavailable && !!videoMode.snapshot && !!row && !row.upstreamUnavailable;
   }
   function preferred(mode: BillingMode) {
     const options = modelsForBilling(mode).filter(available);
-    return options.find(m => m.id === lastModelByBilling.current[mode])
-      ?? options.find(videoMode.canSubmit) ?? options[0];
+    const saved = options.find(m => m.id === lastModelByBilling.current[mode]);
+    if (saved && (saved.provider === "eva" || videoMode.canSubmit(saved))) return saved;
+    return options.find(videoMode.canSubmit) ?? options.find(m => m.provider === "eva") ?? options[0];
   }
   function pickModel(m: VideoModel) {
     setModelId(m.id);
@@ -792,7 +793,7 @@ export default function Home() {
               </div>
               <p className="mt-2 shrink-0 text-xs text-[#8FA3C0]">
                 {billingMode === "second" && (<>EVA API 视频项目（按秒 · {EVA_MODELS.length} 个）</>)}
-                {billingMode === "request" && (<>EVA API 视频项目（按次 · {EVA_REQUEST_MODELS.length} 个）</>)} · 本栏共 {modelsForBilling(billingMode).length} 项 · 1 元 = 10 积分
+                {billingMode === "request" && (<>EVA 按次 {EVA_REQUEST_MODELS.length} 个 + 其他线路 {modelsForBilling("request").length - EVA_REQUEST_MODELS.length} 个</>)} · 本栏共 {modelsForBilling(billingMode).length} 项 · 1 元 = 10 积分
               </p>
               <div className="mt-2 flex shrink-0 gap-1.5 overflow-x-auto whitespace-nowrap py-1 lg:flex-wrap">
                 {familyOptions.map((f) => (
