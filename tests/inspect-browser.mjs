@@ -40,7 +40,7 @@ try {
       if (url.hostname === "challenges.cloudflare.com")
         return route.fulfill({
           contentType: "text/javascript",
-          body: 'window.turnstile={render(el,opts){window.opts=opts;el.textContent="模拟验证";return "mock"},reset(){window.resets=(window.resets||0)+1},remove(){window.opts=null}}',
+          body: 'window.scriptLoads=(window.scriptLoads||0)+1;window.turnstile={render(el,opts){window.opts=opts;window.hostWidth=el.clientWidth;el.textContent="模拟验证";return "mock"},reset(){window.resets=(window.resets||0)+1},remove(){window.opts=null}}',
         });
       if (url.origin !== "http://localhost:3210") return route.abort();
       if (!url.pathname.startsWith("/api/")) return route.continue();
@@ -70,7 +70,7 @@ try {
     const button = (name) => page.getByRole("button", { name, exact: true });
     await go("/canvas");
     await page
-      .getByText(/仅本地（登录后云同步）/)
+      .getByText(/未登录（登录后云同步）/)
       .waitFor({ state: "attached" });
     await page
       .locator("button")
@@ -165,7 +165,19 @@ try {
       await page.locator("input[type=password]").fill("test-password");
       await page.waitForFunction(() => !!window.opts);
       assert(await login.last().isDisabled());
+      assert(await page.evaluate(() =>
+        window.opts.size === (window.hostWidth < 300 ? "compact" : "normal")));
       await shot("auth");
+      await page.evaluate(() => {
+        window.staleCallback = window.opts.callback;
+        window.opts.callback("before-resize");
+      });
+      await page.setViewportSize({ width: 320, height: 720 });
+      await page.waitForFunction(() => window.opts?.size === "compact");
+      await page.evaluate(() => window.staleCallback("late"));
+      assert(await login.last().isDisabled());
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(() => window.opts?.size === "normal");
       await page.evaluate(() => window.opts.callback("temp"));
       await login.last().waitFor();
       await page.evaluate(() => window.opts["expired-callback"]());
@@ -182,6 +194,7 @@ try {
       await login.first().click();
       await page.waitForFunction(() => !!window.opts);
       assert(await login.last().isDisabled());
+      assert.equal(await page.evaluate(() => window.scriptLoads), 1);
       await go("/buy");
       await page.getByText(/积分购买暂未开放/).waitFor();
       assert.equal(await button("暂未开放").count(), 3);
@@ -261,7 +274,7 @@ try {
         await page.getByText("匹配 13 / 共 39 个模型").waitFor();
         if (path === "escape") await page.keyboard.press("Escape");
         if (path === "outside")
-          await button("关闭模型菜单").click({ position: { x: 10, y: 10 } });
+          await button("关闭模型菜单").click({ position: { x: width - 80, y: 140 } });
         if (path === "toggle") await toggle.press("Enter");
         if (path === "select")
           await page

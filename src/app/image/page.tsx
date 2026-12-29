@@ -657,7 +657,7 @@ export default function ImagePage() {
                 }}
               >
                 <div
-                  className={`relative grid place-items-center rounded-lg border border-blue-400/50 bg-blue-400/10 text-blue-300 ${busy ? "animate-pulse" : ""}`}
+                  className={`image-placeholder relative grid place-items-center rounded-lg border border-blue-400/50 bg-blue-400/10 text-blue-300 ${busy ? "animate-pulse" : ""}`}
                   style={{ width: `min(82cqw, ${(82 * w) / h}cqh)`, aspectRatio: `${w} / ${h}` }}
                 >
                   <span aria-hidden className="absolute inset-y-0 inset-x-1/3 border-x border-blue-400/20" />

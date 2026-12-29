@@ -22,11 +22,15 @@ export default function AdminPage() {
     const mq = window.matchMedia("(max-width: 767px)");
     const update = () => setIsMobile(mq.matches);
     update();
+    if (!mq.addEventListener) {
+      mq.addListener(update);
+      return () => mq.removeListener(update);
+    }
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
   // 手机端危险操作二次确认，防误触；完整管理建议用电脑。
-  const guard = (label: string) => !isMobile || window.confirm(`手机端操作「${label}」容易误触，建议用电脑管理。确定继续吗？`);
+  const guard = (label: string) => !(isMobile || window.matchMedia("(max-width: 767px), (pointer: coarse)").matches) || window.confirm(`手机端操作「${label}」容易误触，建议用电脑管理。确定继续吗？`);
 
   const transition = useCallback((next: State) => {
     if (next.kind !== "authenticated") {
@@ -154,7 +158,7 @@ export default function AdminPage() {
   const o = data.overview;
   const tabs = ["概览", "用户", "购买订单", "生成任务", "图片任务", "热门提示词", "审核拦截", "邮件队列", "积分兑换码"];
   const table = (rows: Row[], cols: string[]) => (
-    <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0"><table className="w-full min-w-[640px] text-left text-sm">
+    <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[640px] text-left text-sm">
       <thead><tr>{cols.map((c) => <th key={c} className="border-b border-slate-700 p-2">{c}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => (
         <tr key={i}>{cols.map((c) => <td key={c} className="max-w-56 truncate border-b border-slate-800 p-2">{s(r[c])}</td>)}</tr>

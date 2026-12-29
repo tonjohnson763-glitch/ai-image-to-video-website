@@ -69,11 +69,12 @@ export const safeStorage = {
   removeItem: (key: string) => save(key, null),
 };
 
-export type InAppBrowser = "wechat" | "douyin" | null;
+export type InAppBrowser = "wechat" | "qq" | "douyin" | null;
 
 export function detectInAppBrowser(ua: string): InAppBrowser {
   const s = ua.toLowerCase();
   if (s.includes("micromessenger")) return "wechat";
+  if (/\bqq\//.test(s)) return "qq";
   if (s.includes("aweme") || s.includes("bytedance") || s.includes("douyin")) return "douyin";
   return null;
 }

@@ -40,7 +40,9 @@ button, a {
   transition: transform 180ms ease, background-color 180ms ease, color 180ms ease,
     border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
 }
-button:not(:disabled):hover, a:hover { transform: translateY(-1px); }
+@media (hover: hover) and (pointer: fine) {
+  button:not(:disabled):hover, a:hover { transform: translateY(-1px); }
+}
 button:not(:disabled):active, a:active { transform: scale(0.96); transition-duration: 90ms; transition-timing-function: cubic-bezier(0.22,1,0.36,1); }
 .kl-success { background-color: #22C55E !important; color: #fff !important; animation: kl-success-pop 320ms cubic-bezier(0.22,1,0.36,1); }
 @keyframes kl-success-pop { 0%{transform:scale(1)} 40%{transform:scale(1.06)} 100%{transform:scale(1)} }
@@ -125,11 +127,111 @@ button, a, [role="button"], input, select, textarea, label {
   button, a, [role="button"] { min-height: 44px; }
   input[type="checkbox"], input[type="radio"] { min-width: 20px; min-height: 20px; }
 }
-.backdrop-blur {
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-}
 video { -webkit-playsinline: 1; }
 * { -webkit-font-smoothing: antialiased; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: #2A3A5C; border-radius: 9999px; }
+
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover { @slot; }
+  }
+}
+:root {
+  --visible-height: 100vh;
+  --visible-top: 0px;
+  --bottom-gap: 0px;
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --nav-height: calc(60px + var(--safe-bottom));
+}
+@supports (height: 100dvh) {
+  :root { --visible-height: 100dvh; }
+}
+:root[data-keyboard] { --nav-height: 0px; --safe-bottom: 0px; }
+body { padding-bottom: var(--nav-height); }
+.site-nav { bottom: var(--bottom-gap); padding-inline: var(--safe-left) var(--safe-right); }
+.language-page { height: var(--visible-height); padding-left: 0; }
+/* The page reserves its own toolbar space even without :has support. */
+body:has(> .language-page, > .canvas-page) { padding-bottom: 0; }
+.language-content { padding-bottom: var(--nav-height); }
+.canvas-page { height: calc(var(--visible-height) - var(--safe-bottom)); }
+.canvas-page aside[data-ui] { padding-bottom: 12px; }
+.auth-overlay { top: var(--visible-top) !important; bottom: var(--bottom-gap) !important; }
+.video-actions, .video-picker, .language-picker {
+  left: calc(var(--safe-left) + 8px);
+  right: calc(var(--safe-right) + 8px);
+  bottom: calc(var(--bottom-gap) + var(--nav-height) + 8px);
+  max-height: min(calc(var(--visible-height) * .75), calc(var(--visible-height) - var(--nav-height) - 24px));
+  overflow-y: auto;
+}
+.language-picker { padding-bottom: 12px; }
+.language-picker > div { max-height: calc(var(--visible-height) * .7); }
+@media (max-width: 767px) {
+  [data-keyboard] .site-nav { display: none; }
+}
+@media (min-width: 768px) {
+  :root { --nav-height: 0px; }
+  body { padding-left: calc(4rem + var(--safe-left)); }
+  .video-actions { left: calc(var(--safe-left) + 72px); }
+  .site-nav { left: var(--safe-left); bottom: auto; padding-inline: 0; overflow-y: auto; }
+}
+@media (min-width: 1024px) {
+  [data-keyboard] .video-actions { display: flex; }
+  .video-picker { top: calc(var(--visible-top) + var(--visible-height) * .5); bottom: auto; }
+}
+[data-keyboard] .language-empty { justify-content: flex-start; }
+[data-keyboard] .language-empty > :is(h1, div:not(.w-full)) { display: none; }
+[data-keyboard] .language-page textarea { max-height: min(100px, calc(var(--visible-height) * .25)); }
+@media (max-width: 767px), (any-pointer: coarse) {
+  input, select, textarea { font-size: 16px; }
+  button, [role="button"] { min-width: 44px; min-height: 44px; }
+}
+@supports not (color: oklch(50% 0 0)) {
+  :root {
+    --color-slate-100: #f1f5f9; --color-slate-200: #e2e8f0; --color-slate-300: #cbd5e1;
+    --color-slate-400: #94a3b8; --color-slate-500: #64748b; --color-slate-600: #475569;
+    --color-slate-700: #334155; --color-slate-800: #1e293b; --color-slate-900: #0f172a;
+    --color-slate-950: #020617; --color-blue-300: #93c5fd; --color-blue-400: #60a5fa;
+    --color-blue-500: #3b82f6; --color-blue-600: #2563eb; --color-red-300: #fca5a5;
+    --color-red-400: #f87171; --color-emerald-300: #6ee7b7;
+  }
+}
+@supports not (color: color-mix(in srgb, black, white)) {
+  .auth-overlay { background: rgba(0,0,0,.7); }
+  .border-white\/10 { border-color: rgba(255,255,255,.1); }
+  .bg-white\/5 { background-color: rgba(255,255,255,.05); }
+}
+@layer base {
+  .backdrop-blur { background-color: #0e1626; }
+}
+@supports not ((backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px))) {
+  .backdrop-blur { background-color: #0e1626; }
+}
+@supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+  .backdrop-blur { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+}
+* { scrollbar-width: thin; scrollbar-color: #2a3a5c transparent; }
+.line-clamp-2 { max-height: 2.5rem; overflow: hidden; }
+@supports not (aspect-ratio: 1) {
+  [class*="aspect-"] { min-height: 9rem; }
+}
+@supports not (height: 100dvh) {
+  [class*="max-h-"][class*="dvh"] { max-height: 70vh; }
+}
+@supports not (width: 1cqw) {
+  .image-placeholder { width: min(82%, 42vh); }
+  [data-video-controls] { max-height: 42vh; }
+  @media (min-width: 768px) {
+    .image-placeholder { width: min(72%, 50vh); }
+    [data-video-controls] { max-height: 55vh; }
+  }
+}
+@supports not (aspect-ratio: 1) {
+  .image-placeholder { height: 12rem; }
+}
+@media (min-width: 768px) {
+  .language-picker { bottom: auto; top: calc(var(--visible-top) + var(--visible-height) * .5); }
+  .language-picker.md\:absolute { top: auto; bottom: 100%; left: 0; right: auto; }
+}

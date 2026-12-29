@@ -24,6 +24,8 @@ declare global {
   }
 }
 
+const verificationFailure = "安全验证暂时无法加载，请检查网络后重新验证。如果你正在微信、QQ 或抖音中使用，请尝试在系统浏览器中打开。";
+
 // Any page/control can open the login/register modal (e.g. clicking
 // 生成 while logged out) without prop drilling.
 export function openAuth(tab: "login" | "register" = "login") {
@@ -66,74 +68,126 @@ export default function AuthBar({
 
   useEffect(() => {
     const revision = ++authRevision.current;
-    fetch("/api/auth/me")
+    const controller = new AbortController();
+    fetch("/api/auth/me", { signal: controller.signal })
       .then((r) => r.json())
       .then((d: { user?: AuthUserInfo | null; manualPaymentEnabled?: boolean }) => {
-        if (authRevision.current !== revision) return;
+        if (controller.signal.aborted || authRevision.current !== revision) return;
         onSalesChange?.(d.manualPaymentEnabled === true);
         onAuthChange(d.user ?? null);
       })
       .catch(() => {});
-    return () => { authRevision.current++; };
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!open || siteKey !== undefined) return;
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setVerificationError(verificationFailure);
+    }, 10_000);
     fetch("/api/auth/config", { signal: controller.signal })
       .then(async (r) => {
         if (!r.ok) throw Error("config");
         const data = await r.json();
-        if (data.turnstileSiteKey !== null && !data.turnstileSiteKey) throw Error("config");
-        if (!controller.signal.aborted) setSiteKey(data.turnstileSiteKey);
+        if (data.turnstileSiteKey !== null && (typeof data.turnstileSiteKey !== "string" || !data.turnstileSiteKey.trim())) throw Error("config");
+        if (!controller.signal.aborted) {
+          setVerificationError("");
+          setSiteKey(data.turnstileSiteKey);
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setVerificationError("验证配置加载失败");
-      });
-    return () => controller.abort();
+        if (!controller.signal.aborted) setVerificationError(verificationFailure);
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); controller.abort(); };
   }, [open, siteKey, attempt]);
 
   useEffect(() => {
     if (!open || !siteKey || !turnstileRef.current) return;
+    const host = turnstileRef.current;
     let active = true;
-    const fail = (message: string) => {
-      if (!active) return;
-      setTurnstileToken("");
-      setVerificationError(message);
-    };
-    const render = () => {
-      if (!active || !turnstileRef.current || widgetId.current !== null) return;
-      try {
-        if (!window.turnstile) throw Error("script");
-        widgetId.current = window.turnstile.render(turnstileRef.current, {
-          sitekey: siteKey,
-          callback: (t: string) => {
-            if (active) { setVerificationError(""); setTurnstileToken(t); }
-          },
-          "expired-callback": () => fail("验证已过期"),
-          "timeout-callback": () => fail("验证超时"),
-          "error-callback": () => fail("验证失败，请检查网络或浏览器设置"),
-        });
-      } catch { fail("验证组件初始化失败"); }
-    };
-    const script = document.createElement("script");
-    if (window.turnstile) render();
-    else {
-      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-      script.async = true;
-      script.onload = render;
-      script.onerror = () => fail("验证组件加载失败");
-      document.head.appendChild(script);
-    }
-    return () => {
-      active = false;
-      script.remove();
+    let generation = 0;
+    let compact = host.clientWidth < 300;
+    const destroy = () => {
+      generation++;
       if (widgetId.current !== null && window.turnstile?.remove) {
         try { window.turnstile.remove(widgetId.current); } catch { /* 已卸载 */ }
       }
       widgetId.current = null;
       setTurnstileToken("");
+      host.replaceChildren();
+    };
+    const render = () => {
+      if (!active || widgetId.current !== null) return;
+      const current = ++generation;
+      const fail = (message: string) => {
+        if (current !== generation) return;
+        setTurnstileToken("");
+        setVerificationError(message);
+      };
+      try {
+        if (!window.turnstile) throw Error("script");
+        widgetId.current = window.turnstile.render(host, {
+          sitekey: siteKey,
+          size: compact ? "compact" : "normal",
+          callback: (t: string) => {
+            if (current === generation) { setVerificationError(""); setTurnstileToken(t); }
+          },
+          "expired-callback": () => fail("验证已过期"),
+          "timeout-callback": () => fail("验证超时"),
+          "error-callback": () => fail(verificationFailure),
+        });
+      } catch { fail(verificationFailure); }
+    };
+    const observer = new ResizeObserver(() => {
+      if (!active || compact === (host.clientWidth < 300)) return;
+      compact = host.clientWidth < 300;
+      if (widgetId.current !== null) { destroy(); render(); }
+    });
+    observer.observe(host);
+
+    // Keep a pending download across dialog closes. Only script loading is timed.
+    const src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    const script = document.querySelector<HTMLScriptElement>("script[data-keylife-turnstile]") ?? document.createElement("script");
+    let timeout: number | undefined;
+    const detach = () => {
+      clearTimeout(timeout);
+      script.removeEventListener("load", loaded);
+      script.removeEventListener("error", failed);
+    };
+    const failed = () => {
+      detach();
+      script.remove();
+      if (active) setVerificationError(verificationFailure);
+    };
+    const loaded = () => {
+      detach();
+      if (window.turnstile) render();
+      else failed();
+    };
+    if (window.turnstile) render();
+    else {
+      timeout = window.setTimeout(failed, 15_000);
+      script.addEventListener("load", loaded);
+      script.addEventListener("error", failed);
+      if (!script.isConnected) {
+        // Removed scripts may still be downloading. Avoid coalescing a retry
+        // with a stalled request, but reuse any connected script on reopen.
+        script.dataset.keylifeTurnstile = "";
+        script.src = attempt ? src + "&retry=" + attempt : src;
+        script.async = true;
+        script.onerror = () => script.remove();
+        document.head.appendChild(script);
+      }
+    }
+    return () => {
+      active = false;
+      detach();
+      observer.disconnect();
+      destroy();
       setVerificationError("");
     };
   }, [open, siteKey, attempt]);
@@ -257,13 +311,13 @@ export default function AuthBar({
         </button>
       </div>
       {open && createPortal(
-        <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/70"
+        <div className="auth-overlay fixed inset-0 z-[100] overflow-y-auto bg-black/70"
           style={{ position: "fixed", inset: 0, zIndex: 100, overflowY: "auto" }}
           onClick={() => setOpen(false)}>
           <div className="flex min-h-full items-center justify-center p-4"
             style={{ display: "flex", minHeight: "100%", alignItems: "center", justifyContent: "center", padding: "1rem", boxSizing: "border-box" }}>
           <div className="max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl border border-white/10 bg-[#0E1626] p-6 text-slate-100"
-            style={{ maxHeight: "calc(100dvh - 2rem)", overflowY: "auto" }}
+            style={{ maxHeight: "calc(var(--visible-height) - 2rem)", overflowY: "auto" }}
             onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold">
@@ -307,7 +361,7 @@ export default function AuthBar({
             {waitingForVerification && <p role="status" className="mb-2 text-sm text-slate-300">
               {verificationError || (siteKey ? "请完成人机验证" : "正在加载验证配置…")}
               <button type="button" className="ml-2 min-h-11 text-blue-300" onClick={() => {
-                setVerificationError(""); setAttempt((n) => n + 1);
+                setTurnstileToken(""); setVerificationError(""); setAttempt((n) => n + 1);
               }}>重新验证</button>
             </p>}
             {error && <p className="mb-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}

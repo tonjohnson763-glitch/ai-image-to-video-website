@@ -99,7 +99,7 @@ export default function BuyPage() {
   return (
     <main className="min-h-screen bg-[#F4F8FE] text-[#16324F]">
       <div className="mx-auto max-w-2xl px-5 py-10">
-        <Link href="/" className="text-sm text-blue-500 hover:underline">← 返回首页</Link>
+        <Link href="/" className="inline-flex min-h-11 min-w-11 items-center text-sm text-blue-500 hover:underline">← 返回首页</Link>
         <h1 className="mt-4 text-2xl font-bold">购买积分</h1>
         <p className="mt-2 text-sm text-[#5B7A9D]">1 元 = 10 积分，积分用于视频、图片、语言生成，长期有效。</p>
 
