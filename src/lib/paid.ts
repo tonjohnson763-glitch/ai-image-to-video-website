@@ -11,7 +11,7 @@ import {
 import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled, isXpivot25, xpivot25AdmissionOpen, xpivot25BudgetFen, xpivot25MaxRequests, xpivot25TransportEnabled, XPIVOT_MODELS } from "./xpivot";
 import { uncertainReason, isDefinitiveSubmitRejection } from "./upstream-error";
 import { paidAccessAllowed } from "./paid-access.ts";
-import { evaAdapter, evaRequestAdapter, evaRealEnabled, evaRequestRealEnabled, evaMockEnabled, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuote, evaRequestQuote, isEvaRequestModel, evaVideoSpecVerified, evaVideoTestSpec } from "./eva";
+import { evaAdapter, evaRequestAdapter, evaRealEnabled, evaRequestRealEnabled, evaMockEnabled, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuote, evaRequestQuote, isEvaRequestModel, evaVideoSpecVerified, evaVideoTestSpec, evaRequestUpstreamUnavailable } from "./eva";
 
 export interface Bindings {
   DB: {
@@ -437,6 +437,11 @@ async function processEvaJob(env: Bindings, job: Job) {
   const req = isEvaRequestModel(job.model_id);
   const adapter = req ? evaRequestAdapter : evaAdapter;
   if (job.state === "queued") {
+    // MODEL-AC-01: model paused after ordering (upstream ID gone) ->
+    // reject before any supplier submit; rejectQueued only flips
+    // queued->failed so frozen credits release once (idempotent on
+    // duplicate delivery). polling/copying/unknown untouched below.
+    if (req && evaRequestUpstreamUnavailable(job.model_id)) return rejectQueued(env, id);
     // Queue-side spec re-check (double gate): a job whose spec is
     // neither verified nor a test-candidate spec is refunded, never
     // submitted upstream.

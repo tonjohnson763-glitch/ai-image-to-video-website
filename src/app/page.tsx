@@ -383,8 +383,9 @@ export default function Home() {
     setPrompt(item.prompt.slice(0, 5000));
     setDuration(Math.min(30, Math.max(4, item.duration || 10)));
     setAspect(item.aspect || "9:16");
-    if (item.modelId && ALL_VIDEO_MODELS.some((m) => m.id === item.modelId)) { setModelId(item.modelId); setBillingMode(billingModeOf(item.modelId)); }
-    else if (item.modelId) { setModelId("eva-muse-video-2"); setBillingMode(billingModeOf("eva-muse-video-2")); setError("该热门提示词的原模型已下架，已切换到默认模型"); }
+    const hotModel = item.modelId && ALL_VIDEO_MODELS.some((m) => m.id === item.modelId) ? ALL_VIDEO_MODELS.find((m) => m.id === item.modelId) : undefined;
+    if (hotModel && !hotModel.unavailable) { setModelId(hotModel.id); setBillingMode(billingModeOf(hotModel.id)); setError(null); }
+    else if (item.modelId) setError("该热门提示词的原模型暂不可用，请重新选择模型（不会自动换模型）");
     else setError(null);
     document
       .getElementById("prompt-input")
@@ -804,11 +805,11 @@ export default function Home() {
                   <p className="hidden">{EVA_REQUEST_MODELS.length}{VIDEO_MODELS.length}</p>
                 )}
                 {visibleModels.map((m) => (
-                  <button key={m.id} type="button" onClick={() => { pickModel(m); setOpenPanel(null); }}
-                    className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
+                  <button key={m.id} type="button" disabled={m.unavailable} onClick={() => { pickModel(m); setOpenPanel(null); }}
+                    className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${m.unavailable ? "cursor-not-allowed opacity-40" : modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-100">{m.name}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {modelEnabled[m.id] ? "可提交" : unavailableLabel}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
+                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {m.unavailable ? "暂不可用" : modelEnabled[m.id] ? "可提交" : unavailableLabel}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>

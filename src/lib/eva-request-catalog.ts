@@ -21,7 +21,7 @@ export const EVA_REQUEST_CATALOG: EvaRequestModel[] = [
  {"id": "eva-req-viduq4-preview", "upstream": "viduq4-preview", "name": "Vidu Q4", "family": "Vidu", "minDuration": 2, "maxDurationSec": 16, "prices": {"480P": 1.0, "720P": 1.0, "1080P": 1.0}},
  {"id": "eva-req-seedance-2-5-special-ac", "upstream": "seedance-2-5-special-ac", "name": "Seedance 2.5 · 特价", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"480P": 3.0, "720P": 4.0}, "unavailable": true},
  {"id": "eva-req-seedance-2-6-flash-limited-ac", "upstream": "seedance-2-6-flash-limited-ac", "name": "Seedance 2.6 Flash · 限定", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 3.0, "1080P": 6.0}, "unavailable": true},
- {"id": "eva-req-happywan-720p", "upstream": "happywan-720p", "name": "HappyWan · 720P", "family": "HappyWan", "minDuration": 2, "maxDurationSec": 45, "prices": {"720P": 3.5}},
+ {"id": "eva-req-happywan-720p", "upstream": "happywan-720p", "name": "HappyWan · 720P", "family": "HappyWan", "minDuration": 2, "maxDurationSec": 45, "prices": {"720P": 4.5}},
  {"id": "eva-req-muse-video-20s", "upstream": "muse-video-20s", "name": "Muse 1 · 20 秒", "family": "Muse", "minDuration": 11, "maxDurationSec": 20, "prices": {"720P": 1.17}},
  {"id": "eva-req-h3-reference", "upstream": "h3-reference", "name": "MiniMax H3 · 贴合参考图", "family": "MiniMax", "minDuration": 2, "maxDurationSec": 8, "prices": {"720P": 0.3}},
  {"id": "eva-req-happywan-special-ac", "upstream": "happywan-special-ac", "name": "HappyWan · 特价", "family": "HappyWan", "minDuration": 5, "maxDurationSec": 45, "prices": {"480P": 4.0, "720P": 5.0, "1080P": 6.5}, "unavailable": true},
