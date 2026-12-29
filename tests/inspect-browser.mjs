@@ -80,6 +80,65 @@ try {
     console.log(width, height, box);
     assert(box.y > 0 && box.y + box.height <= height);
     await action.click({ trial: true });
+    const controls = page.locator("[data-video-controls]");
+    const checkReachable = async (control) => {
+      await control.scrollIntoViewIfNeeded();
+      await control.click({ trial: true });
+      const area = await controls.boundingBox();
+      const rect = await control.boundingBox();
+      const footer = await action.boundingBox();
+      assert(rect.x >= area.x && rect.x + rect.width <= area.x + area.width);
+      assert(
+        rect.y >= area.y && rect.y + rect.height <= area.y + area.height + 0.5,
+      );
+      assert(area.y + area.height <= footer.y);
+      assert.equal(
+        footer.y,
+        box.y,
+        "scrolling controls moved the generate button",
+      );
+    };
+    const aspects = controls.locator("button[aria-pressed]");
+    assert((await aspects.count()) >= 2);
+    for (const aspect of await aspects.all()) await checkReachable(aspect);
+    const landscape = controls.getByRole("button", {
+      name: "16:9",
+      exact: true,
+    });
+    await landscape.click();
+    assert.equal(await landscape.getAttribute("aria-pressed"), "true");
+    const camera = controls.getByLabel("运镜");
+    await checkReachable(camera);
+    await camera.selectOption("固定镜头");
+    assert.equal(await camera.inputValue(), "固定镜头");
+    await action.click({ trial: true });
+    await shot("canvas-controls");
+
+    if (width === 1363) {
+      const picker = controls.getByLabel("视频模型");
+      const verifyRoute = async (id, pattern) => {
+        await picker.selectOption(id);
+        assert.equal(await picker.inputValue(), id);
+        assert.match(
+          await picker.locator("option:checked").innerText(),
+          pattern,
+        );
+      };
+      await verifyRoute("happywan-720", /\[WAN\] HappyWan 720P · 150积分/);
+      await verifyRoute(
+        "eva-req-happywan-720p",
+        /\[EVA\] HappyWan · 720P · 81积分/,
+      );
+      await verifyRoute("eva-req-happywan-nv-request-line-l", /线路 L/);
+      await verifyRoute("eva-req-happywan-request-line-p", /线路 P/);
+      assert(
+        await picker
+          .locator('option[value="eva-req-happywan-special-ac"]')
+          .isDisabled(),
+      );
+      await controls.getByRole("tab", { name: /按秒生成/ }).click();
+      await verifyRoute("eva-happywan-second-line-j", /线路J/);
+    }
     await shot("canvas");
     await button("缩小").click();
     await page
@@ -185,6 +244,30 @@ try {
       await shot("language");
       await button("清空筛选").click();
       await page.getByText("匹配 39 / 共 39 个模型").waitFor();
+      const toggle = button("切换模型");
+      for (const path of ["escape", "outside", "toggle", "select"]) {
+        const previous = await toggle.innerText();
+        await search.fill("gpt");
+        await button("gpt").click();
+        await page.getByText("匹配 13 / 共 39 个模型").waitFor();
+        if (path === "escape") await page.keyboard.press("Escape");
+        if (path === "outside")
+          await button("关闭模型菜单").click({ position: { x: 10, y: 10 } });
+        if (path === "toggle") await toggle.press("Enter");
+        if (path === "select")
+          await page
+            .getByRole("button", { name: /gpt-6\.2-astra 可用/ })
+            .first()
+            .click();
+        await search.waitFor({ state: "hidden" });
+        if (path === "select")
+          assert.match(await toggle.innerText(), /gpt-6\.2-astra/);
+        else assert.equal(await toggle.innerText(), previous);
+        await toggle.click();
+        assert.equal(await search.inputValue(), "");
+        await page.getByText("匹配 39 / 共 39 个模型").waitFor();
+        assert(await button("清空筛选").isDisabled());
+      }
     }
     assert.deepEqual(errors, []);
     await page.close();

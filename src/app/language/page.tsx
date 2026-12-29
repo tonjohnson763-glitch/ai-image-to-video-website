@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC, type EvaLlmPublicModel } from "@/lib/eva-public-catalog";
 import { modelLimit } from "@/lib/model-limits";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
@@ -53,11 +53,20 @@ export default function LanguagePage() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stickBottom = useRef(true);
 
+  const clearModelFilters = useCallback(() => {
+    setQuery("");
+    setFamily("全部");
+  }, []);
+  const closeModelMenu = useCallback(() => {
+    setModelMenu(false);
+    clearModelFilters();
+  }, [clearModelFilters]);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setModelMenu(false); setSidebarOpen(false); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { closeModelMenu(); setSidebarOpen(false); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [closeModelMenu]);
   const active = sessions.find((s) => s.id === activeId) ?? null;
   const msgs = useMemo(() => active?.msgs ?? [], [active]);
   const model = EVA_LLM_PUBLIC.find((m) => m.id === modelId) ?? null;
@@ -125,8 +134,7 @@ export default function LanguagePage() {
     if (t) patchSession(id, (s) => ({ ...s, title: t.slice(0, 60) }));
   }
   function pickModel(id: string) {
-    setModelId(id); setRecent((r) => touchRecent(r, id)); setModelMenu(false);
-    setQuery(""); setFamily("全部");
+    setModelId(id); setRecent((r) => touchRecent(r, id)); closeModelMenu();
   }
   async function copyText(text: string, mark: string) {
     try { await navigator.clipboard.writeText(text); setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); } catch { /* ignore */ }
@@ -240,7 +248,7 @@ export default function LanguagePage() {
       <div className="flex min-h-11 shrink-0 items-center justify-between px-2 text-xs text-[#9FACBF]">
         <span role="status">匹配 {filtered.length} / 共 {EVA_LLM_PUBLIC.length} 个模型</span>
         <button type="button" className="min-h-11 px-2 text-blue-300 disabled:text-slate-500"
-          disabled={!query && family === "全部"} onClick={() => { setQuery(""); setFamily("全部"); }}>清空筛选</button>
+          disabled={!query && family === "全部"} onClick={clearModelFilters}>清空筛选</button>
       </div>
       <div className="overflow-y-auto pr-1">
         {!query.trim() && family === "全部" && favorites.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">收藏</p>
@@ -299,7 +307,7 @@ export default function LanguagePage() {
           }}
           className="max-h-[216px] w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-base leading-[1.7] text-[#EFF4FF] outline-none placeholder:text-[#9FACBF]" />
         <div className="flex items-center gap-2 px-1 pb-1">
-          <button type="button" onClick={() => setModelMenu((v) => !v)} aria-label="切换模型" aria-expanded={modelMenu}
+          <button type="button" onClick={() => modelMenu ? closeModelMenu() : setModelMenu(true)} aria-label="切换模型" aria-expanded={modelMenu}
             className="flex min-h-11 min-w-0 max-w-[55%] shrink items-center gap-1 rounded-full border border-[#334764] bg-[#0E192B] px-3 text-sm font-medium text-[#EFF4FF] transition hover:border-[#9FC7FF] active:scale-[0.98]">
             <span className="truncate">{model?.name ?? "选择模型"}</span>
             <span className="shrink-0 text-xs text-[#9FACBF]">▾</span></button>
@@ -338,7 +346,7 @@ export default function LanguagePage() {
         <span className="text-sm font-semibold">语言创作</span>
         <div className="ml-auto"><AuthBar user={user} onAuthChange={setUser} /></div>
       </header>
-      {modelMenu && <button type="button" aria-label="关闭模型菜单" className="fixed inset-0 z-10 cursor-default" onClick={() => setModelMenu(false)} />}
+      {modelMenu && <button type="button" aria-label="关闭模型菜单" className="fixed inset-0 z-10 cursor-default" onClick={closeModelMenu} />}
 
       {msgs.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4">
