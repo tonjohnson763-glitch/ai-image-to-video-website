@@ -106,7 +106,7 @@ function OwnedLanguage({ user, setUser }: {
       const prefs = parsePrefs(safeStorage.getItem(userStorageKey(PREFS_KEY, userId)));
       // eslint-disable-next-line react-hooks/set-state-in-effect -- load per-account local data on account change
       setFavorites(prefs.favorites); setRecent(prefs.recent);
-      if (prefs.modelId && EVA_LLM_PUBLIC.some((m) => m.id === prefs.modelId)) setModelId(prefs.modelId);
+      if (prefs.modelId && EVA_LLM_PUBLIC.some((m) => m.id === prefs.modelId && m.available)) setModelId(prefs.modelId);
       setInput(safeStorage.getItem(userStorageKey("language-draft-v2", userId)) ?? "");
     } catch { /* storage unavailable */ }
     if (!list.length) list = [newSession()];
@@ -167,6 +167,7 @@ function OwnedLanguage({ user, setUser }: {
     if (t) patchSession(id, (s) => ({ ...s, title: t.slice(0, 60) }));
   }
   function pickModel(id: string) {
+    if (!EVA_LLM_PUBLIC.find((m) => m.id === id)?.available) return;
     setModelId(id); setRecent((r) => touchRecent(r, id)); closeModelMenu();
   }
   async function copyMessage(text: string, mark: string) {
@@ -291,8 +292,10 @@ function OwnedLanguage({ user, setUser }: {
 
   const modelRow = (m: EvaLlmPublicModel) => (
     <div key={m.id} className={`flex items-center gap-2 rounded-xl px-3 py-2 transition hover:bg-white/5 ${modelId === m.id ? "bg-[#9FC7FF]/10" : ""}`}>
-      <button type="button" onClick={() => pickModel(m.id)} className="min-h-11 flex-1 text-left">
-        <span className="block text-sm font-medium text-[#EFF4FF]">{m.name} <span className="text-xs text-emerald-300">可用</span></span>
+      <button type="button" onClick={() => pickModel(m.id)} disabled={!m.available} className="min-h-11 flex-1 text-left disabled:cursor-not-allowed disabled:opacity-50">
+        <span className="block text-sm font-medium text-[#EFF4FF]">{m.name} {m.available
+          ? <span className="text-xs text-emerald-300">可用</span>
+          : <span className="text-xs text-[#9FACBF]">上游暂不可用</span>}</span>
         <span className="block text-xs text-[#9FACBF]">{m.family} · {m.creditsPerCall !== null ? "按次计费" : "按 Token 计费"} · {saleText(m)}</span>
         {modelLimit(m.id) && <span className="block text-xs text-[#9FACBF]/80">{modelLimit(m.id)}</span>}
       </button>
