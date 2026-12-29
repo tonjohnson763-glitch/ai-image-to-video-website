@@ -11,6 +11,8 @@ import { withDeadline, upgradeMessage, RequestKeys } from "@/lib/generation-clie
 import { safeStorage } from "@/lib/browser-compat";
 
 import { stabilityNote } from "@/lib/model-limits";
+import { canvasGestures } from "@/lib/canvas-gestures";
+import { canvasPayload, CANVAS_SYNC_WARNING_BYTES, CANVAS_SYNC_MAX_BYTES } from "@/lib/canvas-sync";
 import { canvasReplica, SyncFailure, type Remote } from "@/lib/canvas-replica";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
@@ -145,7 +147,10 @@ const [quotaUsed, setQuotaUsed] = useState<number>(() =>
 typeof window === "undefined"? 0: readQuotaUsed());
 const [saveWarn, setSaveWarn] = useState(false);
 const [notice, setNotice] = useState<string | null>(null);
-const [syncStatus, setSyncStatus] = useState("本地保存");
+const [syncStatus, setSyncStatus] = useState("正在读取画布…");
+const [bytes, setBytes] = useState(0);
+const oversized = bytes > CANVAS_SYNC_MAX_BYTES;
+const synced = syncStatus === "已云同步" || syncStatus === "已从云端同步";
 const [syncConflict, setSyncConflict] = useState<Remote<CanvasState> | null>(null);
 const [localSaved, setLocalSaved] = useState(false);
 const [syncRetry, setSyncRetry] = useState(false);
@@ -162,10 +167,7 @@ const [history, setHistory] = useState<HistoryItem[]>([]);
 const [hot, setHot] = useState<HotPrompt[]>([]);
 
 const containerRef = useRef<HTMLDivElement>(null);
-const pointersRef = useRef(new Map<number, { x: number; y: number}>());
-const panRef = useRef<{ startX: number; startY: number; vp: Viewport} | null>(null);
-const pinchRef = useRef<{ dist: number; vp: Viewport; cx: number; cy: number} | null>(null);
-const dragRef = useRef<{ id: string; startX: number; startY: number; nx: number; ny: number; moved?: boolean} | null>(null);
+const gestures = useRef<ReturnType<typeof canvasGestures> | null>(null);
 const uploadRef = useRef<HTMLInputElement>(null);
 const uploadPosRef = useRef<{ x: number; y: number} | null>(null);
 const importRef = useRef<HTMLInputElement>(null);
@@ -301,6 +303,7 @@ useEffect(() => {
   });
   const sync = userId ? canvasReplica<CanvasState>({
     initial, pristine,
+    oversized: value => canvasPayload(value).oversized,
     fingerprint: (value) => JSON.stringify(normalize(value)),
     read: async () => {
       const r = await send("/api/canvas/projects?id=default");
@@ -316,6 +319,7 @@ useEffect(() => {
         id: "default", name: snapshot.projectName, state: snapshot, baseVersion,
       }));
       if (r.status === 409) return "conflict";
+      if (r.data?.ok !== true) throw Error("Invalid canvas acknowledgement");
       return r.data.version;
     },
     status: (msg, retry) => { setSyncStatus(msg || "云同步失败，保留本地编辑"); setSyncRetry(retry); },
@@ -341,12 +345,12 @@ useEffect(() => {
   queueMicrotask(() => {
     if (abort.signal.aborted) return;
     setSelected(null); setPendingFrom(null); setMenu(null);
-    setSyncConflict(null); setSyncRetry(false); setSaveWarn(false); setLocalSaved(false);
+    setSyncConflict(null); setSyncRetry(false); setSaveWarn(safeStorage.inMemory(key)); setLocalSaved(!pristine && !safeStorage.inMemory(key));
     loadedForRef.current = userId;
     setState(initial);
     setHistory(localHistory);
     if (sync) void sync.start();
-    else setSyncStatus("仅本地（登录后云同步）");
+    else setSyncStatus("未登录（登录后云同步）");
   });
   return () => {
     loadedForRef.current = undefined;
@@ -364,6 +368,12 @@ useEffect(() => {
 useEffect(() => {
   if (loadedForRef.current === userId && stateRef.current === state) recordEdit.current?.(state);
 }, [state, userId]);
+
+// Keep large Data URL serialization off the pointermove path.
+useEffect(() => {
+  const timer = setTimeout(() => setBytes(canvasPayload(state).bytes), 250);
+  return () => clearTimeout(timer);
+}, [state]);
 
 function resolveSyncConflict(useCloud: boolean) {
   if (!syncConflict) return;
@@ -534,42 +544,45 @@ const k = Math.min(1.5, Math.max(0.2, Math.min(w / (maxX - minX + 80), h / (maxY
 setState((s) => ({...s, viewport: { k, x: (w - (maxX - minX) * k) / 2 - minX * k, y: (h - (maxY - minY) * k) / 2 - minY * k}}));
 }
 
-function onBgPointerDown(e: React.PointerEvent) {
-if ((e.target as HTMLElement).closest("[data-node],[data-ui]")) return;
-(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY});
-if (pointersRef.current.size === 2) {
-const pts = [...pointersRef.current.values()];
-pinchRef.current = { dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), vp: viewport, cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2};
-panRef.current = null;
-} else {
-panRef.current = { startX: e.clientX, startY: e.clientY, vp: viewport};
-}
-setSelected(null);
-}
-function onBgPointerMove(e: React.PointerEvent) {
-if (!pointersRef.current.has(e.pointerId)) return;
-pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY});
-const rect = containerRef.current?.getBoundingClientRect();
-if (pinchRef.current && pointersRef.current.size === 2) {
-const pts = [...pointersRef.current.values()];
-const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-const { vp, cx, cy} = pinchRef.current;
-const px = cx - (rect?.left?? 0), py = cy - (rect?.top?? 0);
-const k = Math.min(2.5, Math.max(0.2, (vp.k * dist) / Math.max(1, pinchRef.current.dist)));
-const scale = k / vp.k;
-setState((s) => ({...s, viewport: { k, x: px - (px - vp.x) * scale, y: py - (py - vp.y) * scale}}));
-return;
-}
-if (panRef.current) {
-const { startX, startY, vp} = panRef.current;
-setState((s) => ({...s, viewport: {...vp, x: vp.x + e.clientX - startX, y: vp.y + e.clientY - startY}}));
-}
-}
-function onBgPointerUp(e: React.PointerEvent) {
-pointersRef.current.delete(e.pointerId);
-if (pointersRef.current.size < 2) pinchRef.current = null;
-if (pointersRef.current.size === 0) panRef.current = null;
+useEffect(() => {
+  const g = canvasGestures({
+    view: () => stateRef.current.viewport,
+    origin: () => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      return { x: rect?.left ?? 0, y: rect?.top ?? 0 };
+    },
+    pan: viewport => setState(s => ({ ...s, viewport })),
+    drag: (drag, dx, dy) => {
+      if (!drag.moved && (dx !== 0 || dy !== 0)) { drag.moved = true; pushHistory();}
+      if (!drag.moved) return;
+      const { id } = drag;
+      const x = drag.x + dx, y = drag.y + dy;
+      setState(s => ({ ...s, nodes: s.nodes.map(n => n.id === id ? { ...n, x, y } : n) }));
+    },
+  });
+  gestures.current = g;
+  const hide = () => { if (document.hidden) g.reset(); };
+  window.addEventListener("pointermove", g.move);
+  window.addEventListener("pointerup", g.end);
+  window.addEventListener("pointercancel", g.end);
+  window.addEventListener("lostpointercapture", g.end);
+  window.addEventListener("blur", g.reset);
+  document.addEventListener("visibilitychange", hide);
+  return () => {
+    g.reset();
+    gestures.current = null;
+    window.removeEventListener("pointermove", g.move);
+    window.removeEventListener("pointerup", g.end);
+    window.removeEventListener("pointercancel", g.end);
+    window.removeEventListener("lostpointercapture", g.end);
+    window.removeEventListener("blur", g.reset);
+    document.removeEventListener("visibilitychange", hide);
+  };
+}, [pushHistory]);
+
+function onBgPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+  if ((e.target as HTMLElement).closest("[data-node],[data-ui]")) return;
+  if (gestures.current?.down(e, e.currentTarget)) setSelected(null);
 }
 function onDoubleClick(e: React.MouseEvent) {
 if ((e.target as HTMLElement).closest("[data-node],[data-ui]")) return;
@@ -578,19 +591,9 @@ const sx = e.clientX - (rect?.left?? 0), sy = e.clientY - (rect?.top?? 0);
 setMenu({ sx, sy, wx: (sx - viewport.x) / viewport.k, wy: (sy - viewport.y) / viewport.k});
 }
 
-function onNodeDragStart(e: React.PointerEvent, node: CNode) {
-e.stopPropagation();
-(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-dragRef.current = { id: node.id, startX: e.clientX, startY: e.clientY, nx: node.x, ny: node.y};
-setSelected(node.id);
-}
-function onNodeDragMove(e: React.PointerEvent) {
-const drag = dragRef.current;
-if (!drag) return;
-const dx = (e.clientX - drag.startX) / viewport.k;
-const dy = (e.clientY - drag.startY) / viewport.k;
-if (!drag.moved && (dx !== 0 || dy !== 0)) { drag.moved = true; pushHistory();}
-setState((s) => ({...s, nodes: s.nodes.map((n) => n.id === drag.id? {...n, x: drag.nx + dx, y: drag.ny + dy}: n)}));
+function onNodeDragStart(e: React.PointerEvent<HTMLDivElement>, node: CNode) {
+  e.stopPropagation();
+  if (gestures.current?.down(e, e.currentTarget, node)) setSelected(node.id);
 }
 
 async function fileToDataUrl(file: File): Promise<string> {
@@ -779,7 +782,10 @@ catch { setNotice("导入失败：文件读取出错，当前画布未改动"); 
 const result = parseCanvasImport(text);
 if (!result.ok) { setNotice(`导入失败：${result.error}，当前画布未改动`); return;}
 const imported = result.state;
-if (!window.confirm(`导入将覆盖当前画布（现有 ${stateRef.current.nodes.length} 个节点 → 导入 ${imported.nodes.length} 个节点、${imported.edges.length} 条连线）。确定继续吗？导入后可用撤销恢复。`)) {
+const warning = canvasPayload(imported).oversized
+  ? "项目超过云同步上限（1,900,000 字节），只能在本机编辑，存储不足时请导出 JSON。"
+  : "";
+if (!window.confirm(`导入将覆盖当前画布（现有 ${stateRef.current.nodes.length} 个节点 → 导入 ${imported.nodes.length} 个节点、${imported.edges.length} 条连线）。${warning}确定继续吗？导入后可用撤销恢复。`)) {
 setNotice("已取消导入，当前画布未改动");
 return;
 }
@@ -844,7 +850,7 @@ aria-label="项目名"
 
 <button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-slate-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
 <button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导出项目 JSON 文件" onClick={exportProject}>导出</button>
-<button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导入项目 JSON 文件（覆盖当前画布）" onClick={() => importRef.current?.click()}>导入</button>
+<button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导入项目 JSON 文件（本地最多 20MB，云同步最多 1,900,000 字节）" onClick={() => importRef.current?.click()}>导入</button>
 <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
 {videoMode.demo && <span className="hidden whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs sm:inline">仅演示 · 今日剩余 {remaining}/{DAILY_LIMIT} 次</span>}
 <AuthBar user={user} onAuthChange={setUser} />
@@ -853,11 +859,16 @@ aria-label="项目名"
 
 <div className="z-20 flex shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-950 px-3 py-1 text-xs text-slate-300">
   <span className="min-w-0 flex-1 break-words" role="status">
-    {syncStatus}{saveWarn ? " · 未存本机，请导出 JSON" : localSaved ? " · 已存本机" : ""}
+    {syncStatus}
+    {saveWarn ? (synced ? " · 未存本机" : " · 仅内存未保存，请导出 JSON")
+      : localSaved ? (synced ? " · 已存本机" : " · 仅本地保存") : ""}
+    {bytes >= CANVAS_SYNC_WARNING_BYTES && (
+      <span className="text-sky-300"> · {oversized ? "超限，减少素材后可上传" : "云空间紧张"}（{bytes.toLocaleString()} / 1,900,000 字节）</span>
+    )}
   </span>
   {syncRetry && <button type="button" className="min-h-11 shrink-0 px-2 text-blue-300"
     onClick={() => void replica.current?.retry()}>重试同步</button>}
-  {(syncRetry || saveWarn || syncConflict) && <button type="button"
+  {(oversized || syncRetry || saveWarn || syncConflict) && <button type="button"
     className="min-h-11 shrink-0 px-2 text-blue-300" onClick={exportProject}>导出本地</button>}
 </div>
 {syncConflict && (
@@ -950,7 +961,7 @@ setPanel(null);
 <button type="button" className={`${menuItem} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canUndo} onClick={undoCanvas}>↩ 撤销（Ctrl+Z）</button>
 <button type="button" className={`${menuItem} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canRedo} onClick={redoCanvas}>↪ 重做（Ctrl+Shift+Z）</button>
 <button type="button" className={menuItem} onClick={exportProject}>⬇ 导出项目 JSON</button>
-<button type="button" className={menuItem} onClick={() => importRef.current?.click()}>⬆ 导入项目 JSON（覆盖当前）</button>
+<button type="button" className={menuItem} onClick={() => importRef.current?.click()}>⬆ 导入项目 JSON（覆盖当前）<small>本地最多 20MB，云同步最多 1,900,000 字节</small></button>
 <button type="button" className={menuItem} onClick={fitView}>⛶ 适应全部节点</button>
 <button type="button" className={menuItem} onClick={() => setState((s) => ({...s, viewport: { x: 0, y: 0, k: 1}}))}>⌂ 重置视图</button>
 <button type="button" className={`${menuItem} text-red-300`} onClick={clearCanvas}>🗑 清空画布</button>
@@ -1021,7 +1032,7 @@ onClick={() => { void navigator.clipboard.writeText(`ffmpeg -ss ${trimStart} -to
 {/* 画布区 */}
 <div
 ref={containerRef}
-className="relative flex-1 touch-none overflow-hidden"
+className="relative flex-1 overflow-hidden"
 style={{
 containerType: "size",
 backgroundImage: "radial-gradient(circle, #2a2a2a 1px, transparent 1px)",
@@ -1030,16 +1041,14 @@ backgroundPosition: `${viewport.x}px ${viewport.y}px`,
 cursor: "grab",
 }}
 onPointerDown={onBgPointerDown}
-onPointerMove={onBgPointerMove}
-onPointerUp={onBgPointerUp}
-onPointerCancel={onBgPointerUp}
 onDoubleClick={onDoubleClick}
 onWheel={(e) => {
-if ((e.target as HTMLElement).closest("[data-video-controls]")) return;
+if ((e.target as HTMLElement).closest("[data-video-controls],[data-node],[data-ui]")) return;
 const rect = containerRef.current?.getBoundingClientRect();
 zoomBy(e.deltaY < 0? 1 / 0.9: 0.9, e.clientX - (rect?.left?? 0), e.clientY - (rect?.top?? 0));
 }}
 >
+<div className="absolute inset-0 touch-none" />
 <div className="absolute left-0 top-0 origin-top-left"
 style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`}}>
 <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
@@ -1063,16 +1072,16 @@ onClick={() => setSelected(node.id)}
 className={`absolute rounded-2xl border-2 bg-slate-900 shadow-xl ${KIND_COLOR[node.kind]} ${selected === node.id? "ring-2 ring-indigo-400": ""}`}
 style={{ left: node.x, top: node.y, width: NODE_W}}>
 <button type="button" aria-label="输入端" title="输入端"
+style={{ "--hit": `${44 / viewport.k}px` } as React.CSSProperties}
 onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "in");}}
-className="absolute -left-3.5 top-[14px] z-10 h-7 w-7 rounded-full border-2 border-slate-950 bg-slate-300 hover:bg-indigo-300" />
+className="absolute -left-3.5 top-[14px] z-10 before:absolute before:left-1/2 before:top-1/2 before:size-[var(--hit)] before:-translate-x-1/2 before:-translate-y-1/2 h-7 w-7 rounded-full border-2 border-slate-950 bg-slate-300 hover:bg-indigo-300" />
 <button type="button" aria-label="输出端" title="输出端"
+style={{ "--hit": `${44 / viewport.k}px` } as React.CSSProperties}
 onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "out");}}
-className={`absolute -right-3.5 top-[14px] z-10 h-7 w-7 rounded-full border-2 border-slate-950 hover:bg-indigo-300 ${pendingFrom === node.id? "bg-indigo-400": "bg-slate-300"}`} />
+className={`absolute -right-3.5 top-[14px] z-10 before:absolute before:left-1/2 before:top-1/2 before:size-[var(--hit)] before:-translate-x-1/2 before:-translate-y-1/2 h-7 w-7 rounded-full border-2 border-slate-950 hover:bg-indigo-300 ${pendingFrom === node.id? "bg-indigo-400": "bg-slate-300"}`} />
 <div className="flex cursor-move touch-none items-center justify-between rounded-t-2xl bg-slate-800 px-3 py-2"
 onPointerDown={(e) => onNodeDragStart(e, node)}
-onPointerMove={onNodeDragMove}
-onPointerUp={() => { dragRef.current = null;}}
-onPointerCancel={() => { dragRef.current = null;}}>
+>
 <span className="text-sm font-semibold">{KIND_ICON[node.kind]} {KIND_LABEL[node.kind]}</span>
 <span className="flex gap-1" onPointerDown={(e) => e.stopPropagation()}>
 <button type="button" className="min-h-11 rounded-lg px-3 text-sm hover:bg-slate-700 active:scale-95" onClick={() => duplicateNode(node)}>复制</button>
@@ -1276,7 +1285,7 @@ className="min-h-11 rounded-full bg-slate-800 px-3 py-1.5 text-sm outline-none" 
 <p className="truncate text-xs text-slate-400">{node.data.audioName}</p>
 </>
 ): (
-<p className="text-xs text-slate-400">上传音频素材，仅供本地保存和试听。</p>
+<p className="text-xs text-slate-400">上传音频素材，最多 8MB，项目超过 1,900,000 字节无法云同步。</p>
 )}
 <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-slate-800 py-2.5 text-center text-sm hover:bg-slate-700">
 上传音频
@@ -1320,7 +1329,7 @@ className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semi
 
 {/* 空状态：四卡 + AI 输入条 */}
 {nodes.length === 0 && (
-<div data-ui className="absolute inset-0 flex flex-col items-center justify-center gap-5 p-4">
+<div data-ui className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-5 p-4 [&_button]:pointer-events-auto [&_form]:pointer-events-auto">
 <p className="text-center text-base font-semibold text-slate-200">点下方卡片或「＋ 添加」创建节点<span className="mt-1 block text-xs font-normal text-slate-500">单指拖动画布 · 双指缩放 · 双击空白处也可添加</span></p>
 <div className="grid w-full max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">
 {[
@@ -1385,7 +1394,7 @@ className="flex min-h-12 min-w-[52px] flex-1 flex-col items-center justify-cente
 <footer className="z-30 border-t border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-400">
 {pendingFrom && <span className="text-indigo-300">连线中：点目标节点左侧圆点完成。 </span>}
 {notice && <span>{notice} </span>}
-{saveWarn && <span className="text-blue-300">画布保存失败，可能超出浏览器存储上限，刷新可能丢失。</span>}
+{saveWarn && !synced && <span className="text-blue-300">画布保存失败，可能超出浏览器存储上限，刷新可能丢失。</span>}
 </footer>
 )}
 </main>
