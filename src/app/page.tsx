@@ -962,9 +962,9 @@ export default function Home() {
           {/* 底部控件行（即梦式 pill 栏） */}
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <div className="flex items-center rounded-full bg-white/5 p-0.5" role="tablist" aria-label="视频计费方式">
-              <button type="button" role="tab" aria-selected={billingMode === "second"} onClick={() => { switchBilling("second"); setOpenPanel("model"); }}
+              <button type="button" role="tab" aria-selected={billingMode === "second"} onClick={() => switchBilling("second")}
                 className={`min-h-11 rounded-full px-3 py-2 text-sm transition ${billingMode === "second" ? "bg-[#2563EB] font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>按秒生成</button>
-              <button type="button" role="tab" aria-selected={billingMode === "request"} onClick={() => { switchBilling("request"); setOpenPanel("model"); }}
+              <button type="button" role="tab" aria-selected={billingMode === "request"} onClick={() => switchBilling("request")}
                 className={`min-h-11 rounded-full px-3 py-2 text-sm transition ${billingMode === "request" ? "bg-[#2563EB] font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>按次生成</button>
             </div>
             <button type="button" onClick={() => togglePanel("model")} aria-expanded={openPanel === "model"}
@@ -1092,7 +1092,7 @@ export default function Home() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={hotPrompts[i].posterUrl} alt={card.title} loading="lazy" decoding="async" className="aspect-[16/10] w-full object-cover" />
                 ) : (
-                  <div className="flex aspect-[16/10] w-full items-center justify-center bg-slate-800 text-3xl">🎬</div>
+                  <div className="flex aspect-[16/10] w-full items-center justify-center bg-gradient-to-br from-[#1B2A4A] to-[#0E1626] text-sm text-[#8FA3C0]">封面加载中</div>
                 )}
                 <span className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-xs text-white">▶</span>
                 <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/80 to-transparent p-3 pt-8">
@@ -1127,9 +1127,9 @@ export default function Home() {
               <div className="relative">
                 {item.posterUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={item.posterUrl} alt={item.title} loading="lazy" decoding="async" className="aspect-[4/5] w-full object-cover" />
+                  <img src={item.posterUrl} alt={item.title} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = "none"; }} className="aspect-[4/5] w-full bg-gradient-to-br from-[#1B2A4A] to-[#0E1626] object-cover" />
                 ) : (
-                  <div className="flex aspect-[4/5] w-full items-center justify-center bg-slate-800 text-3xl">🎬</div>
+                  <div className="flex aspect-[4/5] w-full items-center justify-center bg-gradient-to-br from-[#1B2A4A] to-[#0E1626] text-sm text-[#8FA3C0]">封面加载中</div>
                 )}
                 <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-xs font-bold text-blue-300">#{item.rank}</span>
                 <span className="absolute bottom-2 right-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-slate-200">{item.duration}秒 · {item.aspect}</span>

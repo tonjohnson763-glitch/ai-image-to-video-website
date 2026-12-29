@@ -190,7 +190,7 @@ function ModelPicker({
 
 export default function ImagePage() {
   const [evaId, setEvaId] = useState<string>(
-    EVA_IMAGE_PUBLIC.find((m) => m.available)?.id ?? EVA_IMAGE_PUBLIC[0]?.id ?? "",
+    EVA_IMAGE_PUBLIC.find((m) => m.id === "eva-img-gemini-nano-banana-2.1" && m.available)?.id ?? EVA_IMAGE_PUBLIC.find((m) => m.available)?.id ?? EVA_IMAGE_PUBLIC[0]?.id ?? "",
   );
   const [accountOpen, setAccountOpen] = useState(false);
   const [more, setMore] = useState(false);

@@ -279,7 +279,7 @@ export default function AuthBar({
     onAuthChange(null);
   }
 
-  if (!user && !open && session !== "ready") {
+  if (!open && session !== "ready") {
     return session === "failed"
       ? <button type="button" className="min-h-11 text-sm" onClick={() => location.reload()}>重新加载账号</button>
       : <span aria-label="账号加载中" role="status" className="hm-skeleton block h-11 w-32" />;
