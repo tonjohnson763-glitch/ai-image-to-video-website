@@ -1,4 +1,5 @@
 "use client";
+import { copyText } from "@/lib/browser-compat";
 import React, { useState } from "react";
 
 // Safe Markdown subset renderer: builds React nodes only, never injects
@@ -17,7 +18,7 @@ function CodeBlock({ code }: { code: string }) {
   return <div className="my-3 overflow-hidden rounded-xl border border-[#334764] bg-[#0E192B]">
     <div className="flex justify-end border-b border-[#334764] px-3 py-1">
       <button type="button" className="min-h-8 text-xs text-[#9FACBF] hover:text-[#EFF4FF]"
-        onClick={() => { void navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {}); }}>
+        onClick={async () => { if (await copyText(code)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } }}>
         {copied ? "已复制" : "复制代码"}</button>
     </div>
     <pre className="overflow-x-auto p-3 text-sm leading-relaxed"><code>{code}</code></pre>

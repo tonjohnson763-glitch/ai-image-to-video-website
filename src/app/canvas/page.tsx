@@ -8,7 +8,8 @@
 
 "use client";
 import { withDeadline, upgradeMessage, RequestKeys } from "@/lib/generation-client";
-import { safeStorage } from "@/lib/browser-compat";
+import { prepareImage, uploadError } from "@/lib/image-upload";
+import { AUDIO_ACCEPT, IMAGE_ACCEPT, copyText, safeStorage } from "@/lib/browser-compat";
 
 import { stabilityNote } from "@/lib/model-limits";
 import { canvasGestures } from "@/lib/canvas-gestures";
@@ -596,33 +597,27 @@ function onNodeDragStart(e: React.PointerEvent<HTMLDivElement>, node: CNode) {
   if (gestures.current?.down(e, e.currentTarget, node)) setSelected(node.id);
 }
 
-async function fileToDataUrl(file: File): Promise<string> {
-const url = URL.createObjectURL(file);
-try {
-const img = new Image();
-await new Promise<void>((resolve, reject) => { img.onload = () => resolve(); img.onerror = () => reject(new Error("x")); img.src = url;});
-const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
-const c = document.createElement("canvas");
-c.width = Math.max(1, Math.round(img.naturalWidth * scale));
-c.height = Math.max(1, Math.round(img.naturalHeight * scale));
-c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
-return c.toDataURL("image/jpeg", 0.85);
-} finally { URL.revokeObjectURL(url);}
-}
-
 async function pickImage(nodeId: string, file: File | undefined | null) {
-if (!file) return;
-if (!file.type.startsWith("image/")) { updateNode(nodeId, { error: "请选择图片（JPG / PNG / WebP）"}, "none"); return;}
-if (file.size > 10 * 1024 * 1024) { updateNode(nodeId, { error: "图片不能超过 10MB"}, "none"); return;}
-try {
-updateNode(nodeId, { imageDataUrl: await fileToDataUrl(file), imageName: file.name, images: undefined, error: undefined});
-} catch { updateNode(nodeId, { error: "图片读取失败，请换一张"}, "none");}
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) { updateNode(nodeId, { error: "图片不能超过 10MB"}, "none"); return; }
+  try {
+    const result = await prepareImage(file, "canvas");
+    const imageDataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(result.file);
+    });
+    updateNode(nodeId, { imageDataUrl, imageName: result.file.name, images: undefined, error: undefined });
+  } catch (error) {
+    updateNode(nodeId, { error: uploadError(error) }, "none");
+  }
 }
 
 async function onUploadFile(file: File | undefined | null) {
 if (!file) return;
 const at = uploadPosRef.current?? centerWorld();
-if (file.type.startsWith("image/")) {
+if (file.type.startsWith("image/") || /\.(jpe?g|png|webp|bmp|avif|heic|heif|gif)$/i.test(file.name)) {
 const id = addNode("image", at);
 await pickImage(id, file);
 } else if (file.type.startsWith("audio/")) {
@@ -832,7 +827,7 @@ const addMenu = (at: { x: number; y: number} | null) => (
 
 return (
 <main className="canvas-page flex h-[calc(100dvh-60px-env(safe-area-inset-bottom))] flex-col overflow-hidden bg-slate-950 text-slate-100 md:h-dvh">
-<input ref={uploadRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/ogg,audio/webm,.mp3,.wav,.m4a,.aac,.ogg" className="hidden"
+<input ref={uploadRef} type="file" accept={IMAGE_ACCEPT + "," + AUDIO_ACCEPT} className="hidden"
 onChange={(e) => { void onUploadFile(e.target.files?.[0]); e.target.value = "";}} />
 <input ref={importRef} type="file" accept=".json,application/json" className="hidden" aria-label="导入画布项目 JSON"
 onChange={(e) => { void importProject(e.target.files?.[0]); e.target.value = "";}} />
@@ -1021,7 +1016,7 @@ className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-
 <div className="mt-2 flex gap-2">
 <a href={n.data.videoUrl} download className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 px-3 py-2 text-sm font-semibold text-white">下载原片</a>
 <button type="button" className="min-h-11 flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm"
-onClick={() => { void navigator.clipboard.writeText(`ffmpeg -ss ${trimStart} -to ${trimEnd} -i input.mp4 -filter:v "setpts=${(1 / playSpeed).toFixed(3)}*PTS" -c:a aac output.mp4`).catch(() => {}); setNotice("剪辑参数已复制"); }}>复制剪辑参数</button>
+onClick={async () => { if (await copyText(`ffmpeg -ss ${trimStart} -to ${trimEnd} -i input.mp4 -filter:v "setpts=${(1 / playSpeed).toFixed(3)}*PTS" -c:a aac output.mp4`)) setNotice("剪辑参数已复制"); }}>复制剪辑参数</button>
 </div>
 </div>))}
 </div>
@@ -1135,8 +1130,8 @@ className="inline-flex min-h-11 items-center rounded-full bg-slate-800 px-3 py-1
 <><span className="text-sm text-slate-300">点击上传图片</span>
 <span className="mt-1 text-xs text-slate-500">或在下方输入提示词生成</span></>
 )}
-<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif" className="hidden"
-onChange={(e) => void pickImage(node.id, e.target.files?.[0])} />
+<input type="file" accept={IMAGE_ACCEPT} className="hidden"
+onChange={(e) => { void pickImage(node.id, e.target.files?.[0]); e.target.value = ""; }} />
 </label>
 {node.data.images && node.data.images.length > 1 && (
 <div className="grid grid-cols-4 gap-1.5">

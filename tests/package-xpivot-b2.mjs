@@ -1,3 +1,4 @@
+import { checkVideoRange } from "./video-range.mjs";
 // Full Worker package acceptance for the launch architecture (E-5):
 // XuanShu (simulated upstream, no paid call) + Backblaze B2 (simulated
 // S3 endpoint, no real bucket). No R2 binding: storage must resolve to B2.
@@ -75,6 +76,17 @@ async function outbound(req) {
     if (!hit) return new Response(null, { status: 404 });
     if (req.method === "HEAD")
       return new Response(null, { headers: { "content-length": String(hit.bytes.length) } });
+    const range = req.headers.get("range");
+    if (range) {
+      const size = hit.bytes.length;
+      const [from, to] = range.slice(6).split("-");
+      const start = from ? Number(from) : Math.max(0, size - Number(to));
+      const end = from && to ? Math.min(size - 1, Number(to)) : size - 1;
+      if (start > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+      return new Response(hit.bytes.subarray(start, end + 1), { status: 206, headers: {
+        "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1),
+      } });
+    }
     return new Response(hit.bytes, { headers: { "content-length": String(hit.bytes.length) } });
   }
   if (url.origin === "https://www.xpivot.top") {
@@ -182,6 +194,7 @@ try {
   const file = await request(item.videoUrl, 200, null, a);
   assert.ok(Buffer.from(await file.arrayBuffer()).equals(movie));
   await request(item.videoUrl, 404, null, b);
+  await checkVideoRange(request, item.videoUrl, movie, a, b);
   // Both accounts have zero frozen credits. Verify the actual job owner.
   assert.deepEqual(await first(
     "SELECT credits,frozen,ledger_available,ledger_frozen FROM credit_check WHERE id=(SELECT user_id FROM wan_jobs WHERE id=?)", id),

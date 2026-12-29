@@ -10,7 +10,7 @@ export interface ObjectStore {
     cursor?: string;
   }>;
   put(key: string, data: string | Uint8Array | ReadableStream): Promise<unknown>;
-  get(key: string): Promise<{ body: ReadableStream; text(): Promise<string> } | null>;
+  get(key: string, options?: { range: { offset: number; length: number } }): Promise<{ body: ReadableStream; text(): Promise<string> } | null>;
   getRange?(key: string, range: string): Promise<{ body: ReadableStream; status: number;
     contentRange: string | null; contentLength: string | null } | null>;
   head?(key: string): Promise<{ size: number } | null>;

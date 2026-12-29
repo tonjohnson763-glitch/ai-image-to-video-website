@@ -10,7 +10,7 @@ const canvas = read("../src/app/canvas/page.tsx");
 const mode = read("../src/app/api/mode/route.ts");
 const generate = read("../src/app/api/generate/route.ts");
 
-test("EVA按次目录: 42 models with per-resolution request prices", () => {
+test("EVA按次目录: 37 models with per-resolution request prices", () => {
   assert.equal((catalog.match(/"upstream":/g) || []).length, 37);
   assert.match(catalog, /seedance-2-6-request-line-p[\s\S]*?"720P": 4\.8, "1080P": 7\.5, "4K": 15/);
   assert.match(catalog, /viduq4-preview[\s\S]*?"480P": 1.0, "720P": 1.0, "1080P": 1.0/);
@@ -31,7 +31,7 @@ test("EVA按次报价 x1.8 向上取整到0.1, 首页画布并列展示", () => 
   assert.match(models, /EVA_REQUEST_MODELS/);
   assert.match(models, /Math\.ceil\(price\*180/);
   assert.match(models, /billing: "request"/);
-  assert.match(home, /EVA API 视频项目（按次 · 42 个）/);
+  assert.match(home, /EVA API 视频项目（按次 · \{EVA_REQUEST_MODELS\.length\} 个）/);
   assert.match(home, /按次计费时长不加价/);
   assert.match(canvas, /EVA API 按次/);
 });

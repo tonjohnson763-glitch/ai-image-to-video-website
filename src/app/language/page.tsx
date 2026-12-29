@@ -1,5 +1,5 @@
 "use client";
-import { safeStorage, supportsFetchStream } from "@/lib/browser-compat";
+import { copyText, safeStorage, supportsFetchStream } from "@/lib/browser-compat";
 import { readChat } from "@/lib/language-stream";
 import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generation-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -169,8 +169,8 @@ function OwnedLanguage({ user, setUser }: {
   function pickModel(id: string) {
     setModelId(id); setRecent((r) => touchRecent(r, id)); closeModelMenu();
   }
-  async function copyText(text: string, mark: string) {
-    try { await navigator.clipboard.writeText(text); setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); } catch { /* ignore */ }
+  async function copyMessage(text: string, mark: string) {
+    if (await copyText(text)) { setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); }
   }
 
   const runChat = useCallback(async (intent: Intent, checkOnly: boolean) => {
@@ -447,7 +447,7 @@ function OwnedLanguage({ user, setUser }: {
                 ) : (<>
                   <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-[#1D2F4D] px-4 py-3 text-base leading-[1.7]">{m.content}</div>
                   <div className="mt-1 flex gap-1">
-                    <button type="button" onClick={() => void copyText(m.content, `u${i}`)}
+                    <button type="button" onClick={() => void copyMessage(m.content, `u${i}`)}
                       className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `u${i}` ? "已复制" : "复制"}</button>
                     <button type="button" onClick={() => { setEditingMsg(i); setEditText(m.content); }}
                       className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">编辑</button>
@@ -458,7 +458,7 @@ function OwnedLanguage({ user, setUser }: {
                 <p className="mb-1 text-xs text-[#9FACBF]">{m.model ?? "助手"}</p>
                 <Markdown text={m.content} />
                 <div className="mt-2 flex flex-wrap gap-1">
-                  <button type="button" onClick={() => void copyText(m.content, `a${i}`)}
+                  <button type="button" onClick={() => void copyMessage(m.content, `a${i}`)}
                     className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `a${i}` ? "已复制" : "复制回复"}</button>
                   <button type="button" onClick={regenerate} disabled={busy}
                     className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5 disabled:opacity-40">重新生成</button>

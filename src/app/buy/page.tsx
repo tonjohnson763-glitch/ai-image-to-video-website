@@ -98,14 +98,14 @@ export default function BuyPage() {
 
   return (
     <main className="min-h-screen bg-[#F4F8FE] text-[#16324F]">
-      <div className="mx-auto max-w-2xl px-5 py-10">
+      <div className="mx-auto w-full min-w-0 max-w-2xl px-3 py-6 [overflow-wrap:anywhere] sm:px-5 sm:py-10">
         <Link href="/" className="inline-flex min-h-11 min-w-11 items-center text-sm text-blue-500 hover:underline">← 返回首页</Link>
         <h1 className="mt-4 text-2xl font-bold">购买积分</h1>
         <p className="mt-2 text-sm text-[#5B7A9D]">1 元 = 10 积分，积分用于视频、图片、语言生成，长期有效。</p>
 
         {!salesOpen && <p role="status" className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800">
           积分购买暂未开放，请勿付款。已有订单仍可登录后提交核实或兑换积分。
-          已有兑换码？请<Link className="underline" href="/">返回首页</Link>，登录后点击「兑换」输入兑换码。
+          已有兑换码？请<Link className="inline-flex min-h-11 items-center underline" href="/">返回首页</Link>，登录后点击「兑换」输入兑换码。
         </p>}
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
           {TIERS.map((t) => (
@@ -157,12 +157,13 @@ export default function BuyPage() {
                 </div>
                 <div className="mt-1 break-all text-xs text-[#5B7A9D]">订单号 {o.id}</div>
                 {["pending_payment", "expired", "pending_review"].includes(o.status) && (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                     <input
                       value={tails[o.id] ?? ""}
                       onChange={(e) => setTails({ ...tails, [o.id]: e.target.value })}
+                      aria-label="交易流水尾号"
                       placeholder="交易流水尾号（最后4位以上）"
-                      className="min-h-11 flex-1 rounded-xl border border-[#D8E6F5] px-3 py-2 text-base"
+                      className="min-h-11 min-w-0 w-full rounded-xl sm:flex-1 border border-[#D8E6F5] px-3 py-2 text-base"
                     />
                     <button
                       disabled={busy}

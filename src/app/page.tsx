@@ -8,7 +8,8 @@
 
 "use client";
 import { secureUUID, withDeadline, upgradeMessage, requirePaymentCrypto, videoBatch } from "@/lib/generation-client";
-import { safeStorage } from "@/lib/browser-compat";
+import { prepareImage, uploadError } from "@/lib/image-upload";
+import { formatLocalTime, IMAGE_ACCEPT, copyText, safeStorage } from "@/lib/browser-compat";
 import { modelLimit, stabilityNote } from "@/lib/model-limits";
 
 import { VideoFrameGate } from "@/lib/video-frame-gate";
@@ -19,7 +20,7 @@ import {
   PROMPT_TIPS,
 } from "@/lib/presets";
 import { useVideoMode } from "@/lib/use-video-mode";
-import { canvasModelName, VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, batchPrice, videoStartingPrice, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
+import { canvasModelName, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, batchPrice, videoStartingPrice, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
 import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
@@ -106,42 +107,6 @@ function readHistory(): HistoryItem[] {
     return Array.isArray(parsed) ? (parsed as HistoryItem[]) : [];
   } catch {
     return [];
-  }
-}
-
-// 上传前本地压缩：长边 ≤1920、JPEG 0.85；失败回退原图，不阻断上传。
-async function compressImage(file: File): Promise<{ file: File; note: string }> {
-  const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)}MB`;
-  try {
-    if (file.type === "image/gif") return { file, note: "" };
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error("decode"));
-      img.src = url;
-    });
-    URL.revokeObjectURL(url);
-    const scale = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
-    if (scale === 1 && file.size <= 2 * 1024 * 1024) return { file, note: "" };
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return { file, note: "" };
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    if (!blob) return { file, note: "" };
-    if (blob.size >= file.size && scale === 1) return { file, note: "" };
-    const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
-    return {
-      file: new File([blob], name, { type: "image/jpeg" }),
-      note: `已本地压缩 ${mb(file.size)} → ${mb(blob.size)}（长边 ${Math.max(canvas.width, canvas.height)}px）`,
-    };
-  } catch {
-    return { file, note: "" };
   }
 }
 
@@ -370,16 +335,12 @@ export default function Home() {
 
   const pickFile = useCallback(async (raw: File | undefined | null) => {
     if (!raw) return;
-    if (!raw.type.startsWith("image/")) {
-      setError("请选择一张图片（JPG / PNG / WebP）");
-      return;
-    }
     const ticket = frames.current.begin("first");
     setPreparing(true);
     try {
       setError(null);
       setUploadNote("正在本地压缩图片…");
-      const { file, note } = await compressImage(raw);
+      const { file, note } = await prepareImage(raw, "video");
       if (!ticket.current()) return;
       if (file.size > 10 * 1024 * 1024) {
         setUploadNote("");
@@ -398,10 +359,10 @@ export default function Home() {
       img.onerror = () => { if (ticket.current()) setImageDims(null); URL.revokeObjectURL(url); };
       img.src = url;
       setPreview(URL.createObjectURL(file));
-    } catch {
+    } catch (error) {
       if (ticket.current()) {
         setUploadNote("");
-        setError("图片处理失败，请检查预览后重新选择");
+        setError(uploadError(error));
       }
     } finally {
       if (ticket.current()) {
@@ -493,19 +454,18 @@ export default function Home() {
 
   const pickLastFile = useCallback(async (raw: File | undefined | null) => {
     if (!raw) return;
-    if (!raw.type.startsWith("image/")) { setError("尾帧请选择一张图片（JPG / PNG / WebP）"); return; }
     const ticket = frames.current.begin("last");
     setPreparing(true);
     try {
-      const { file } = await compressImage(raw);
+      const { file } = await prepareImage(raw, "video");
       if (!ticket.current()) return;
       if (file.size > 10 * 1024 * 1024) { setError("尾帧图片压缩后仍超过 10MB，请换一张更小的图片"); return; }
       setError(null);
       setLastImageFile(file);
       setLastPreview(URL.createObjectURL(file));
-    } catch {
+    } catch (error) {
       if (ticket.current()) {
-        setError("图片处理失败，请检查预览后重新选择");
+        setError(uploadError(error));
       }
     } finally {
       if (ticket.current()) {
@@ -704,7 +664,7 @@ export default function Home() {
                 <img src={preview} alt="参考图预览" className="h-full w-full object-cover" />
               ) : (<><span aria-hidden="true">＋</span><span className="text-[11px] leading-none text-[#8FA3C0]">参考图</span></>)}
             </button>
-            <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif" className="hidden" onChange={(e) => void pickFile(e.target.files?.[0])} />
+            <input ref={inputRef} type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={(e) => { void pickFile(e.target.files?.[0]); e.target.value = ""; }} />
             <textarea
               id="prompt-input" value={prompt} onChange={(e) => setPrompt(e.target.value)}
               maxLength={5000} rows={3}
@@ -738,7 +698,7 @@ export default function Home() {
                   删除尾帧
                 </button>
               )}
-              <input ref={lastInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif" className="hidden" onChange={(e) => void pickLastFile(e.target.files?.[0])} />
+              <input ref={lastInputRef} type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={(e) => { void pickLastFile(e.target.files?.[0]); e.target.value = ""; }} />
             </div>
           )}
           {imageFile && (
@@ -780,7 +740,8 @@ export default function Home() {
                 ))}
               </div>
               <p className="mt-2 text-xs text-[#8FA3C0]">
-                {billingMode === "second" ? "EVA API 视频项目（按秒 · 53 个）" : "EVA API 视频项目（按次 · 42 个）"} · 本栏共 {modelsForBilling(billingMode).length} 项 · 1 元 = 10 积分
+                {billingMode === "second" && (<>EVA API 视频项目（按秒 · {EVA_MODELS.length} 个）</>)}
+                {billingMode === "request" && (<>EVA API 视频项目（按次 · {EVA_REQUEST_MODELS.length} 个）</>)} · 本栏共 {modelsForBilling(billingMode).length} 项 · 1 元 = 10 积分
               </p>
               <div className="mt-2 flex shrink-0 gap-1.5 overflow-x-auto whitespace-nowrap lg:flex-wrap">
                 {familyOptions.map((f) => (
@@ -789,12 +750,6 @@ export default function Home() {
                 ))}
               </div>
               <div className="mt-2 grid min-h-28 flex-1 auto-rows-max grid-cols-1 gap-1 overflow-y-auto pr-1">
-                {billingMode === "second" && (
-                  <p className="hidden">{EVA_MODELS.length}</p>
-                )}
-                {billingMode === "request" && (
-                  <p className="hidden">{EVA_REQUEST_MODELS.length}{VIDEO_MODELS.length}</p>
-                )}
                 {visibleModels.map((m) => (
                   <button key={m.id} type="button" disabled={m.unavailable} onClick={() => { pickModel(m); setOpenPanel(null); }}
                     className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${m.unavailable ? "cursor-not-allowed opacity-40" : modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
@@ -1162,13 +1117,13 @@ export default function Home() {
                     <p className="truncate text-sm">{item.prompt}</p>
                     <p className="mt-1 text-xs text-[#8FA3C0]">
                       {item.duration} 秒 · {item.aspect} · {item.mode === "mock" ? "演示" : item.mode}
-                      {item.expiresAt && <span>下载到期 {new Date(item.expiresAt*1000).toLocaleString("zh-CN")} {!item.videoUrl && "（已过期）"} · </span>}
-                      {item.status==="unknown"?"待核查":item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} · {new Date(item.createdAt).toLocaleString("zh-CN")}
+                      {item.expiresAt && <span>下载到期 {formatLocalTime(item.expiresAt * 1000)} {!item.videoUrl && "（已过期）"} · </span>}
+                      {item.status==="unknown"?"待核查":item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} · {formatLocalTime(item.createdAt)}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
                     <button type="button" onClick={() => { setPrompt(item.prompt); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">复用提示词</button>
-                    <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(item.prompt); setCopiedId(item.id); } catch {} }} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">{copiedId === item.id ? "已复制" : "复制提示词"}</button>
+                    <button type="button" onClick={async () => { if (await copyText(item.prompt)) setCopiedId(item.id); }} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">{copiedId === item.id ? "已复制" : "复制提示词"}</button>
                     {item.videoUrl && <button type="button" onClick={() => setLightbox({ kind: "video", src: item.videoUrl! })} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">▶ 放大播放</button>}
                     {item.videoUrl && <a href={item.videoUrl} download={`图生视频-${item.id.slice(0, 8)}.mp4`} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20">下载</a>}
                     <button type="button" onClick={async () => {

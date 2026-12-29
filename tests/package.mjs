@@ -1,3 +1,4 @@
+import { checkVideoRange } from "./video-range.mjs";
 // Real OpenNext server, middleware, app routes and assets. Only provider egress is simulated.
 import { Miniflare, convertV4MiniflareOptions, Response } from "miniflare";
 import { build } from "esbuild";
@@ -417,6 +418,7 @@ async function paidFlow(a, b) {
     const file = await request(item.videoUrl, 200, null, a);
     assert.ok(Buffer.from(await file.arrayBuffer()).equals(movie));
     await request(item.videoUrl, 404, null, b);
+    await checkVideoRange(request, item.videoUrl, movie, a, b);
     await request("/api/status/" + id, 404, null, b);
     assert.equal((await (await request("/api/history", 200, null, b)).json()).items.length, 0);
     assert.equal(
