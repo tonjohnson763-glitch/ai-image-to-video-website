@@ -136,10 +136,9 @@ try {
       );
       await verifyRoute("eva-req-happywan-nv-request-line-l", /线路 L/);
       await verifyRoute("eva-req-happywan-request-line-p", /线路 P/);
-      assert(
-        await picker
-          .locator('option[value="eva-req-happywan-special-ac"]')
-          .isDisabled(),
+      assert.equal(
+        await picker.locator('option[value="eva-req-happywan-special-ac"]').count(),
+        0,
       );
       await controls.getByRole("tab", { name: /按秒生成/ }).click();
       await verifyRoute("eva-happywan-second-line-j", /线路J/);
