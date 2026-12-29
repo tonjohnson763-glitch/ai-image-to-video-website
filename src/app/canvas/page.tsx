@@ -124,8 +124,8 @@ interface HistoryItem { id: string; prompt: string; videoUrl: string | null; cre
 interface HotPrompt { title?: string; prompt?: string; category?: string; author?: string; sourceUrl?: string }
 
 export default function CanvasPage() {
-const [state, setState] = useState<CanvasState>(() =>
-typeof window === "undefined"? emptyState(): loadState(null));
+// Restore the owner-specific draft in the existing effect after hydration.
+const [state, setState] = useState<CanvasState>(emptyState);
 const [selected, setSelected] = useState<string | null>(null);
 const [pendingFrom, setPendingFrom] = useState<string | null>(null);
 const [providers, setProviders] = useState<Record<string, boolean>>({});
