@@ -61,6 +61,7 @@ function save(key: string, value: string | null): SaveResult {
 }
 
 export const safeStorage = {
+  inMemory: (key: string) => overlay.has(key),
   get: getItem, getItem,
   set: (key: string, value: string) => save(key, value) === "persistent",
   setItem: (key: string, value: string) => save(key, value),

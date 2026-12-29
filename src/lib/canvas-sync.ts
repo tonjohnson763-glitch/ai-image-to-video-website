@@ -3,7 +3,16 @@
 // the canvas itself would refuse to import.
 import { buildCanvasExport, parseCanvasImport } from "./canvas-history.ts";
 
-export const CANVAS_SYNC_MAX_BYTES = 2 * 1024 * 1024; // D1 row friendly cap
+export const CANVAS_SYNC_MAX_BYTES = 1_900_000; // Leave headroom for other D1 columns.
+export const CANVAS_SYNC_WARNING_BYTES = CANVAS_SYNC_MAX_BYTES * 0.8;
+
+export function canvasPayload(state: Parameters<typeof buildCanvasExport>[0]) {
+  const file = buildCanvasExport(state);
+  const data = JSON.stringify(file);
+  const bytes = typeof TextEncoder === "undefined"
+    ? new Blob([data]).size : new TextEncoder().encode(data).byteLength;
+  return { file, data, bytes, oversized: bytes > CANVAS_SYNC_MAX_BYTES };
+}
 export const CANVAS_SYNC_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export interface CanvasSyncPayload {
@@ -32,15 +41,14 @@ export function validateCanvasSyncBody(body: unknown): CanvasSyncResult {
   if (!Array.isArray(state.nodes) || !Array.isArray(state.edges)) {
     return { ok: false, error: "画布数据结构不正确", status: 400 };
   }
-  const file = buildCanvasExport({
+  const { file, data, oversized } = canvasPayload({
     nodes: state.nodes as never[],
     edges: state.edges as never[],
     viewport: (state.viewport ?? { x: 0, y: 0, k: 1 }) as never,
     projectName: typeof state.projectName === "string" ? state.projectName : "未命名项目",
   });
-  const data = JSON.stringify(file);
-  if (new TextEncoder().encode(data).length > CANVAS_SYNC_MAX_BYTES) {
-    return { ok: false, error: "画布数据超过 2MB 云同步上限，请导出 JSON 本地保存", status: 413 };
+  if (oversized) {
+    return { ok: false, error: "画布数据超过 1,900,000 字节 云同步上限，请导出 JSON 本地保存", status: 413 };
   }
   const parsed = parseCanvasImport(data);
   if (!parsed.ok) return { ok: false, error: `画布数据校验失败：${parsed.error}`, status: 400 };

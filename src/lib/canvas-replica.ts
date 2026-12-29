@@ -11,6 +11,7 @@ export function canvasReplica<T extends object>(io: {
   conflict: (project: Remote<T> | null | undefined) => void;
   status: (message: string, retry: boolean) => void;
   fingerprint: (state: T) => string;
+  oversized?: (state: T) => boolean;
   delay?: number;
 }) {
   let current = io.initial;
@@ -57,7 +58,7 @@ export function canvasReplica<T extends object>(io: {
       if (!remote && first && base === 0) {
         phase = "ready";
         if (io.pristine && !edited) {
-          acknowledged = local;
+          acknowledged = "";
           status("云同步已开启");
         } else upload = true;
       } else if (remote && local === io.fingerprint(remote.state)) {
@@ -89,6 +90,10 @@ export function canvasReplica<T extends object>(io: {
     const sent = current;
     const snapshot = io.fingerprint(sent);
     if (snapshot === acknowledged) { status("已云同步"); return; }
+    if (io.oversized?.(sent)) {
+      status("超出云同步上限，已暂停上传，请减少素材或导出 JSON");
+      return;
+    }
     busy = true;
     status("云同步中…");
     let refresh = false;
