@@ -659,7 +659,7 @@ export default function Home() {
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-lg font-black text-white">K</span>
           <div>
-            <h1 className="truncate text-[15px] font-semibold leading-tight md:text-lg">未命名项目 · 图生视频</h1>
+            <h1 className="truncate text-[15px] font-semibold leading-tight md:text-lg">视频生成</h1>
             <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台 · 购买积分，兑换码回本站兑换</p>
           </div>
         </div>
