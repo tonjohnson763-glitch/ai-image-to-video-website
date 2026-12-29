@@ -10,12 +10,27 @@ export function evaLlmModel(id?: string | null) {
   return EVA_LLM_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
 }
 export const EVA_IMAGE_UNAVAILABLE = new Set<string>(); // all open 2026-12-28
+// 2026-12-30 patrol real-test confirmed offline (503 model_not_found,
+// credits fully refunded): gpt-5.6-sol / gpt-5.6-terra removed from EVA
+// catalog, gpt-6.1-terra lost the 语言大模型 group. Paused, entries kept
+// (PR #94 pattern): unselectable in UI, submit rejected 503 pre-hold.
+export const EVA_LLM_UNAVAILABLE = new Set([
+  "eva-llm-gpt-5.6-sol",
+  "eva-llm-gpt-5.6-terra",
+  "eva-llm-gpt-6.1-terra",
+]);
+export function evaLlmUpstreamUnavailable(id?: string | null): boolean {
+  if (!id) return false;
+  if (EVA_LLM_UNAVAILABLE.has(id)) return true;
+  const m = evaLlmModel(id);
+  return Boolean(m && EVA_LLM_UNAVAILABLE.has(m.id));
+}
 // EVA-VERIFY-01: only real-test-verified models take paid submits
 // (language codex-auto-review-ultrafast 2026-12-28 success 0.1 credit;
 // image gemini-2.5-flash-image success 0.6). Others listed, disabled.
 export const EVA_VERIFIED_LLM_MODELS = new Set(EVA_LLM_CATALOG.map((m) => m.id));
 export const EVA_VERIFIED_IMAGE_MODELS = new Set(EVA_IMAGE_CATALOG.map((m) => m.id));
-export function evaLlmVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_LLM_MODELS.has(id)); }
+export function evaLlmVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_LLM_MODELS.has(id)) && !evaLlmUpstreamUnavailable(id); }
 export function evaImageVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_IMAGE_MODELS.has(id)); }
 // Spec-level: image verified only at 9:16 single image (2026-12-28
 // real test); other aspects -> 503 no charge. LLM verified model is
@@ -66,7 +81,8 @@ export function evaImageQuoteCredits(id: string): number | null {
 // Public views: sale credits only, never purchase price/margin/secret state.
 export function evaLlmPublicModels() {
   return [...EVA_LLM_CATALOG].sort((a, b) => Number(evaLlmVerified(b.id)) - Number(evaLlmVerified(a.id))).map((m) => ({
-    id: m.id, name: m.name, family: m.family, enabled: evaLlmRealEnabled() && evaLlmPriceKnown(m) && evaLlmVerified(m.id),
+    id: m.id, name: m.name, family: m.family, upstreamUnavailable: evaLlmUpstreamUnavailable(m.id),
+    enabled: evaLlmRealEnabled() && evaLlmPriceKnown(m) && evaLlmVerified(m.id),
     priceKnown: evaLlmPriceKnown(m),
     inputCreditsPerM: m.inputYuanPerM === null ? null : saleCredits(m.inputYuanPerM),
     outputCreditsPerM: m.outputYuanPerM === null ? null : saleCredits(m.outputYuanPerM),

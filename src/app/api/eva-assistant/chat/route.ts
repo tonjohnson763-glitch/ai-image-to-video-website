@@ -6,7 +6,7 @@ import { moderatePrompt } from "@/lib/moderation";
 import { saveModerationLog } from "@/lib/db";
 import { bindings } from "@/lib/paid-env";
 import { creditsToCostFen } from "@/lib/eva-budget";
-import { evaChat, evaChatStream, evaLlmModel, evaLlmPriceKnown, evaLlmRealEnabled, evaLlmVerified, saleCreditsFromMicro } from "@/lib/eva-llm";
+import { evaChat, evaChatStream, evaLlmModel, evaLlmPriceKnown, evaLlmRealEnabled, evaLlmUpstreamUnavailable, evaLlmVerified, saleCreditsFromMicro } from "@/lib/eva-llm";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
 import { sanitizeUpstreamDetail } from "@/lib/upstream-error.ts";
 import { refundCall } from "@/lib/eva-settlement";
@@ -21,6 +21,8 @@ async function handlePOST(req: NextRequest) {
   if (!evaLlmModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
   if (!message || message.length > 4000) return NextResponse.json({ error: "消息为空或过长" }, { status: 400 });
   const def = evaLlmModel(model)!;
+  if (evaLlmUpstreamUnavailable(model))
+    return NextResponse.json({ error: "该模型上游暂不可用，未扣积分", code: "EVA_LLM_UPSTREAM_UNAVAILABLE" }, { status: 503 });
   if (!evaLlmVerified(model))
     return NextResponse.json({ error: "该模型协议待核实，暂未开放真实生成，未扣积分", code: "EVA_MODEL_UNVERIFIED" }, { status: 503 });
   if (!evaLlmPriceKnown(def))
