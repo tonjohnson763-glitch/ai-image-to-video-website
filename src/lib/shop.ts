@@ -1,2 +1,2 @@
-// 积分购买：站内购买页（收款码上线前联系管理员），付款后凭兑换码回本站兑换到账。
+export const CLOSED_NOTICE = "积分购买暂未开放，已有兑换码可正常兑换。";
 export const CREDIT_SHOP_URL = "/buy";

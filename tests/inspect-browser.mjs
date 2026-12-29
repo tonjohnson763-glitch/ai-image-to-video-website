@@ -17,6 +17,8 @@ try {
   ]) {
     const page = await browser.newPage({
       viewport: { width, height },
+      // Measure layout independently of the global hover translateY transition.
+      reducedMotion: "reduce",
       serviceWorkers: "block",
     });
     const errors = [];
@@ -30,6 +32,7 @@ try {
           path: process.env.SHOTS + "/after-" + name + "-" + width + ".png",
         });
     };
+    let signedIn = false;
     let posts = 0,
       mode;
     await page.route("**/*", (route) => {
@@ -41,10 +44,12 @@ try {
         });
       if (url.origin !== "http://localhost:3210") return route.abort();
       if (!url.pathname.startsWith("/api/")) return route.continue();
-      if (url.pathname === "/api/mode" && url.search === "?scope=video") {
+      if (new URL(page.url()).pathname === "/" && url.pathname === "/api/mode" && url.search === "?scope=video") {
         mode = route;
         return;
       }
+      if (signedIn && url.pathname === "/api/auth/me")
+        return route.fulfill({ json: { user: { id: "local", email: "test@example.com", emailVerified: true, credits: 200 } } });
       if (url.pathname === "/api/auth/login") {
         posts++;
         return route.fulfill({ status: 400, json: { error: "模拟失败" } });
@@ -182,6 +187,7 @@ try {
       await page.getByText(/积分购买暂未开放/).waitFor();
       assert.equal(await button("暂未开放").count(), 3);
       await shot("buy");
+      signedIn = true;
       await go("/");
       await page
         .getByText(/本站仅可上传 1 张参考图/)
@@ -203,6 +209,10 @@ try {
         await page.locator('button[title^="' + tier + ' ·"]').click();
       await page.keyboard.press("Escape");
       await request.click();
+      await search.fill("HappyWan");
+      const menu = page.locator("#video-picker");
+      await menu.getByText("[WAN] HappyWan 720P", { exact: true }).waitFor();
+      await menu.getByText("[EVA] HappyWan · 720P", { exact: true }).waitFor();
       await search.fill("HappyWan · 720P");
       await page
         .locator("#video-picker button")
@@ -213,7 +223,7 @@ try {
       const summary = page.locator('[title="本次消耗积分"]');
       await mode.fulfill({
         json: {
-          videoModels: [],
+          videoUserId: "local", evaModels: [], videoModels: [],
           evaRequestModels: [{ id: "eva-req-happywan-720p", enabled: true }],
         },
       });

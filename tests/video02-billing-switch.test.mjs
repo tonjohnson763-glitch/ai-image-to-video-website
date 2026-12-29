@@ -25,8 +25,8 @@ test("VIDEO02 首页开关: 按秒/按次切换弹出对应界面, 各记上次�
 test("VIDEO02 画布开关: 视频节点按秒/按次过滤模型下拉", () => {
   assert.match(canvas, /按秒生成 · \$\{modelsForBilling\("second"\)\.length\} 个/);
   assert.match(canvas, /按次生成 · \$\{modelsForBilling\("request"\)\.length\} 个/);
-  assert.match(canvas, /EVA API 按秒（已开放）/);
-  assert.match(canvas, /EVA API 按次（已开放）/);
+  assert.match(canvas, /EVA API 按秒/);
+  assert.match(canvas, /EVA API 按次/);
   assert.match(canvas, /billingMode\?: BillingMode/);
 });
 

@@ -1,0 +1,56 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { VideoModel } from "./models";
+
+type Row = {
+  id: string;
+  enabled: boolean;
+  upstreamUnavailable?: boolean;
+  credits5s?: number;
+  testSpec?: { resolution: string; aspect: string; duration: number };
+};
+type Snapshot = { rows: Map<string, Row>; demo: boolean };
+type Account = { id: string; emailVerified?: boolean } | null;
+
+export function videoStatus(model: VideoModel | undefined, user: Account, data: Snapshot | null | undefined) {
+  if (model?.unavailable) return "上游暂不可用";
+  if (data === undefined) return "配置加载中";
+  const row = model && data?.rows.get(model.id);
+  if (!row || typeof row.enabled !== "boolean") return "配置加载失败";
+  if (row.upstreamUnavailable) return "上游暂不可用";
+  if (data?.demo) return model?.provider === "wan" ? "演示模式" : "暂未开放";
+  if (!user) return "登录后使用";
+  if (!user.emailVerified) return "未验证邮箱";
+  return row.enabled ? "可用" : "暂未开放";
+}
+
+export function useVideoMode(user: Account) {
+  const owner = user?.id ?? null;
+  const key = JSON.stringify([owner, user?.emailVerified]);
+  const [state, setState] = useState<{ key: string; data?: Snapshot | null }>({ key });
+  // Invalidate synchronously, including A → guest → A before a response arrives.
+  if (state.key !== key) setState({ key });
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch("/api/mode?scope=video", { cache: "no-store", signal })
+      .then(async (response) => {
+        if (!response.ok) throw Error();
+        const d = await response.json();
+        if (d.videoUserId !== owner || ![d.videoModels, d.evaModels, d.evaRequestModels].every(Array.isArray)) throw Error();
+        const rows = new Map<string, Row>();
+        for (const row of [...d.videoModels, ...d.evaModels, ...d.evaRequestModels]) rows.set(row.id, row);
+        if (!signal.aborted) setState({ key, data: { rows, demo: d.videoDemo === true } });
+      })
+      .catch(() => { if (!signal.aborted) setState({ key, data: null }); });
+    return () => controller.abort();
+  }, [key, owner]);
+  const data = state.key === key ? state.data : undefined;
+  return {
+    status: (model?: VideoModel) => videoStatus(model, user, data),
+    canSubmit: (model?: VideoModel) => videoStatus(model, user, data) === "可用",
+    row: (id: string) => data?.rows.get(id),
+    demo: data?.demo === true,
+  };
+}

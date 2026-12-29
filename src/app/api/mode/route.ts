@@ -109,7 +109,8 @@ async function handleGET(req: Request) {
       ? base && (isXpivot25(route.priceModel) ? xpivot25RealEnabled() : xpivotRealEnabled()) && !xpivotPaused
       : base && generationEnabled() && isBailianConfigured() && Boolean(storage()) &&
         Boolean(env.WAN_QUEUE) && !wanPaused;
-    return { ...model, credits5s: row?.credits ?? model.credits5s, enabled };
+    return { ...model, credits5s: row?.credits ?? model.credits5s, enabled,
+      upstreamUnavailable: base && (route.provider === "xpivot" ? xpivotPaused : wanPaused) };
   });
   const wanReadyAny = videoModels.some((m) => m.provider === "wan" && m.enabled);
   const xpivotReadyAny = videoModels.some((m) => m.provider === "xpivot" && m.enabled);
@@ -120,6 +121,8 @@ async function handleGET(req: Request) {
   const want = (name: string) => !scope || scope === name;
   return NextResponse.json({
     mode: top.mode,
+    videoUserId: user?.id ?? null,
+    videoDemo: !env.DB && top.mode === "mock",
     label: top.label,
     providers: {
       seedance: false,
@@ -138,10 +141,12 @@ async function handleGET(req: Request) {
     xpivot25GenerationOpen: xpivotReadyAny,
     evaGenerationOpen: evaRealEnabled(),
     evaModels: !want("video") ? [] : EVA_MODELS.map((m) => ({ ...m,
+      upstreamUnavailable: evaUpstreamUnavailable(m.id),
       enabled: evaRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaUpstreamUnavailable(m.id),
       testSpec: null })),
     evaRequestOpen: evaRequestRealEnabled(),
     evaRequestModels: !want("video") ? [] : EVA_REQUEST_MODELS.map((m) => ({ ...m,
+      upstreamUnavailable: evaRequestUpstreamUnavailable(m.id),
       enabled: evaRequestRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaRequestUpstreamUnavailable(m.id),
       testSpec: null })),
     evaLlmOpen: evaLlmRealEnabled(),

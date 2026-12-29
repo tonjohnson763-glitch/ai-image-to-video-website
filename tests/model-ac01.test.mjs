@@ -33,14 +33,14 @@ test("queue guard: paused queued rejected pre-submit, in-flight untouched", () =
 test("canvas greys paused models, blocks submit, keeps history nodes", () => {
   const canvas = read("../src/app/canvas/page.tsx");
   assert.match(canvas, /disabled=\{m\.unavailable\}/);
-  assert.match(canvas, /暂不可用/);
-  assert.match(canvas, /flModel\?\.unavailable/);
+  assert.match(read("../src/lib/use-video-mode.ts"), /model\?\.unavailable.*上游暂不可用/);
+  assert.match(canvas, /videoMode\.status\(flModel\)/);
 });
 
 test("video page greys paused models; hot prompt never auto-switches", () => {
   const page = read("../src/app/page.tsx");
   assert.match(page, /disabled=\{m\.unavailable\}/);
-  assert.match(page, /m\.unavailable \? "暂不可用"/);
+  assert.match(page, /videoMode\.status\(m\)/);
   assert.match(page, /请重新选择模型（不会自动换模型）/);
   assert.doesNotMatch(page, /已切换到默认模型/);
 });

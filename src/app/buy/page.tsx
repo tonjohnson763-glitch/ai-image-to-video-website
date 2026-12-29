@@ -101,6 +101,7 @@ export default function BuyPage() {
 
         {!salesOpen && <p role="status" className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800">
           积分购买暂未开放，请勿付款。已有订单仍可登录后提交核实或兑换积分。
+          已有兑换码？请<Link className="underline" href="/">返回首页</Link>，登录后点击「兑换」输入兑换码。
         </p>}
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
           {TIERS.map((t) => (

@@ -25,14 +25,14 @@ export const DURATION_PRESETS = [4, 5, 10, 15, 20, 30];
 const FIXED = { minDuration: 5, maxDurationSec: 5, aspects: ["9:16", "16:9"] };
 const FLEX = { minDuration: 4, maxDurationSec: 30, aspects: VIDEO_ASPECTS };
 export const VIDEO_MODELS: VideoModel[] = [
-  { id:"xpivot-seedance25-720", name:"Seedance 2.5 720P", desc:"720P · 4–30秒 · 按次计费（时长不加价）· 已开放", badge:"推荐", credits5s:90, provider:"xpivot", resolution:"720P", resolutions:["720P"], maxDuration:"4–30 秒", audio:false, ...FLEX },
-  { id:"xpivot-seedance25-1080", name:"Seedance 2.5 1080P", desc:"1080P · 4–30秒 · 按次计费（时长不加价）· 已开放", credits5s:126, provider:"xpivot", resolution:"1080P", resolutions:["1080P"], maxDuration:"4–30 秒", audio:false, ...FLEX },
-  { id:"xpivot-seedance25-2k", name:"Seedance 2.5 2K", desc:"2K · 4–30秒 · 按次计费（时长不加价）· 已开放", credits5s:144, provider:"xpivot", resolution:"2K", resolutions:["2K"], maxDuration:"4–30 秒", audio:false, ...FLEX },
-  { id:"xpivot-seedance25-4k", name:"Seedance 2.5 4K", desc:"4K · 4–30秒 · 按次计费（时长不加价）· 已开放", credits5s:180, provider:"xpivot", resolution:"4K", resolutions:["4K"], maxDuration:"4–30 秒", audio:false, ...FLEX },
-  { id:"happywan480", name:"HappyWan 480P", desc:"480P · 固定 5 秒 · 已开放", badge:"低成本", credits5s:75, provider:"wan", resolution:"480P", resolutions:["480P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
-  { id:"happywan-720", name:"HappyWan 720P", desc:"720P · 固定 5 秒 · 已开放", credits5s:150, provider:"wan", resolution:"720P", resolutions:["720P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
-  { id:"xpivot-seedance-mini-480", name:"Seedance Mini 480P", desc:"480P · 固定 5 秒 · 已开放", credits5s:75, provider:"xpivot", resolution:"480P", resolutions:["480P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
-  { id:"xpivot-seedance-480", name:"Seedance 480P", desc:"480P · 固定 5 秒 · 已开放", credits5s:75, provider:"xpivot", resolution:"480P", resolutions:["480P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
+  { id:"xpivot-seedance25-720", name:"Seedance 2.5 720P", desc:"720P · 4–30秒 · 按次计费（时长不加价）", badge:"推荐", credits5s:90, provider:"xpivot", resolution:"720P", resolutions:["720P"], maxDuration:"4–30 秒", audio:false, ...FLEX },
+  { id:"xpivot-seedance25-1080", name:"Seedance 2.5 1080P", desc:"1080P · 4–30秒 · 按次计费（时长不加价）", credits5s:126, provider:"xpivot", resolution:"1080P", resolutions:["1080P"], maxDuration:"4–30 秒", audio:false, ...FLEX },
+  { id:"xpivot-seedance25-2k", name:"Seedance 2.5 2K", desc:"2K · 4–30秒 · 按次计费（时长不加价）", credits5s:144, provider:"xpivot", resolution:"2K", resolutions:["2K"], maxDuration:"4–30 秒", audio:false, ...FLEX },
+  { id:"xpivot-seedance25-4k", name:"Seedance 2.5 4K", desc:"4K · 4–30秒 · 按次计费（时长不加价）", credits5s:180, provider:"xpivot", resolution:"4K", resolutions:["4K"], maxDuration:"4–30 秒", audio:false, ...FLEX },
+  { id:"happywan480", name:"HappyWan 480P", desc:"480P · 固定 5 秒", badge:"低成本", credits5s:75, provider:"wan", resolution:"480P", resolutions:["480P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
+  { id:"happywan-720", name:"HappyWan 720P", desc:"720P · 固定 5 秒", credits5s:150, provider:"wan", resolution:"720P", resolutions:["720P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
+  { id:"xpivot-seedance-mini-480", name:"Seedance Mini 480P", desc:"480P · 固定 5 秒", credits5s:75, provider:"xpivot", resolution:"480P", resolutions:["480P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
+  { id:"xpivot-seedance-480", name:"Seedance 480P", desc:"480P · 固定 5 秒", credits5s:75, provider:"xpivot", resolution:"480P", resolutions:["480P"], maxDuration:"固定 5 秒", audio:false, ...FIXED },
 ];
 // Form mode sent to /api/generate, derived from the selected model's
 // provider and whether that provider is connected: xpivot models must
@@ -98,7 +98,7 @@ export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
   const byRes = Object.fromEntries(Object.entries(m.rates).map(([r,rate])=>[r, Math.round(rate*18*10000)/10000]));
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "second" as const,
-    desc: `EVA按秒 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""} · 已开放`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
+    desc: `EVA按秒 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""}`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
     credits5s: Math.max(0.1, Math.ceil(perSec * 50 - 1e-9) / 10), creditsPerSecond: perSec,
     resolution: res, creditsPerSecondByResolution: byRes,
     resolutions: Object.keys(m.rates),
@@ -114,7 +114,7 @@ export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
   const byRes = Object.fromEntries(Object.entries(m.prices).map(([r,price])=>[r, Math.max(0.1, Math.ceil(price*180 - 1e-9) / 10)]));
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "request" as const,
-    desc: `EVA按次 · ${Object.keys(m.prices).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按条计费时长不加价${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""} · ${m.unavailable ? "暂不可用" : "已开放"}`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
+    desc: `EVA按次 · ${Object.keys(m.prices).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按条计费时长不加价${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""}`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
     credits5s: byRes[res], creditsByResolution: byRes,
     resolution: res, resolutions: Object.keys(m.prices),
     maxDuration: `${m.minDuration}–${m.maxDurationSec} 秒`, audio: false,
@@ -152,4 +152,11 @@ export function videoStartingPrice(m: VideoModel): string {
 export function batchPrice(unit: number, count: number) {
   const total = Math.round(unit * count * 10) / 10;
   return { total, label: `单价 ${unit} 积分 × ${count} 条，合计 ${total} 积分` };
+}
+
+// Keep the catalog's J/L/P labels. Unnumbered routes only have a provider.
+export function canvasModelName(model: VideoModel) {
+  if (!model.name.startsWith("HappyWan") || model.name.includes("线路")) return model.name;
+  const provider = model.provider.toUpperCase();
+  return model.name.includes(provider) ? model.name : `[${provider}] ${model.name}`;
 }

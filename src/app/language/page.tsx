@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC, type EvaLlmPublicModel } from "@/lib/eva-public-catalog";
 import { modelLimit } from "@/lib/model-limits";
-import { CREDIT_SHOP_URL } from "@/lib/shop";
+import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Markdown from "@/components/Markdown";
 import { userStorageKey } from "@/lib/user-storage";
@@ -25,6 +25,7 @@ const saleText = (m: EvaLlmPublicModel) => m.creditsPerCall !== null
   : m.priceKnown ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token` : "价格待核实";
 
 export default function LanguagePage() {
+  const [salesOpen, setSalesOpen] = useState(false);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const userId = user?.id ?? null;
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -313,7 +314,7 @@ export default function LanguagePage() {
             <span className="shrink-0 text-xs text-[#9FACBF]">▾</span></button>
           <span className="min-w-0 flex-1 truncate text-xs text-[#9FACBF]">
             {model ? saleText(model) : ""}{user ? ` · 余额 ${user.credits} ⚡` : ""}
-            {" · "}<a href={CREDIT_SHOP_URL} className="text-[#9FC7FF] hover:underline">购买积分</a>
+            {" · "}<a href={CREDIT_SHOP_URL} className="text-[#9FC7FF] hover:underline">{salesOpen ? "购买积分" : "积分与兑换"}</a>{!salesOpen && <span className="block">{CLOSED_NOTICE}</span>}
             {input.length > 3500 ? ` · ${input.length}/4000` : ""}
           </span>
           {busy
@@ -344,7 +345,7 @@ export default function LanguagePage() {
         <button type="button" aria-label="历史对话" onClick={() => { if (window.innerWidth < 768) setSidebarOpen(true); else setSidebarCollapsed((v) => !v); }}
           className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-lg text-[#9FACBF] transition hover:bg-white/5 active:scale-95">☰</button>
         <span className="text-sm font-semibold">语言创作</span>
-        <div className="ml-auto"><AuthBar user={user} onAuthChange={setUser} /></div>
+        <div className="ml-auto"><AuthBar onSalesChange={setSalesOpen} user={user} onAuthChange={setUser} /></div>
       </header>
       {modelMenu && <button type="button" aria-label="关闭模型菜单" className="fixed inset-0 z-10 cursor-default" onClick={closeModelMenu} />}
 
