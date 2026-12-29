@@ -13,7 +13,7 @@ import { RequestKeys } from "@/lib/generation-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, billingModeOf, modelsForBilling, type BillingMode} from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, videoStartingPrice, billingModeOf, modelsForBilling, type BillingMode} from "@/lib/models";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
@@ -1152,19 +1152,19 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
 <optgroup label="玄枢 / HappyWan（按次）">
 {VIDEO_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/次</option>
+<option key={m.id} value={m.id}>{m.name} · {videoStartingPrice(m)}</option>
 ))}
 </optgroup>
 <optgroup label="EVA API 按次（已开放）">
 {EVA_REQUEST_MODELS.map((m) => (
-<option key={m.id} value={m.id} disabled={m.unavailable}>{m.name} · {m.unavailable? "暂不可用": `${m.credits5s}积分/条起`}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable}>{m.name} · {videoStartingPrice(m)}</option>
 ))}
 </optgroup>
 </>)}
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "second" && (
 <optgroup label="EVA API 按秒（已开放）">
 {EVA_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · 约{m.credits5s}积分/5秒</option>
+<option key={m.id} value={m.id}>{m.name} · {videoStartingPrice(m)}</option>
 ))}
 </optgroup>
 )}
