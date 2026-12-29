@@ -1,4 +1,5 @@
 "use client";
+import { secureUUID, upgradeMessage } from "@/lib/generation-client";
 import { failure, readAdmin, type State } from "./state";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -89,8 +90,11 @@ export default function AdminPage() {
     const reason = body.reason ?? window.prompt("填写管理员操作原因");
     if (!reason) return null;
     const id = revision.current;
+    let requestId: string;
+    try { requestId = secureUUID(); }
+    catch { setMsg(upgradeMessage); return null; }
     try {
-      const res = await post({requestId:crypto.randomUUID(),...body,reason});
+      const res = await post({requestId,...body,reason});
       const json = await res.json().catch(() => null);
       if (id !== revision.current) return null;
       if (
@@ -200,8 +204,8 @@ export default function AdminPage() {
             <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-slate-900 p-3 text-sm">
               <span className="min-w-0 break-all sm:min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
               <span className="text-slate-500">{s(u.created_at).slice(0, 10)} · {u.email_verified_at ? "已验证" : "未验证"}</span>
-              <button className="min-h-11 rounded bg-slate-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), requestId: crypto.randomUUID(), userId: u.id, delta: 100 }); }}>+100</button>
-              <button className="min-h-11 rounded bg-slate-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), requestId: crypto.randomUUID(), userId: u.id, delta: -100 }); }}>-100</button>
+              <button className="min-h-11 rounded bg-slate-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), userId: u.id, delta: 100 }); }}>+100</button>
+              <button className="min-h-11 rounded bg-slate-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), userId: u.id, delta: -100 }); }}>-100</button>
             </div>
           ))}
           {(data.users ?? []).length === 0 && <p className="text-slate-400">暂无注册用户</p>}
@@ -262,7 +266,7 @@ export default function AdminPage() {
         <button className="p-3" onClick={()=>{
           const jobId=window.prompt("仅重查已受理的异常任务或重试转存，输入任务号");
           const reason=jobId && window.prompt("核查原因");
-          if(reason) void act({action:"wan-recheck",jobId,reason,requestId:crypto.randomUUID()});
+          if(reason) void act({action:"wan-recheck",jobId,reason});
         }}>重查原任务 / 重试停滞转存</button>
         {table(data.tasks ?? [], ["created_at", "model", "mode", "status", "progress", "prompt", "error"])}</div>}
       {tab === "图片任务" && <div className="mt-4">{table(data.imageTasks ?? [], ["created_at", "aspect", "speed", "mode", "status", "prompt", "error"])}</div>}
@@ -318,7 +322,7 @@ export default function AdminPage() {
         const jobId=window.prompt("人工退款：输入已核查的任务号");
         const reason=jobId && window.prompt("填写核查记录和无法交付原因");
         if(reason && window.confirm("确认退还冻结积分？保留供应商成本。"))
-          void act({action:"wan-refund",jobId,reason,requestId:crypto.randomUUID()});
+          void act({action:"wan-refund",jobId,reason});
       }}>异常任务退款</button>}
       {tab === "积分兑换码" && (
         <div className="mt-4">

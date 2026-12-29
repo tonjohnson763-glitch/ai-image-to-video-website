@@ -7,10 +7,11 @@
 // 无密钥时后端返回演示占位并明确标注。画布状态存 localStorage。
 
 "use client";
+import { withDeadline, upgradeMessage, RequestKeys } from "@/lib/generation-client";
+import { safeStorage } from "@/lib/browser-compat";
 
 import { stabilityNote } from "@/lib/model-limits";
 import { canvasReplica, SyncFailure, type Remote } from "@/lib/canvas-replica";
-import { RequestKeys } from "@/lib/generation-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
@@ -84,7 +85,7 @@ return Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
 function todayStr(): string { return new Date().toISOString().slice(0, 10);}
 function readQuotaUsed(): number {
 try {
-const raw = localStorage.getItem(QUOTA_KEY);
+const raw = safeStorage.getItem(QUOTA_KEY);
 if (!raw) return 0;
 const p = JSON.parse(raw) as { date?: string; used?: number};
 return p.date === todayStr()? (p.used?? 0): 0;
@@ -97,7 +98,7 @@ return { nodes: [], edges: [], viewport: { x: 0, y: 0, k: 1}, projectName: "未�
 
 function loadState(userId: string | null = null): CanvasState {
 try {
-const raw = localStorage.getItem(userStorageKey(CANVAS_KEY, userId));
+const raw = safeStorage.getItem(userStorageKey(CANVAS_KEY, userId));
 if (!raw) return emptyState();
 const parsed = JSON.parse(raw) as CanvasState & { nodes: (CNode & { kind: string})[]};
 if (!Array.isArray(parsed.nodes) ||!Array.isArray(parsed.edges)) return emptyState();
@@ -126,6 +127,15 @@ interface HistoryItem { id: string; prompt: string; videoUrl: string | null; cre
 interface HotPrompt { title?: string; prompt?: string; category?: string; author?: string; sourceUrl?: string }
 
 export default function CanvasPage() {
+  const [user, setUser] = useState<AuthUserInfo | null>(null);
+  // A new owner gets independent state, refs, undo history and async callbacks.
+  return <OwnedCanvas key={user?.id ?? "guest"} user={user} setUser={setUser} />;
+}
+
+function OwnedCanvas({ user, setUser }: {
+  user: AuthUserInfo | null;
+  setUser: (next: AuthUserInfo | null) => void;
+}) {
 // Restore the owner-specific draft in the existing effect after hydration.
 const [state, setState] = useState<CanvasState>(emptyState);
 const [selected, setSelected] = useState<string | null>(null);
@@ -143,15 +153,12 @@ const replica = useRef<ReturnType<typeof canvasReplica<CanvasState>> | null>(nul
 const recordEdit = useRef<((next: CanvasState) => void) | null>(null);
 const [menu, setMenu] = useState<{ sx: number; sy: number; wx: number; wy: number} | null>(null);
 const [panel, setPanel] = useState<null | "nodes" | "square" | "assets" | "all" | "director" | "editor">(null);
-const [user, setUser] = useState<AuthUserInfo | null>(null);
+
 const [trimStart, setTrimStart] = useState(0);
 const [trimEnd, setTrimEnd] = useState(5);
 const [playSpeed, setPlaySpeed] = useState(1);
 const [aiInput, setAiInput] = useState("");
-const [history, setHistory] = useState<HistoryItem[]>(() => {
-if (typeof window === "undefined") return [];
-try { const raw = localStorage.getItem(userStorageKey(HISTORY_KEY, null)); return raw ? (JSON.parse(raw) as HistoryItem[]) : []; } catch { return []; }
-});
+const [history, setHistory] = useState<HistoryItem[]>([]);
 const [hot, setHot] = useState<HotPrompt[]>([]);
 
 const containerRef = useRef<HTMLDivElement>(null);
@@ -239,7 +246,7 @@ setHot(Array.isArray(d)? d: (d.items?? []));
 const userId = user?.id ?? null;
 const loadedForRef = useRef<string | null | undefined>(undefined);
 useEffect(() => {
-  loadedForRef.current = userId;
+  loadedForRef.current = undefined;
   historyRef.current.clear();
   if (debounceRef.current) { clearTimeout(debounceRef.current.timer); debounceRef.current = null; }
   const key = userStorageKey(CANVAS_KEY, userId);
@@ -248,8 +255,8 @@ useEffect(() => {
   let pristine = false;
   let localHistory: HistoryItem[] = [];
   try {
-    pristine = localStorage.getItem(key) === null;
-    const raw = localStorage.getItem(userStorageKey(HISTORY_KEY, userId));
+    pristine = safeStorage.getItem(key) === null;
+    const raw = safeStorage.getItem(userStorageKey(HISTORY_KEY, userId));
     localHistory = raw ? (JSON.parse(raw) as HistoryItem[]) : [];
   } catch { localHistory = []; }
 
@@ -260,7 +267,8 @@ useEffect(() => {
     clearTimeout(timer);
     if (!pending) return;
     try {
-      localStorage.setItem(key, JSON.stringify(pending));
+      const result = safeStorage.setItem(key, JSON.stringify(pending));
+      if (result !== "persistent") { setSaveWarn(true); return; }
       pending = undefined;
       setLocalSaved(true);
       setSaveWarn(false);
@@ -278,25 +286,25 @@ useEffect(() => {
     nodes: v.nodes, edges: v.edges, viewport: v.viewport ?? { x: 0, y: 0, k: 1 },
     projectName: v.projectName || "未命名项目",
   });
-  const send = async (path: string, body?: string) => {
+  const send = (path: string, body?: string) => withDeadline(20000, abort.signal, async signal => {
     const response = await fetch(path, {
       method: body ? "PUT" : "GET", cache: "no-store",
       headers: { "Content-Type": "application/json", "X-Canvas-Owner": userId ?? "" },
-      body, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(20000)]),
+      body, signal,
     });
     if (response.status === 401 || response.status === 412)
       throw new SyncFailure("登录已变化，请导出本地项目并重新登录");
     if (response.status === 413)
       throw new SyncFailure("超出云同步大小限制，请导出 JSON 或减少图片后重试");
     if (!response.ok && !(body && response.status === 409)) throw Error("sync");
-    return response;
-  };
+    return { status: response.status, data: response.status === 409 ? null : await response.json() };
+  });
   const sync = userId ? canvasReplica<CanvasState>({
     initial, pristine,
     fingerprint: (value) => JSON.stringify(normalize(value)),
     read: async () => {
       const r = await send("/api/canvas/projects?id=default");
-      const { project } = await r.json();
+      const { project } = r.data;
       if (project === null) return null;
       if (!Number.isSafeInteger(project?.version) || project.version < 1 ||
           !Array.isArray(project.state?.nodes) || !Array.isArray(project.state?.edges))
@@ -308,7 +316,7 @@ useEffect(() => {
         id: "default", name: snapshot.projectName, state: snapshot, baseVersion,
       }));
       if (r.status === 409) return "conflict";
-      return (await r.json()).version;
+      return r.data.version;
     },
     status: (msg, retry) => { setSyncStatus(msg || "云同步失败，保留本地编辑"); setSyncRetry(retry); },
     conflict: (remote) => setSyncConflict(remote === undefined ? null : remote ?? { version: 0, state: emptyState() }),
@@ -334,12 +342,14 @@ useEffect(() => {
     if (abort.signal.aborted) return;
     setSelected(null); setPendingFrom(null); setMenu(null);
     setSyncConflict(null); setSyncRetry(false); setSaveWarn(false); setLocalSaved(false);
+    loadedForRef.current = userId;
     setState(initial);
     setHistory(localHistory);
     if (sync) void sync.start();
     else setSyncStatus("仅本地（登录后云同步）");
   });
   return () => {
+    loadedForRef.current = undefined;
     sync?.close();
     abort.abort();
     recordEdit.current = null;
@@ -630,6 +640,14 @@ return edges.filter((e) => e.to === id)
 }
 
 const nodeRequestKeys = useRef(new RequestKeys());
+const submittingNodes = useRef(new Set<string>());
+async function submitNode(node: CNode, submit: () => Promise<void>) {
+  if (loadedForRef.current !== userId || submittingNodes.current.has(node.id)) return;
+  submittingNodes.current.add(node.id);
+  try { await submit(); }
+  finally { submittingNodes.current.delete(node.id); }
+}
+
 async function generateImage(node: CNode) {
 const promptText = (node.data.prompt?? "").trim()
 || connectedInputs(node.id).find((n) => n.kind === "text" || n.kind === "script")?.data.text?.trim()
@@ -640,6 +658,7 @@ try {
 const body = JSON.stringify({ model: node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id,
   prompt: promptText.slice(0, 5000), aspect_ratio: node.data.aspect?? "9:16"});
 const intent = await nodeRequestKeys.current.acquire(node.id, body);
+if (loadedForRef.current !== userId) return;
 const res = await fetch("/api/eva-image/generate", {
   method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key }, body,
 });
@@ -655,7 +674,7 @@ status: data.status === "succeeded"? "succeeded": "processing",
 images: data.images?.length? data.images: undefined,
 imageDataUrl: data.images?.[0]?? node.data.imageDataUrl,
 }, "none");
-} catch { updateNode(node.id, { status: "failed", error: "网络出错，请重试"}, "none");}
+} catch (error) { updateNode(node.id, { status: "failed", error: error instanceof Error && error.message === upgradeMessage ? upgradeMessage : "网络出错，请先核对历史记录"}, "none");}
 }
 
 async function generateVideo(node: CNode) {
@@ -713,17 +732,18 @@ if (userId) form.set("expectedUserId", userId);
 const intent = await nodeRequestKeys.current.acquire(node.id + ":video",
   JSON.stringify([userId, image.data.imageDataUrl, lastImage?.data.imageDataUrl ?? null,
     ...Array.from(form.entries()).filter(([name]) => name !== "image" && name !== "lastImage")]));
+if (loadedForRef.current !== userId) return;
 const res = await fetch("/api/generate", { method: "POST", body: form, headers: { "Idempotency-Key": intent.key }});
 const data = await res.json() as { id?: string; error?: string; mode?: string };
 if (!res.ok ||!data.id) { updateNode(node.id, { status: "failed", error: data.error?? "提交失败，请重试"}, "none"); return;}
 intent.accept();
 if (data.mode === "mock") {
   const used = readQuotaUsed() + 1;
-  try { localStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used})); } catch { setSaveWarn(true); }
+  try { safeStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used})); } catch { setSaveWarn(true); }
   setQuotaUsed(used);
 }
 updateNode(node.id, { taskId: data.id, status: "processing", progress: 0}, "none");
-} catch { updateNode(node.id, { status: "failed", error: "网络出错，请重试"}, "none");}
+} catch (error) { updateNode(node.id, { status: "failed", error: error instanceof Error && error.message === upgradeMessage ? upgradeMessage : "网络出错，请先核对历史记录"}, "none");}
 }
 
 function aiCreate() {
@@ -833,7 +853,7 @@ aria-label="项目名"
 
 <div className="z-20 flex shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-950 px-3 py-1 text-xs text-slate-300">
   <span className="min-w-0 flex-1 break-words" role="status">
-    {syncStatus}{saveWarn ? " · 本地保存失败，请导出 JSON" : localSaved ? " · 已存本机" : ""}
+    {syncStatus}{saveWarn ? " · 未存本机，请导出 JSON" : localSaved ? " · 已存本机" : ""}
   </span>
   {syncRetry && <button type="button" className="min-h-11 shrink-0 px-2 text-blue-300"
     onClick={() => void replica.current?.retry()}>重试同步</button>}
@@ -1139,7 +1159,7 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 {stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id) && <p className="text-xs text-sky-300">{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id)}</p>}
 </div>
 <button type="button" disabled={node.data.status === "processing"}
-onClick={() => void generateImage(node)}
+onClick={() => void submitNode(node, () => generateImage(node))}
 className="min-h-12 w-full rounded-xl bg-sky-500 py-2.5 text-[15px] font-semibold text-white hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-400">
 {node.data.status === "processing"? "出图中…": "生成图片 · EVA · 按所选模型扣费"}
 </button>
@@ -1281,7 +1301,7 @@ r.readAsDataURL(f);
 <footer className="border-t border-slate-700 p-3">
 <button type="button"
 disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true}
-onClick={() => void generateVideo(node)}
+onClick={() => void submitNode(node, () => generateVideo(node))}
 className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
 {ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
 </button>

@@ -7,10 +7,11 @@
 //      CC0 公开示例视频（公开地址），页面上会明确标注，不是 AI 生成的。
 
 "use client";
+import { secureUUID, withDeadline, upgradeMessage, requirePaymentCrypto, videoBatch } from "@/lib/generation-client";
+import { safeStorage } from "@/lib/browser-compat";
 import { modelLimit, stabilityNote } from "@/lib/model-limits";
 
 import { VideoFrameGate } from "@/lib/video-frame-gate";
-import { videoBatch } from "@/lib/generation-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CAMERA_MOTIONS,
@@ -88,7 +89,7 @@ function todayStr(): string {
 
 function readQuotaUsed(): number {
   try {
-    const raw = localStorage.getItem(QUOTA_KEY);
+    const raw = safeStorage.getItem(QUOTA_KEY);
     if (!raw) return 0;
     const parsed = JSON.parse(raw) as { date?: string; used?: number };
     return parsed.date === todayStr() ? (parsed.used ?? 0) : 0;
@@ -99,7 +100,7 @@ function readQuotaUsed(): number {
 
 function readHistory(): HistoryItem[] {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY);
+    const raw = safeStorage.getItem(HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as HistoryItem[]) : [];
@@ -274,12 +275,27 @@ export default function Home() {
     } catch { /* 网络抖动保留现有列表 */ }
   }, [setHistory]);
 
+  const [authResolved, setAuthResolved] = useState(false);
+  const accountEpoch = useRef(0);
   const handleAuthChange = useCallback((next: AuthUserInfo | null) => {
     if (userRef.current?.id !== next?.id) {
       ++historyRead.current;
+      ++accountEpoch.current;
+      batch.current?.stop();
+      setGenerating(false);
+      setTaskId(null);
+      setVideoUrl(null);
+      setStatus(null);
+      setBatchLabel("");
+      if (userRef.current) {
+        frames.current.cancel("first"); frames.current.cancel("last");
+        setImageFile(null); setLastImageFile(null);
+        setPreview(null); setLastPreview(null); setPreparing(false);
+      }
       setHistory([]);
       setLightbox(null);
     }
+    setAuthResolved(true);
     setUser(next);
     userRef.current = next;
     if (next) {
@@ -287,60 +303,45 @@ export default function Home() {
     } else {
       setHistory(readHistory());
     }
-  }, [loadCloudHistory, setHistory, setUser]);
+  }, [loadCloudHistory, setHistory, setUser, setGenerating]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // 提示词草稿保护：按账号存 localStorage，刷新/切页/切账号后恢复
   // 各自草稿；生成成功不清草稿，只有用户点「清空提示词」才清。
   // 带 ?prompt= 打开时以链接提示词为准，并存为当前账号草稿。
   const draftUserId = user?.id ?? null;
-  const draftLoadedForRef = useRef<string | null | undefined>(undefined);
-  const urlPromptRef = useRef(
-    typeof window === "undefined"
-      ? ""
-      : (new URLSearchParams(window.location.search).get("prompt") ?? ""),
-  );
-  const promptRef = useRef(prompt);
-  useEffect(() => { promptRef.current = prompt; }, [prompt]);
+  const [loadedOwner, setLoadedOwner] = useState<string | null | undefined>();
+  const urlPrompt = useRef(prompt);
   useEffect(() => {
-    if (draftLoadedForRef.current === draftUserId) return;
-    const first = draftLoadedForRef.current === undefined;
-    draftLoadedForRef.current = draftUserId;
-    if (urlPromptRef.current) {
-      const keepUrlPrompt =
-        first || !readVideoPromptDraft(localStorage, draftUserId);
-      if (keepUrlPrompt) {
-        if (!first) urlPromptRef.current = "";
-        return;
-      }
-      urlPromptRef.current = "";
-    }
-    setPrompt(readVideoPromptDraft(localStorage, draftUserId));
-  }, [draftUserId]);
+    if (loadedOwner === draftUserId || (!authResolved && urlPrompt.current)) return;
+    const initial = urlPrompt.current || readVideoPromptDraft(safeStorage, draftUserId);
+    urlPrompt.current = "";
+    setPrompt(initial);
+    setLoadedOwner(draftUserId);
+  }, [loadedOwner, draftUserId, authResolved]);
+
+  const pendingDraft = useRef<(() => void) | null>(null);
+  useEffect(() => () => { pendingDraft.current?.(); }, [draftUserId]);
   useEffect(() => {
-    if (draftLoadedForRef.current !== draftUserId) return;
-    const t = setTimeout(
-      () => writeVideoPromptDraft(localStorage, draftUserId, prompt),
-      300,
-    );
-    return () => clearTimeout(t);
-  }, [prompt, draftUserId]);
-  useEffect(() => {
+    if (loadedOwner !== draftUserId) return;
     const flush = () => {
-      if (draftLoadedForRef.current !== undefined) {
-        writeVideoPromptDraft(
-          localStorage,
-          draftLoadedForRef.current,
-          promptRef.current,
-        );
-      }
+      if (pendingDraft.current !== flush) return;
+      pendingDraft.current = null;
+      writeVideoPromptDraft(safeStorage, draftUserId, prompt);
     };
+    pendingDraft.current = flush;
+    const timer = setTimeout(flush, 300);
     window.addEventListener("pagehide", flush);
-    return () => window.removeEventListener("pagehide", flush);
-  }, []);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [loadedOwner, draftUserId, prompt]);
+
   function clearPromptDraft() {
+    pendingDraft.current = null;
     setPrompt("");
-    clearVideoPromptDraft(localStorage, draftUserId);
+    clearVideoPromptDraft(safeStorage, draftUserId);
     document.getElementById("prompt-input")?.focus();
   }
 
@@ -414,6 +415,7 @@ export default function Home() {
   // immediate check when the tab becomes visible again.
   useEffect(() => {
     if (!taskId || !generating) return;
+    const epoch = accountEpoch.current;
     let stopped = false;
     let checking = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -434,9 +436,9 @@ export default function Home() {
           createdAt?: string;
           stageText?: string;
         };
-        if (stopped) return;
+        if (stopped || epoch !== accountEpoch.current) return;
         if((taskId.startsWith("hw-")||taskId.startsWith("xp-")||taskId.startsWith("eva-")) && (data.status==="completed" || data.status==="failed"))
-          void fetch("/api/auth/me").then(r=>r.json()).then(d=>handleAuthChange(d.user)).catch(()=>{});
+          void fetch("/api/auth/me").then(r=>r.json()).then(d=>{ if (epoch === accountEpoch.current && d.user?.id === userRef.current?.id) handleAuthChange(d.user); }).catch(()=>{});
         if(data.status==="unknown"){
           batch.current?.stop();
           setStatus("unknown");setGenerating(false);setError("提交异常待核账，积分仍冻结，请勿重复提交");return;
@@ -462,7 +464,7 @@ export default function Home() {
             } else {
               setHistory((old) => {
                 const next = [item, ...old].slice(0, 10);
-                localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+                safeStorage.setItem(HISTORY_KEY, JSON.stringify(next));
                 return next;
               });
             }
@@ -543,6 +545,8 @@ export default function Home() {
     setProgress(0);
     setTaskId(null);
     setStatus("queued");
+    try { requirePaymentCrypto(); } catch { setStatus(null); setError(upgradeMessage); return; }
+    const epoch = accountEpoch.current;
     setGenerating(true);
 
     const cameraSuffix =
@@ -578,14 +582,18 @@ export default function Home() {
       setTaskId(null); setVideoUrl(null); setProgress(0); setStatus("queued");
       try {
         if (owner !== userRef.current?.id) throw Error("account changed");
-        const key = (index === first && retry) ? retry.key : crypto.randomUUID();
+        const key = (index === first && retry) ? retry.key : secureUUID();
         pendingVideo.current = { key, index, count, owner };
         const form = buildForm();
         if (owner) form.set("expectedUserId", owner);
-        const res = await fetch("/api/generate", { method: "POST", body: form,
-          headers:{"Idempotency-Key":key}, signal: AbortSignal.timeout(60000) });
-        const data = (await res.json()) as { id?: string; error?: string; mode?: string };
-        if (res.status < 500 && (data.id || !res.ok)) pendingVideo.current = null;
+        const { res, data } = await withDeadline(60000, undefined, async signal => {
+          const res = await fetch("/api/generate", { method: "POST", body: form,
+            headers:{"Idempotency-Key":key}, signal });
+          const data = (await res.json()) as { id?: string; error?: string; mode?: string };
+          return { res, data };
+        });
+        if (epoch !== accountEpoch.current) return null;
+        if (data.id || (!res.ok && res.status < 500 && res.status !== 409)) pendingVideo.current = null;
         if (!res.ok || !data.id) {
           setGenerating(false); setStatus(null);
           setError(`第 ${index} 条提交失败，后续已停止：${data.error ?? "请检查历史记录"}`);
@@ -593,12 +601,13 @@ export default function Home() {
         }
         if (data.mode === "mock") {
           const used = readQuotaUsed() + 1;
-          localStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used }));
+          safeStorage.setItem(QUOTA_KEY, JSON.stringify({ date: todayStr(), used }));
           setQuotaUsed(used);
         }
         setTaskId(data.id);
         return data.id;
       } catch {
+        if (epoch !== accountEpoch.current) return null;
         setGenerating(false); setStatus(null);
         setError(`第 ${index} 条提交结果待确认，后续已停止，请先查看历史记录`);
         return null;
@@ -663,7 +672,8 @@ export default function Home() {
               const res=await fetch("/api/credits",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
               const data=await res.json();
               if(!res.ok) return setToast({msg:data.error,kind:"error"});
-              handleAuthChange((await (await fetch("/api/auth/me")).json()).user);
+              const refreshed = (await (await fetch("/api/auth/me")).json()).user;
+              if (refreshed?.id === user.id && userRef.current?.id === user.id) handleAuthChange(refreshed);
               setToast({msg:"兑换已确认",kind:"info"});
             } catch {setToast({msg:"请用相同兑换码重试",kind:"error"});}
           }}>兑换</button>}
@@ -1139,7 +1149,7 @@ export default function Home() {
           <div className="mb-3 flex items-center justify-between">
             <h2 id="my-projects" className="scroll-mt-20 text-lg font-semibold">{user ? "我的项目 · 生成记录（云端保存）" : "我的项目 · 最近生成（本浏览器）"}</h2>
             {!user && history.length > 0 && (
-              <button type="button" onClick={() => { setHistory([]); localStorage.removeItem(HISTORY_KEY); }} className="text-xs text-[#A9BCD6] hover:text-red-300">清空记录</button>
+              <button type="button" onClick={() => { setHistory([]); safeStorage.removeItem(HISTORY_KEY); }} className="text-xs text-[#A9BCD6] hover:text-red-300">清空记录</button>
             )}
           </div>
           {history.length === 0 ? (
@@ -1165,10 +1175,10 @@ export default function Home() {
                       if (!window.confirm("删除这条生成记录？视频将一并删除，不可恢复。")) return;
                       if (user) {
                         const r = await fetch(`/api/history?id=${encodeURIComponent(item.id)}`, { method: "DELETE" }).catch(() => null);
-                        if (!r?.ok) return;
+                        if (!r?.ok || userRef.current?.id !== user.id) return;
                         setHistory((old) => old.filter((h) => h.id !== item.id));
                       } else {
-                        setHistory((old) => { const next = old.filter((h) => h.id !== item.id); localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; });
+                        setHistory((old) => { const next = old.filter((h) => h.id !== item.id); safeStorage.setItem(HISTORY_KEY, JSON.stringify(next)); return next; });
                       }
                     }} className="inline-flex min-h-11 items-center rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-red-500/40">删除</button>
                   </div>

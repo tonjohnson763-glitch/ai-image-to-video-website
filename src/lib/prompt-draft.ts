@@ -1,5 +1,6 @@
 // 视频页提示词草稿：按账号存 localStorage，刷新/切页后恢复。
 // 生成成功不清草稿，只有用户点「清空提示词」或删空文本才清。
+import type { SaveResult } from "./browser-compat.ts";
 import { userStorageKey } from "./user-storage.ts";
 
 export const VIDEO_PROMPT_DRAFT_KEY = "i2v-video-prompt-draft";
@@ -7,8 +8,8 @@ export const VIDEO_PROMPT_DRAFT_MAX = 5000;
 
 export interface DraftStorage {
   getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
+  setItem(key: string, value: string): SaveResult | void;
+  removeItem(key: string): SaveResult | void;
 }
 
 export function videoPromptDraftKey(userId: string | null | undefined): string {
@@ -34,28 +35,22 @@ export function writeVideoPromptDraft(
   storage: DraftStorage,
   userId: string | null | undefined,
   text: string,
-): void {
+): SaveResult {
+  if (!text) return clearVideoPromptDraft(storage, userId);
   try {
-    if (!text) {
-      storage.removeItem(videoPromptDraftKey(userId));
-    } else {
-      storage.setItem(
-        videoPromptDraftKey(userId),
-        text.slice(0, VIDEO_PROMPT_DRAFT_MAX),
-      );
-    }
+    return storage.setItem(videoPromptDraftKey(userId), text.slice(0, VIDEO_PROMPT_DRAFT_MAX)) ?? "persistent";
   } catch {
-    // 存储满/被禁用时静默失败，不阻断输入与生成。
+    return "failed";
   }
 }
 
 export function clearVideoPromptDraft(
   storage: DraftStorage,
   userId: string | null | undefined,
-): void {
+): SaveResult {
   try {
-    storage.removeItem(videoPromptDraftKey(userId));
+    return storage.removeItem(videoPromptDraftKey(userId)) ?? "persistent";
   } catch {
-    // 同上，静默失败。
+    return "failed";
   }
 }
