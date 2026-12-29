@@ -43,7 +43,7 @@ function OwnedLanguage({ user, setUser }: {
   const userId = user?.id ?? null;
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeId, setActiveId] = useState<string>("");
-  const [modelId, setModelId] = useState(EVA_LLM_PUBLIC.find((m) => m.available)?.id ?? EVA_LLM_PUBLIC[0]?.id ?? "");
+  const [modelId, setModelId] = useState(EVA_LLM_PUBLIC.find((m) => m.id === "eva-llm-grok-4.6" && m.available)?.id ?? EVA_LLM_PUBLIC.find((m) => m.available)?.id ?? EVA_LLM_PUBLIC[0]?.id ?? "");
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
   const [input, setInput] = useState("");
