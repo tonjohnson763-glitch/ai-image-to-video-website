@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RequestKeys, submitImage } from "@/lib/generation-client";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import { formatCredits } from "@/lib/credits";
-import { modelLimit } from "@/lib/model-limits";
+import { modelLimit, stabilityNote } from "@/lib/model-limits";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
@@ -525,6 +525,7 @@ export default function ImagePage() {
                 setError(null);
               }}
             />
+            {stabilityNote(evaId) && <p className="mt-2 text-xs text-sky-300">{stabilityNote(evaId)}</p>}
             <div className="mt-3 flex items-center justify-between">
               <h2 className="text-sm font-medium">画面比例</h2>
               <button

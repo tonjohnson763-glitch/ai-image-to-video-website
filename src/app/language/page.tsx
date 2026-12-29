@@ -126,6 +126,7 @@ export default function LanguagePage() {
   }
   function pickModel(id: string) {
     setModelId(id); setRecent((r) => touchRecent(r, id)); setModelMenu(false);
+    setQuery(""); setFamily("全部");
   }
   async function copyText(text: string, mark: string) {
     try { await navigator.clipboard.writeText(text); setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); } catch { /* ignore */ }
@@ -230,18 +231,23 @@ export default function LanguagePage() {
     </div>
   );
   const modelPanel = (
-    <div className="flex max-h-[70vh] flex-col">
+    <div className="flex max-h-[70dvh] flex-col overflow-y-auto">
       <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
         className="mb-2 min-h-11 w-full rounded-xl border border-[#334764] bg-[#0E192B] px-3 text-sm text-[#EFF4FF] outline-none focus:border-[#9FC7FF]" />
       <div className="mb-2 flex flex-wrap gap-1.5">{families.map((f) => (
         <button key={f} type="button" onClick={() => setFamily(f)}
           className={`min-h-11 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#9FC7FF] text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{f}</button>))}</div>
+      <div className="flex min-h-11 shrink-0 items-center justify-between px-2 text-xs text-[#9FACBF]">
+        <span role="status">匹配 {filtered.length} / 共 {EVA_LLM_PUBLIC.length} 个模型</span>
+        <button type="button" className="min-h-11 px-2 text-blue-300 disabled:text-slate-500"
+          disabled={!query && family === "全部"} onClick={() => { setQuery(""); setFamily("全部"); }}>清空筛选</button>
+      </div>
       <div className="overflow-y-auto pr-1">
-        {!query && favorites.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">收藏</p>
+        {!query.trim() && family === "全部" && favorites.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">收藏</p>
           {favorites.map(byId).filter(Boolean).map((m) => modelRow(m!))}</>}
-        {!query && recent.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">最近使用</p>
+        {!query.trim() && family === "全部" && recent.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">最近使用</p>
           {recent.map(byId).filter(Boolean).map((m) => modelRow(m!))}</>}
-        <p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">全部模型（{EVA_LLM_PUBLIC.length}）</p>
+        <p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">{query.trim() || family !== "全部" ? "搜索结果" : "全部模型"}</p>
         {filtered.map(modelRow)}
         {filtered.length === 0 && <p className="px-3 py-4 text-sm text-[#9FACBF]">没有匹配的模型</p>}
       </div>
@@ -277,7 +283,9 @@ export default function LanguagePage() {
   );
   const composer = (
     <div className="relative w-full">
-      {modelMenu && <div className="lang-menu fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border border-[#334764] bg-[#0E192B] p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl md:absolute md:inset-x-auto md:bottom-full md:left-0 md:mb-2 md:w-[420px] md:max-w-full md:rounded-2xl md:pb-3">
+      {modelMenu && <div className={`lang-menu fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border border-[#334764] bg-[#0E192B] p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl md:w-[420px] md:max-w-full md:rounded-2xl md:pb-3 ${msgs.length
+        ? "md:absolute md:inset-x-auto md:bottom-full md:left-0 md:mb-2"
+        : "md:mx-auto md:bottom-auto md:top-1/2 md:-translate-y-1/2"}`}>
         {modelPanel}</div>}
       <div className="rounded-[24px] border border-[#334764] bg-[#152237] p-2 shadow-lg transition focus-within:border-[#9FC7FF]">
         <textarea ref={inputRef} value={input} maxLength={4000} rows={1}

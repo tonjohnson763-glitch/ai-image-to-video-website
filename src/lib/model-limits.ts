@@ -164,4 +164,19 @@ export const MODEL_LIMITS: Record<string,string> = {
  "eva-wan3-0-video": "2-30秒 · 480P/720P/1080P · 提示词≤5000字(本站) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 参考合计≤30 · 支持首尾帧",
  "eva-wan3-0-video-prime": "2-30秒 · 480P/720P/1080P · 提示词≤5000字(本站) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 参考合计≤30 · 支持首尾帧",
 };
-export function modelLimit(id: string): string { return MODEL_LIMITS[id] ?? ""; }
+export function modelLimit(id: string, firstLast?: boolean): string {
+  const limits = MODEL_LIMITS[id] ?? "";
+  if (firstLast === undefined) return limits;
+  const current = limits.split(" · ").filter((part) => !/^(参考|支持首尾帧)/.test(part));
+  current.push(firstLast ? "本站可上传首帧、尾帧各 1 张" : "本站仅可上传 1 张参考图");
+  return current.join(" · ");
+}
+
+// Advisory only. Admission and billing continue to use the catalog.
+export function stabilityNote(id: string): string {
+  if (/^eva-(?:req-)?h3-/.test(id))
+    return "H3 系列曾出现参数提交失败，近期上游稳定性待确认。";
+  if (/^eva-img-(?:doubao-)?seedream-/.test(id))
+    return "Seedream 系列曾有部分线路不可用，近期上游稳定性待确认。";
+  return "";
+}

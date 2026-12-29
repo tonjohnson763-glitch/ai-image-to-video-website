@@ -91,7 +91,7 @@ test("01 image page unlocks after HTTP failures, network errors and successful r
   }
   const deps={"react/jsx-runtime":{jsx,jsxs:jsx},react:{useState,useRef:v=>useState({current:v})[0],useCallback:f=>f,useEffect:()=>{}},
     "@/lib/generation-client":client,"@/lib/eva-public-catalog":{EVA_IMAGE_PUBLIC:[{id:img.model,name:"mock",family:"mock",available:true,priceKnown:true,creditsPerImage:1}]},
-    "@/lib/shop":{CREDIT_SHOP_URL:"/buy"},"@/lib/model-limits":{modelLimit:()=>"提示词≤5000字(本站)"},
+    "@/lib/shop":{CREDIT_SHOP_URL:"/buy"},"@/lib/model-limits":{modelLimit:()=>"提示词≤5000字(本站)",stabilityNote:()=>""},
     "@/lib/credits":{formatCredits:v=>String(v)},"@/lib/user-storage":{userStorageKey:(k,u)=>k+":"+(u??"guest")},
     "@/components/AuthBar":{default:()=>null,openAuth:()=>{}},"@/components/Lightbox":{default:()=>null}};
   const mod={};

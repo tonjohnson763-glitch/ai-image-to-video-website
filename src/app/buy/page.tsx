@@ -34,6 +34,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 export default function BuyPage() {
   const [user, setUser] = useState<{ email: string; emailVerified: boolean } | null>(null);
+  const [salesOpen, setSalesOpen] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,6 +51,7 @@ export default function BuyPage() {
       .then((r) => r.json())
       .then((d) => {
         setUser(d.user ?? null);
+        setSalesOpen(d.manualPaymentEnabled === true);
         if (d.user) void loadOrders();
       })
       .catch(() => {});
@@ -65,6 +67,7 @@ export default function BuyPage() {
         body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => null);
+      if (data?.code === "PURCHASE_CLOSED") setSalesOpen(false);
       if (!res.ok) setMsg(data?.error ?? "操作失败，请重试");
       await loadOrders();
       return res.ok ? data : null;
@@ -77,6 +80,7 @@ export default function BuyPage() {
   };
 
   const buy = async (packageId: string) => {
+    if (!salesOpen) return;
     requestIds.current[packageId] ??= crypto.randomUUID();
     const data = await post("/api/buy/orders", {
       packageId,
@@ -95,42 +99,45 @@ export default function BuyPage() {
         <h1 className="mt-4 text-2xl font-bold">购买积分</h1>
         <p className="mt-2 text-sm text-[#5B7A9D]">1 元 = 10 积分，积分用于视频、图片、语言生成，长期有效。</p>
 
+        {!salesOpen && <p role="status" className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          积分购买暂未开放，请勿付款。已有订单仍可登录后提交核实或兑换积分。
+        </p>}
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
           {TIERS.map((t) => (
             <div key={t.packageId} className="rounded-2xl border border-[#D8E6F5] bg-white p-5 text-center shadow-sm">
               <div className="text-xl font-bold text-blue-600">{t.credits} 积分</div>
               <div className="mt-1 text-sm text-[#5B7A9D]">{t.price}</div>
-              <div className="mt-1 text-xs text-[#5B7A9D]">{t.note}</div>
+              <div className="mt-1 text-xs text-[#5B7A9D]">{salesOpen ? t.note : "暂不接受新订单"}</div>
               <button
-                disabled={!t.open || busy || !user || !user.emailVerified}
+                disabled={!salesOpen || !t.open || busy || !user || !user.emailVerified}
                 onClick={() => void buy(t.packageId)}
                 className="mt-3 min-h-11 w-full rounded-xl bg-blue-500 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
-                {t.open ? "选择购买" : "暂未开放"}
+                {salesOpen && t.open ? "选择购买" : "暂未开放"}
               </button>
             </div>
           ))}
         </div>
 
-        {!user && (
+        {salesOpen && !user && (
           <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">
             请先回首页登录并验证邮箱，再购买积分。
           </p>
         )}
-        {user && !user.emailVerified && (
+        {salesOpen && user && !user.emailVerified && (
           <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">
             邮箱尚未验证，验证后才能购买。
           </p>
         )}
         {msg && <p className="mt-4 text-sm text-blue-600">{msg}</p>}
 
-        <div className="mt-6 rounded-2xl border border-[#D8E6F5] bg-white p-5 shadow-sm">
+        {salesOpen && <div className="mt-6 rounded-2xl border border-[#D8E6F5] bg-white p-5 shadow-sm">
           <p className="font-medium">收款码待上线，请联系管理员确认收款方式</p>
           <p className="mt-2 text-sm leading-6 text-[#5B7A9D]">
             下单后按管理员确认的方式付款，付款时备注订单号；付完在本页点「我已付款，提交核实」填交易流水尾号。
             管理员核对官方账单到账后发码，积分在本页一键兑换到账。付款后凭兑换码也可回首页兑换。
           </p>
-        </div>
+        </div>}
 
         {orders.length > 0 && (
           <div className="mt-6 space-y-3">

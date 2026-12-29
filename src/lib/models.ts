@@ -136,3 +136,20 @@ export interface ImageModel { id:string; name:string; desc:string; credits:numbe
 // 图片页只保留 EVA 生图模型（27 个，见 eva-public-catalog）；
 // MJ Relax/Fast 两项已取消，不再展示。
 export const IMAGE_MODELS: ImageModel[] = [];
+
+// Compare only this model's selectable tiers. Some non-EVA resolution
+// buttons switch to a different product with its own price.
+export function videoStartingPrice(m: VideoModel): string {
+  if (m.unavailable) return "暂不可用";
+  if (m.provider !== "eva") return `${m.credits5s}积分/次`;
+  const seconds = Math.max(2, m.minDuration);
+  const tiers = (m.resolutions ?? []).filter((r) => RESOLUTION_TIERS.includes(r));
+  if (!tiers.length || seconds > Math.min(60, m.maxDurationSec)) return "暂无可用规格";
+  const min = Math.min(...tiers.map((r) => videoCredits(m.id, seconds, r)));
+  return `${min}积分/条起${m.billing === "second" ? `（${seconds}秒）` : ""}`;
+}
+
+export function batchPrice(unit: number, count: number) {
+  const total = Math.round(unit * count * 10) / 10;
+  return { total, label: `单价 ${unit} 积分 × ${count} 条，合计 ${total} 积分` };
+}

@@ -8,12 +8,13 @@
 
 "use client";
 
+import { stabilityNote } from "@/lib/model-limits";
 import { canvasReplica, SyncFailure, type Remote } from "@/lib/canvas-replica";
 import { RequestKeys } from "@/lib/generation-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, billingModeOf, modelsForBilling, type BillingMode} from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, videoStartingPrice, billingModeOf, modelsForBilling, type BillingMode} from "@/lib/models";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
@@ -61,7 +62,7 @@ interface Viewport { x: number; y: number; k: number}
 interface CanvasState { nodes: CNode[]; edges: CEdge[]; viewport: Viewport; projectName?: string}
 
 const KIND_LABEL: Record<NodeKind, string> = {
-text: "文本", script: "脚本", image: "图片", video: "视频", audio: "音频",
+text: "文本", script: "脚本", image: "图片", video: "视频", audio: "音频素材",
 };
 const KIND_ICON: Record<NodeKind, string> = {
 text: "▤", script: "✎", image: "▦", video: "▶", audio: "♪",
@@ -124,8 +125,8 @@ interface HistoryItem { id: string; prompt: string; videoUrl: string | null; cre
 interface HotPrompt { title?: string; prompt?: string; category?: string; author?: string; sourceUrl?: string }
 
 export default function CanvasPage() {
-const [state, setState] = useState<CanvasState>(() =>
-typeof window === "undefined"? emptyState(): loadState(null));
+// Restore the owner-specific draft in the existing effect after hydration.
+const [state, setState] = useState<CanvasState>(emptyState);
 const [selected, setSelected] = useState<string | null>(null);
 const [pendingFrom, setPendingFrom] = useState<string | null>(null);
 const [providers, setProviders] = useState<Record<string, boolean>>({});
@@ -246,19 +247,16 @@ useEffect(() => {
   loadedForRef.current = userId;
   historyRef.current.clear();
   if (debounceRef.current) { clearTimeout(debounceRef.current.timer); debounceRef.current = null; }
-  bumpHist();
-  setSelected(null); setPendingFrom(null); setMenu(null);
-  setSyncConflict(null); setSyncRetry(false); setSaveWarn(false); setLocalSaved(false);
   const key = userStorageKey(CANVAS_KEY, userId);
   const initial = loadState(userId);
   stateRef.current = initial;
-  setState(initial);
   let pristine = false;
+  let localHistory: HistoryItem[] = [];
   try {
     pristine = localStorage.getItem(key) === null;
     const raw = localStorage.getItem(userStorageKey(HISTORY_KEY, userId));
-    setHistory(raw ? (JSON.parse(raw) as HistoryItem[]) : []);
-  } catch { setHistory([]); }
+    localHistory = raw ? (JSON.parse(raw) as HistoryItem[]) : [];
+  } catch { localHistory = []; }
 
   // Capture the owner and immutable snapshot together; never flush A into B.
   let pending: CanvasState | undefined;
@@ -335,8 +333,17 @@ useEffect(() => {
   window.addEventListener("online", online);
   window.addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", hide);
-  if (sync) void sync.start();
-  else setSyncStatus("仅本地（登录后云同步）");
+  // Batch the storage snapshot and UI reset. A superseded owner's
+  // effect must never restore its draft or start a stale cloud read.
+  queueMicrotask(() => {
+    if (abort.signal.aborted) return;
+    setSelected(null); setPendingFrom(null); setMenu(null);
+    setSyncConflict(null); setSyncRetry(false); setSaveWarn(false); setLocalSaved(false);
+    setState(initial);
+    setHistory(localHistory);
+    if (sync) void sync.start();
+    else setSyncStatus("仅本地（登录后云同步）");
+  });
   return () => {
     sync?.close();
     abort.abort();
@@ -347,7 +354,7 @@ useEffect(() => {
     document.removeEventListener("visibilitychange", hide);
     flush();
   };
-}, [userId, bumpHist, pushHistory]);
+}, [userId, pushHistory]);
 
 useEffect(() => {
   if (loadedForRef.current === userId && stateRef.current === state) recordEdit.current?.(state);
@@ -445,8 +452,18 @@ function addNode(kind: NodeKind, at?: { x: number; y: number}, data?: NodeData):
 const c = at?? centerWorld();
 const offset = at? 0: (nodes.length % 5) * 36;
 const node: CNode = { id: uid(), kind, x: c.x + offset, y: c.y + offset, data: data?? defaultData(kind)};
+// Only the new video and the camera move. Existing world coordinates and edges stay intact.
+const el = containerRef.current;
+let nextView = viewport;
+if (kind === "video" && el) {
+  const k = Math.min(viewport.k, Math.max(0.2, (el.clientWidth - 32) / NODE_W), 1);
+  const left = Math.max(16, Math.min(node.x * k + viewport.x, el.clientWidth - NODE_W * k - 16));
+  const top = Math.max(12, (el.clientHeight - 80 - 880 * k) / 2);
+  nextView = { k, x: left - node.x * k, y: top - node.y * k };
+  setPanel(null);
+}
 pushHistory();
-setState((s) => ({...s, nodes: [...s.nodes, node]}));
+setState((s) => ({...s, viewport: nextView, nodes: [...s.nodes, node]}));
 setSelected(node.id);
 setMenu(null);
 return node.id;
@@ -661,7 +678,7 @@ const promptText = (node.data.prompt?? "").trim()
 || "";
 if (!image?.data.imageDataUrl) { updateNode(node.id, { error: "请先添加图片节点上传/生成图片，并连线到视频节点"}, "none"); return;}
 if (!promptText) { updateNode(node.id, { error: "请填写视频提示词，或连一个文本/脚本节点进来"}, "none"); return;}
-if (!anyReal && readQuotaUsed() >= DAILY_LIMIT) { updateNode(node.id, { error: `今日免费次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用）`}, "none"); return;}
+if (!anyReal && readQuotaUsed() >= DAILY_LIMIT) { updateNode(node.id, { error: `今日演示次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用）`}, "none"); return;}
 updateNode(node.id, { error: undefined, taskId: undefined, status: "queued", progress: 0, videoUrl: undefined}, "none");
 const cameraSuffix = CAMERA_MOTIONS.find((c) => c.name === node.data.camera)?.suffix?? "";
 try {
@@ -761,7 +778,7 @@ const addMenu = (at: { x: number; y: number} | null) => (
 <span className="w-5 text-center">✂</span>剪辑器
 </button>
 <button type="button" className={menuItem} onClick={() => addNode("audio", at?? undefined)}>
-<span className="w-5 text-center">{KIND_ICON.audio}</span>音频
+<span className="w-5 text-center">{KIND_ICON.audio}</span>上传音频
 </button>
 <div className="my-1.5 border-t border-slate-800" />
 <p className="px-3 pb-1 text-xs text-slate-500">添加资源</p>
@@ -796,7 +813,7 @@ aria-label="项目名"
 <button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导出项目 JSON 文件" onClick={exportProject}>导出</button>
 <button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导入项目 JSON 文件（覆盖当前画布）" onClick={() => importRef.current?.click()}>导入</button>
 <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
-<span className="hidden whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs sm:inline">⚡ 今日免费 {remaining}/{DAILY_LIMIT}</span>
+{!anyReal && Object.keys(providers).length > 0 && <span className="hidden whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs sm:inline">仅演示 · 今日剩余 {remaining}/{DAILY_LIMIT} 次</span>}
 <AuthBar user={user} onAuthChange={setUser} />
 </div>
 </header>
@@ -819,7 +836,7 @@ aria-label="项目名"
 )}
 <div className="relative flex flex-1 overflow-hidden">
 {/* 左竖排工具栏（桌面） */}
-<nav className="z-30 hidden w-16 shrink-0 flex-col items-center gap-1 border-r border-slate-800 bg-slate-900 px-1.5 py-3 md:flex">
+<nav className="z-30 hidden w-16 shrink-0 overflow-y-auto flex-col items-center gap-1 border-r border-slate-800 bg-slate-900 px-1.5 py-3 md:flex">
 <button type="button" className={toolBtn(panel === "nodes")} onClick={() => setPanel(panel === "nodes"? null: "nodes")}><span className="text-lg">⧉</span>节点列表</button>
 <button type="button" className={toolBtn(panel === "square")} onClick={() => setPanel(panel === "square"? null: "square")}><span className="text-lg">✦</span>素材广场</button>
 <button type="button" className={toolBtn(panel === "assets")} onClick={() => setPanel(panel === "assets"? null: "assets")}><span className="text-lg">▣</span>资产库</button>
@@ -832,7 +849,7 @@ aria-label="项目名"
 <div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-slate-500">
 <button type="button" aria-label="缩小" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-slate-800" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
-<button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-slate-800" onClick={() => zoomBy(1.2)}>＋</button>
+<button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-slate-800" onClick={() => zoomBy(1 / 0.8)}>＋</button>
 </div>
 </nav>
 
@@ -973,6 +990,7 @@ onClick={() => { void navigator.clipboard.writeText(`ffmpeg -ss ${trimStart} -to
 ref={containerRef}
 className="relative flex-1 touch-none overflow-hidden"
 style={{
+containerType: "size",
 backgroundImage: "radial-gradient(circle, #2a2a2a 1px, transparent 1px)",
 backgroundSize: `${24 * viewport.k}px ${24 * viewport.k}px`,
 backgroundPosition: `${viewport.x}px ${viewport.y}px`,
@@ -984,8 +1002,9 @@ onPointerUp={onBgPointerUp}
 onPointerCancel={onBgPointerUp}
 onDoubleClick={onDoubleClick}
 onWheel={(e) => {
+if ((e.target as HTMLElement).closest("[data-video-controls]")) return;
 const rect = containerRef.current?.getBoundingClientRect();
-zoomBy(e.deltaY < 0? 1.1: 0.9, e.clientX - (rect?.left?? 0), e.clientY - (rect?.top?? 0));
+zoomBy(e.deltaY < 0? 1 / 0.9: 0.9, e.clientX - (rect?.left?? 0), e.clientY - (rect?.top?? 0));
 }}
 >
 <div className="absolute left-0 top-0 origin-top-left"
@@ -1027,7 +1046,11 @@ onPointerCancel={() => { dragRef.current = null;}}>
 <button type="button" className="min-h-11 rounded-lg px-3 text-sm hover:bg-red-500/40 active:scale-95" onClick={() => deleteNode(node.id)}>删除</button>
 </span>
 </div>
-<div className="space-y-3 p-3">
+<div className="space-y-3 p-3" data-video-controls={node.kind === "video" || undefined}
+style={node.kind === "video" ? {
+  maxHeight: `max(124px, calc((100cqh - 100px) / ${viewport.k} - 64px))`,
+  overflowY: "auto", overscrollBehavior: "contain", touchAction: "pan-y",
+} : undefined}>
 {(node.kind === "text" || node.kind === "script") && (
 <>
 {node.kind === "script" && (
@@ -1099,6 +1122,7 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 <option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "已开放"}</option>
 ))}
 </select>
+{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id) && <p className="text-xs text-sky-300">{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id)}</p>}
 </div>
 <button type="button" disabled={node.data.status === "processing"}
 onClick={() => void generateImage(node)}
@@ -1152,23 +1176,24 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
 <optgroup label="玄枢 / HappyWan（按次）">
 {VIDEO_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {m.credits5s}积分/次</option>
+<option key={m.id} value={m.id}>{m.name} · {videoStartingPrice(m)}</option>
 ))}
 </optgroup>
 <optgroup label="EVA API 按次（已开放）">
 {EVA_REQUEST_MODELS.map((m) => (
-<option key={m.id} value={m.id} disabled={m.unavailable}>{m.name} · {m.unavailable? "暂不可用": `${m.credits5s}积分/条起`}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable}>{m.name} · {videoStartingPrice(m)}</option>
 ))}
 </optgroup>
 </>)}
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "second" && (
 <optgroup label="EVA API 按秒（已开放）">
 {EVA_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · 约{m.credits5s}积分/5秒</option>
+<option key={m.id} value={m.id}>{m.name} · {videoStartingPrice(m)}</option>
 ))}
 </optgroup>
 )}
 </select>
+{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id) && <p className="text-xs text-sky-300">{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id)}</p>}
 <div className="flex flex-wrap items-center gap-1.5">
 {(() => { const m = ALL_VIDEO_MODELS.find((x) => x.id === (node.data.model?? VIDEO_MODELS[0].id)); return (<>
 {(m?.maxDurationSec?? 5) > 5 ? (<>
@@ -1209,7 +1234,7 @@ className="min-h-11 rounded-full bg-slate-800 px-3 py-1.5 text-sm outline-none" 
 <button type="button"
 disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true}
 onClick={() => void generateVideo(node)}
-className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
+className="sticky bottom-0 min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
 {ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
 </button>
 </>
@@ -1223,7 +1248,7 @@ className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semi
 <p className="truncate text-xs text-slate-400">{node.data.audioName}</p>
 </>
 ): (
-<p className="text-xs text-slate-400">上传音频作为配乐/配音参考（本地保存）。AI 生成音频筹备中。</p>
+<p className="text-xs text-slate-400">上传音频素材，仅供本地保存和试听。</p>
 )}
 <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-slate-800 py-2.5 text-center text-sm hover:bg-slate-700">
 上传音频
@@ -1264,7 +1289,7 @@ r.readAsDataURL(f);
 { label: "原创剧本", icon: "✎", kind: "script" as NodeKind},
 { label: "生成图片", icon: "▦", kind: "image" as NodeKind},
 { label: "生成视频", icon: "▶", kind: "video" as NodeKind},
-{ label: "生成音频", icon: "♪", kind: "audio" as NodeKind},
+{ label: "上传音频", icon: "♪", kind: "audio" as NodeKind},
 ].map((c) => (
 <button key={c.label} type="button" onClick={() => addNode(c.kind)}
 className="flex h-24 flex-col items-center justify-center gap-2 rounded-2xl active:scale-[0.98] sm:h-28 border border-slate-700 bg-slate-800/80 text-sm hover:border-indigo-400 hover:bg-slate-800">
@@ -1292,7 +1317,7 @@ className="absolute bottom-3 right-3 z-30 flex h-14 w-14 items-center justify-ce
 <div data-ui className="absolute bottom-3 left-3 z-30 flex items-center gap-1 rounded-full bg-slate-900/90 px-2 py-1 text-xs md:hidden">
 <button type="button" aria-label="缩小" className="flex h-11 w-11 items-center justify-center" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
-<button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center" onClick={() => zoomBy(1.2)}>＋</button>
+<button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center" onClick={() => zoomBy(1 / 0.8)}>＋</button>
 <button type="button" className="min-h-11 px-2" onClick={fitView}>适应</button>
 <button type="button" aria-label="撤销" className="flex h-11 w-11 items-center justify-center text-base disabled:opacity-35" disabled={!canUndo} onClick={undoCanvas}>↩</button>
 <button type="button" aria-label="重做" className="flex h-11 w-11 items-center justify-center text-base disabled:opacity-35" disabled={!canRedo} onClick={redoCanvas}>↪</button>

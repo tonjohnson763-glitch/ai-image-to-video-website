@@ -15,8 +15,9 @@ test("PRICE01 switches open in wrangler vars (survive deploys)", () => {
 test("PRICE01 prices labelled, EVA wired into paid pipeline", () => {
   const page = read("src/app/page.tsx");
   assert.match(page, /90积分\/次 · 1080P 126 · 2K 144 · 4K 180积分\/次/);
-  assert.match(page, /积分\/5秒/);
-  assert.match(page, /积分\/条起/);
+  for (const view of [page, read("src/app/canvas/page.tsx")])
+    assert.match(view, /videoStartingPrice\(m\)/);
+  assert.match(read("src/lib/models.ts"), /积分\/条起/);
   const gen = read("src/app/api/generate/route.ts");
   assert.doesNotMatch(gen, /待真测核账后开启/);
   const paid = read("src/lib/paid.ts");

@@ -1,3 +1,4 @@
+import { manualPaymentEnabled } from "@/lib/manual-payment";
 import { privateApi } from "@/lib/private-api";
 import { disabled } from "@/lib/ownership";
 import type { NextRequest } from "next/server";
@@ -8,6 +9,9 @@ import { createOrder, listUserOrders, publicOrder } from "@/lib/purchase-orders"
 // POST /api/buy/orders：登录+邮箱已验证才可下单，幂等 requestId，
 // 金额/积分由服务端档位决定，30 分钟付款期限。
 async function handlePOST(req: NextRequest) {
+  if (!manualPaymentEnabled()) {
+    return Response.json({ code: "PURCHASE_CLOSED", error: "积分购买暂未开放" }, { status: 503 });
+  }
   const user = await getCurrentUser(req);
   const gate = requireVerified(user);
   if (gate || !user) return Response.json({ error: gate?.error }, { status: gate?.status ?? 401 });

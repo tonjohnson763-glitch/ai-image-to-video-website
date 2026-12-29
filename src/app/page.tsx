@@ -7,7 +7,7 @@
 //      CC0 公开示例视频（公开地址），页面上会明确标注，不是 AI 生成的。
 
 "use client";
-import { modelLimit } from "@/lib/model-limits";
+import { modelLimit, stabilityNote } from "@/lib/model-limits";
 
 import { VideoFrameGate } from "@/lib/video-frame-gate";
 import { videoBatch } from "@/lib/generation-client";
@@ -17,7 +17,7 @@ import {
   DEFAULT_NEGATIVE_PROMPT,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, batchPrice, videoStartingPrice, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
 import { CREDIT_SHOP_URL } from "@/lib/shop";
@@ -244,6 +244,7 @@ export default function Home() {
   const [dragOver, setDragOver] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
   const [hotPrompts, setHotPrompts] = useState<HotPrompt[]>(HOT_PROMPTS_FALLBACK);
+  const userRef = useRef<AuthUserInfo | null>(null);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const unavailableLabel = user ? "当前不可提交" : "请先登录";
   const [toast, setToast] = useState<{msg:string;kind:"info"|"error"}|null>(null);
@@ -289,7 +290,6 @@ export default function Home() {
     }
   }, [loadCloudHistory, setHistory, setUser]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const userRef = useRef<AuthUserInfo | null>(null);
 
   // 提示词草稿保护：按账号存 localStorage，刷新/切页/切账号后恢复
   // 各自草稿；生成成功不清草稿，只有用户点「清空提示词」才清。
@@ -357,12 +357,8 @@ export default function Home() {
           setModelEnabled(enabled);
           testSpecs.current = Object.fromEntries([...(d.evaModels??[]), ...(d.evaRequestModels??[])]
             .filter((m) => m.testSpec).map((m) => [m.id, m.testSpec!]));
-          // If the selected real model just became unavailable, fall back.
-          setModelId((prev) => {
-            const def = VIDEO_MODELS.find((m) => m.id === prev);
-            return def && (def.provider === "wan" || def.provider === "xpivot") && !enabled[prev]
-              ? "xpivot-seedance25-720" : prev;
-          });
+          // Readiness is keyed by ID. A late reply must not replace
+          // the user's current model or leave its previous tier selected.
         }
       })
       .catch(() => {});
@@ -384,7 +380,7 @@ export default function Home() {
     setDuration(Math.min(30, Math.max(4, item.duration || 10)));
     setAspect(item.aspect || "9:16");
     const hotModel = item.modelId && ALL_VIDEO_MODELS.some((m) => m.id === item.modelId) ? ALL_VIDEO_MODELS.find((m) => m.id === item.modelId) : undefined;
-    if (hotModel && !hotModel.unavailable) { setModelId(hotModel.id); setBillingMode(billingModeOf(hotModel.id)); setError(null); }
+    if (hotModel && !hotModel.unavailable) { pickModel(hotModel); setBillingMode(billingModeOf(hotModel.id)); setError(null); }
     else if (item.modelId) setError("该热门提示词的原模型暂不可用，请重新选择模型（不会自动换模型）");
     else setError(null);
     document
@@ -433,7 +429,7 @@ export default function Home() {
         setPreparing(frames.current.busy);
       }
     }
-  }, []);
+  }, [setError]);
 
   // SPEED-A: adaptive status polling — 8s foreground, 30s hidden,
   // immediate check when the tab becomes visible again.
@@ -536,7 +532,7 @@ export default function Home() {
         setPreparing(frames.current.busy);
       }
     }
-  }, []);
+  }, [setError]);
 
   const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
 
@@ -560,7 +556,7 @@ export default function Home() {
       return;
     }
     if (!paidMode && remaining < count) {
-      setError(`今日免费次数不足（每天 ${DAILY_LIMIT} 次，剩 ${remaining} 次），明天再来`);
+      setError(`今日演示次数不足（每天 ${DAILY_LIMIT} 次，剩 ${remaining} 次），明天再来`);
       return;
     }
     setError(null);
@@ -640,7 +636,9 @@ export default function Home() {
     : status === "failed" ? "生成失败，参数已保留，可重新生成"
     : !imageFile ? "请先上传图片" : "已就绪，点生成开始";
 
-  const totalQuote = Math.round(quote(modelId, duration, resolution) * count * 10) / 10;
+  const batchCost = batchPrice(quote(modelId, duration, resolution), count);
+  const totalQuote = batchCost.total;
+  const displayName = selectedModel?.name.replace(/(?: · | )\d+[PK]$/i, "");
   const familyFilter = billingMode === "second" ? evaFamily : evaReqFamily;
   const setFamilyFilter = billingMode === "second" ? setEvaFamily : setEvaReqFamily;
   const familyOptions = billingMode === "second"
@@ -666,12 +664,12 @@ export default function Home() {
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${mode === "mock" ? "bg-[#2563EB]/20 text-blue-300" : "bg-emerald-500/20 text-emerald-300"}`}>
             {selectedEnabled
-              ? `真实模式 · ${selectedModel?.name} · ${resolution} · ${quote(modelId, duration, resolution)}积分`
-              : <>{selectedModel?.name} · {resolution} · {unavailableLabel} · {quote(modelId, duration, resolution)}积分</>}
+              ? `真实模式 · ${displayName} · ${resolution} · ${batchCost.label}`
+              : <>{displayName} · {resolution} · {unavailableLabel} · {batchCost.label}</>}
           </span>
-          <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs text-slate-200 md:inline-flex">
-            ⚡ 今日免费 {remaining} / {DAILY_LIMIT}
-          </span>
+          {(selectedProvider === "seedance" || selectedProvider === "kling") && !selectedEnabled && (
+            <span className="text-xs text-slate-200">仅演示 · 今日剩余 {remaining} / {DAILY_LIMIT} 次</span>
+          )}
           <a href={CREDIT_SHOP_URL}
             className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-emerald-400 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300 sm:px-4">
             购买积分
@@ -722,7 +720,8 @@ export default function Home() {
               className="min-h-[84px] w-full resize-none bg-transparent p-1 text-base leading-relaxed outline-none placeholder:text-[#8FA3C0] md:text-[15px]"
             />
           </div>
-          {modelLimit(modelId) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#8FA3C0]">模型限制：{modelLimit(modelId)}</p>}
+          {modelLimit(modelId) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#8FA3C0]">模型限制：{modelLimit(modelId, flSupported)}</p>}
+          {stabilityNote(modelId) && <p className="mt-1 text-xs text-sky-300">{stabilityNote(modelId)}</p>}
           {!flSupported && lastImageFile && (
             <div className="flex items-center gap-3 text-xs text-sky-200" role="status">
               当前不提交尾帧，切回支持的模型会恢复。
@@ -772,7 +771,7 @@ export default function Home() {
           {/* 弹窗层 */}
           {openPanel === "model" && (
             <div id="video-picker" role="region" aria-label="选择视频模型"
-              className="fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:absolute lg:inset-x-auto lg:bottom-[76px] lg:left-3 lg:mx-0 lg:max-h-[70vh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
+              className="fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:bottom-auto lg:top-1/2 lg:-translate-y-1/2 lg:max-h-[70dvh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
               <div className="flex items-center gap-2 rounded-xl bg-black/30 px-3">
                 <span aria-hidden="true" className="text-slate-400">⌕</span>
                 <input value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
@@ -809,7 +808,7 @@ export default function Home() {
                     className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${m.unavailable ? "cursor-not-allowed opacity-40" : modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-100">{m.name}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {(m.resolutions ?? []).join("~")} · {billingMode === "second" ? `约${quote(m.id, 5, defaultResolution(m.id))}积分/5秒` : `${quote(m.id, 5, defaultResolution(m.id))}积分/条起`} · {m.unavailable ? "暂不可用" : modelEnabled[m.id] ? "可提交" : unavailableLabel}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
+                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {m.resolutions?.length === 1 && m.name.endsWith(m.resolutions[0]) ? "" : `${m.resolutions?.join("/") ?? ""} · `}{!m.unavailable && `${videoStartingPrice(m)} · `}{m.unavailable ? "暂不可用" : modelEnabled[m.id] ? "可提交" : unavailableLabel}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>
@@ -872,7 +871,7 @@ export default function Home() {
                     className={`min-h-11 rounded-xl py-2.5 text-sm ${count === n ? "bg-white/15 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>{n}</button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-[#8FA3C0]">逐条完成后再提交下一条，离开页面将停止后续提交。每条独立扣费，本次共 {totalQuote} 积分</p>
+              <p className="mt-2 text-xs text-[#8FA3C0]">逐条完成后再提交下一条，离开页面将停止后续提交。每条独立扣费。{batchCost.label}</p>
             </div>
           )}
           {openPanel === "duration" && (
@@ -971,13 +970,13 @@ export default function Home() {
             </div>
             <button type="button" onClick={() => togglePanel("model")} aria-expanded={openPanel === "model"}
               className="flex min-h-11 max-w-[240px] items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
-              <span aria-hidden="true">⬡</span><span className="truncate">{selectedModel?.name}</span><span className="text-sky-300">✦</span>
+              <span aria-hidden="true">⬡</span><span className="truncate">{displayName}</span><span className="text-sky-300">✦</span>
             </button>
             <button type="button" onClick={() => togglePanel("reference")} aria-expanded={openPanel === "reference"}
               className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">⛶</span>{referenceMode}
             </button>
-            <button type="button" onClick={() => togglePanel("frame")} aria-expanded={openPanel === "frame"}
+            <button type="button" aria-label="选择画幅和分辨率" onClick={() => togglePanel("frame")} aria-expanded={openPanel === "frame"}
               className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
               <span aria-hidden="true">▭</span>{aspect === "adaptive" ? "自适应" : aspect} · {resolution}<span className="text-sky-300">✦</span>
             </button>
@@ -996,8 +995,8 @@ export default function Home() {
             <button type="button" aria-label="插入参考标记" title="插入 @图片1 / 运镜 / 效果" aria-expanded={openPanel === "at"}
               onClick={() => togglePanel("at")}
               className="flex min-h-11 items-center rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">@</button>
-            <span className="ml-auto flex items-center gap-2 text-sm text-slate-200" title="本次消耗积分">
-              <span className="text-sky-300">✦</span>{totalQuote} 积分
+            <span className="ml-auto flex items-center gap-2 text-sm text-slate-200" aria-live="polite" title="本次消耗积分">
+              <span className="text-sky-300">✦</span>{batchCost.label}
               {!selectedEnabled && <span className="text-xs text-[#8FA3C0]">{unavailableLabel}</span>}
             </span>
             <button type="button" onClick={handleGenerate} aria-busy={generating || preparing} aria-label="生成视频"
@@ -1056,7 +1055,7 @@ export default function Home() {
         <aside aria-label="预览与规格" className="rounded-3xl border border-[#22304D] bg-[#0E1626] p-4 lg:sticky lg:top-20">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-semibold">{status === "completed" && videoUrl ? "生成结果" : generating ? "生成进度" : "画幅预览"}</h3>
-            <span className="min-w-0 truncate text-xs text-[#8FA3C0]">{selectedModel?.name} · {aspect === "adaptive" ? "自适应" : aspect} · {resolution} · {duration}s</span>
+            <span className="min-w-0 truncate text-xs text-[#8FA3C0]">{displayName} · {aspect === "adaptive" ? "自适应" : aspect} · {resolution} · {duration}s</span>
           </div>
           {status === "completed" && videoUrl ? (
             <div className="mt-3">
@@ -1213,7 +1212,7 @@ export default function Home() {
       <div className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 flex items-center gap-2 rounded-2xl border border-[#2A3A5C] bg-[#0F1A2E]/95 p-2 shadow-2xl backdrop-blur lg:hidden">
         <button type="button" aria-controls="video-picker" aria-label={"选择模型，" + (billingMode === "second" ? "按秒" : "按次") + selectedModel?.name}
           onClick={() => togglePanel("model")} className="min-h-11 min-w-0 flex-1 rounded-xl px-1 text-left text-sm text-slate-100">
-          <span className="block truncate">{billingMode === "second" ? "按秒" : "按次"} · {selectedModel?.name}</span>
+          <span className="block truncate">{billingMode === "second" ? "按秒" : "按次"} · {displayName}</span>
           <span className="block truncate text-xs text-[#A9BCD6]">{resolution} · {duration}s · {aspect === "adaptive" ? "自适应" : aspect}{lastImageFile ? (flSupported ? " · 首尾帧" : " · 尾帧停用") : ""}</span>
         </button>
         <button type="button" className="min-h-11 min-w-11 rounded-xl bg-white/5 text-sm"

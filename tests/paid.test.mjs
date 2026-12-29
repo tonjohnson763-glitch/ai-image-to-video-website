@@ -2077,3 +2077,18 @@ test("08/09 one transient query failure retries GET by provider id, then resumes
   assert.equal(calls.filter(([,opts])=>opts.method==="POST").length,1);
   assert.deepEqual(balances(),[425,0]);
 });
+
+test("all five paused AC routes reject before creating jobs or holds", async (t) => {
+  const { env, db, balances } = setup(t);
+  globalThis.fixture = env;
+  const { EVA_REQUEST_MODELS } = await import("../src/lib/models.ts");
+  const paused = EVA_REQUEST_MODELS.filter((m) => m.unavailable);
+  assert.equal(paused.length, 5);
+  for (const { id } of paused) {
+    const response = await generate({ model: id });
+    assert.equal(response.status, 503, id);
+    assert.equal((await response.json()).code, "EVA_MODEL_PAUSED");
+    assert.deepEqual(balances(), [500, 0]);
+    assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
+  }
+});

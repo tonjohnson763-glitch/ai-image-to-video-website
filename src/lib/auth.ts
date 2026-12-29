@@ -156,7 +156,11 @@ export function turnstileSiteKey(): string {
 export async function verifyTurnstile(req: Request, token: unknown): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
   if (!secret) return true; // 未配置不阻断，代码就绪待填密钥
-  if (typeof token !== "string" || !token) return false;
+  const reject = (reason: string) => {
+    console.warn("Turnstile rejected", reason);
+    return false;
+  };
+  if (typeof token !== "string" || !token.trim()) return reject("missing-token");
   try {
     const form = new FormData();
     form.set("secret", secret);
@@ -166,10 +170,14 @@ export async function verifyTurnstile(req: Request, token: unknown): Promise<boo
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST", body: form,
     });
-    const data = (await res.json().catch(() => ({}))) as { success?: boolean };
-    return data.success === true;
+    if (!res.ok) return reject("siteverify-http");
+    const data = await res.json() as { success?: boolean; "error-codes"?: string[] };
+    if (data.success === true) return true;
+    const known = ["timeout-or-duplicate", "invalid-input-secret", "missing-input-secret",
+      "invalid-input-response", "missing-input-response", "bad-request", "internal-error"];
+    return reject(known.find((code) => data["error-codes"]?.includes(code)) ?? "unknown");
   } catch {
-    return false;
+    return reject("siteverify-unavailable");
   }
 }
 
