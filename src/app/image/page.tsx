@@ -1,5 +1,6 @@
 "use client";
 import { upgradeMessage, RequestKeys, submitImage } from "@/lib/generation-client";
+import { FallbackDialog } from "@/components/FallbackDialog";
 import { safeStorage } from "@/lib/browser-compat";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
@@ -67,57 +68,24 @@ function ModelPicker({
   disabled: boolean;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
+  const [fallback, setFallback] = useState(false);
+  const close = () => {
+    if (fallback) setFallback(false);
+    else modal.current?.close();
+  };
   const [family, setFamily] = useState("全部");
   const [query, setQuery] = useState("");
   const models = EVA_IMAGE_PUBLIC.filter(
     (m) => (family === "全部" || family === m.family) && m.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
-  return (
-    <>
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        aria-label={`选择模型，当前 ${current?.name ?? "未选择"}`}
-        disabled={disabled}
-        onClick={() => {
-          setQuery("");
-          setFamily("全部");
-          modal.current?.showModal();
-          modal.current?.querySelector("button")?.focus();
-        }}
-        className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-slate-900 px-3 text-left hover:border-blue-400"
-      >
-        <svg
-          width="19"
-          height="19"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-          aria-hidden
-          className="shrink-0 text-blue-400"
-        >
-          <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" />
-        </svg>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{current?.name ?? "选择模型"}</span>
-        <span className="text-xs text-blue-300">切换 ▾</span>
-      </button>
-      <dialog
-        ref={modal}
-        aria-label="选择生图模型"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) modal.current?.close();
-        }}
-        className="fixed inset-0 mx-auto mt-auto mb-0 w-full max-w-lg max-h-[90dvh] rounded-t-3xl bg-[#0D1830] text-slate-100 backdrop:bg-black/65 sm:my-auto sm:rounded-2xl"
-      >
+  const panel = (
         <div className="flex max-h-[89dvh] flex-col gap-3 p-4 pb-[calc(16px+env(safe-area-inset-bottom))]">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <h2 className="font-semibold">选择模型</h2>
               <p className="truncate text-xs text-blue-300">当前使用 {current?.name}</p>
             </div>
-            <button type="button" className={tile} onClick={() => modal.current?.close()}>
+            <button type="button" className={tile} onClick={() => close()}>
               关闭
             </button>
           </div>
@@ -153,7 +121,7 @@ function ModelPicker({
                 disabled={!ready(m)}
                 onClick={() => {
                   choose(m.id);
-                  modal.current?.close();
+                  close();
                 }}
                 aria-pressed={m.id === current?.id}
                 className="flex min-h-14 w-full items-center justify-between gap-2 rounded-xl border border-transparent bg-slate-900 p-3 text-left text-sm aria-pressed:border-blue-400 disabled:opacity-60"
@@ -169,7 +137,53 @@ function ModelPicker({
             ))}
           </div>
         </div>
+  );
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={`选择模型，当前 ${current?.name ?? "未选择"}`}
+        disabled={disabled}
+        onClick={() => {
+          setQuery("");
+          setFamily("全部");
+          const dialog = modal.current;
+          if (!dialog?.showModal || !dialog.close) { setFallback(true); return; }
+          try {
+            dialog.showModal();
+            dialog.querySelector("button")?.focus();
+          } catch { setFallback(true); }
+        }}
+        className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-slate-900 px-3 text-left hover:border-blue-400"
+      >
+        <svg
+          width="19"
+          height="19"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+          aria-hidden
+          className="shrink-0 text-blue-400"
+        >
+          <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" />
+        </svg>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{current?.name ?? "选择模型"}</span>
+        <span className="text-xs text-blue-300">切换 ▾</span>
+      </button>
+      <dialog
+        ref={modal}
+        aria-label="选择生图模型"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) modal.current?.close();
+        }}
+        className="fixed inset-0 mx-auto mt-auto mb-0 w-full max-w-lg max-h-[90dvh] rounded-t-3xl bg-[#0D1830] text-slate-100 backdrop:bg-black/65 sm:my-auto sm:rounded-2xl"
+      >
+        {fallback ? null : panel}
       </dialog>
+      {fallback && <FallbackDialog label="选择生图模型" close={close}>{panel}</FallbackDialog>}
     </>
   );
 }

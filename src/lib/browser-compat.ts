@@ -74,7 +74,7 @@ export type InAppBrowser = "wechat" | "qq" | "douyin" | null;
 export function detectInAppBrowser(ua: string): InAppBrowser {
   const s = ua.toLowerCase();
   if (s.includes("micromessenger")) return "wechat";
-  if (/\bqq\//.test(s)) return "qq";
+  if (/\b(?:qq|qqi|qqintl)\/|qzone|qqwebview/.test(s)) return "qq";
   if (s.includes("aweme") || s.includes("bytedance") || s.includes("douyin")) return "douyin";
   return null;
 }
@@ -92,7 +92,7 @@ export function splitSseBuffer(buffer: string): [string[], string] {
   return [parts.filter((p) => p.trim().length > 0), rest];
 }
 
-export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.heic,.heif";
+export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,image/heic,image/heif,.heic,.heif";
 export const AUDIO_ACCEPT = "audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/ogg,audio/webm,.mp3,.wav,.m4a,.aac,.ogg";
 
 export function supportsFetchStream(): boolean {
@@ -108,4 +108,32 @@ export function supportsFetchStream(): boolean {
     reader.releaseLock();
     return true;
   } catch { return false; }
+}
+
+// SQLite timestamps are UTC. Normalize the space separator before parsing in WebKit.
+export function formatLocalTime(value: string | number): string {
+  const normalized = typeof value === "string"
+    ? value.trim().replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d(?:\.\d+)?)$/, "$1T$2Z")
+    : value;
+  const date = new Date(normalized);
+  if (!Number.isFinite(date.getTime())) return "时间未知";
+  try {
+    return new Intl.DateTimeFormat("zh-CN", {
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    }).format(date);
+  } catch {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  }
+}
+
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    window.dispatchEvent(new CustomEvent("keylife:manual-copy", { detail: text }));
+    return false;
+  }
 }

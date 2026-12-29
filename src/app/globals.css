@@ -13,7 +13,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   /* 系统字体，不依赖 Google Fonts（见 layout.tsx 的注释） */
-  --font-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", Arial, Helvetica, sans-serif;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
@@ -32,7 +32,7 @@ img, video { max-width: 100%; }
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", Arial, Helvetica, sans-serif;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", Arial, sans-serif;
 }
 
 /* GPT 动效方案：按钮悬停上浮、按压缩小、涟漪、切页淡入、导航指示 */
@@ -235,3 +235,6 @@ body:has(> .language-page, > .canvas-page) { padding-bottom: 0; }
   .language-picker { bottom: auto; top: calc(var(--visible-top) + var(--visible-height) * .5); }
   .language-picker.md\:absolute { top: auto; bottom: 100%; left: 0; right: auto; }
 }
+
+/* Webviews without HTMLDialogElement treat dialog as an ordinary element. */
+dialog:not([open]) { display: none; }

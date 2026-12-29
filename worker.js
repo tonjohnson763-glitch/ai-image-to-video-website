@@ -28,7 +28,20 @@ const worker = {
       );
     const response = await app.fetch(request, env, ctx);
     if (!url.pathname.startsWith("/api/")) return response;
-    const privateResponse = new Response(response.body, response);
+    let body = response.body;
+    // Workers derive Content-Length from the stream, ignoring a manually set
+    // header. Restore the exact partial length after OpenNext wraps the body.
+    if (body && response.status === 206 && response.headers.get("content-type") === "video/mp4"
+        && typeof globalThis.FixedLengthStream === "function") {
+      const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
+      if (match && Number(match[1]) <= Number(match[2]) && Number(match[2]) < Number(match[3])) {
+        const stream = new globalThis.FixedLengthStream(Number(match[2]) - Number(match[1]) + 1);
+        // A cancelled seek also cancels the source via pipeTo.
+        ctx.waitUntil(body.pipeTo(stream.writable).catch(() => {}));
+        body = stream.readable;
+      }
+    }
+    const privateResponse = new Response(body, response);
     applyPrivateHeaders(privateResponse);
     return privateResponse;
   },

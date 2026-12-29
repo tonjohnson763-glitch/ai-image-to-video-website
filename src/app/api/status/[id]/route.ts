@@ -1,3 +1,4 @@
+import { videoRange } from "@/lib/video-range";
 import { privateApi } from "@/lib/private-api";
 // GET /api/status/[id]：查询一个任务的状态。
 // 演示模式：按创建时间现算进度（约 25 秒完成），不用后台定时器。
@@ -87,8 +88,8 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
       const store = storage();
       const range = _req.headers.get("range");
       // SPEED-E: Range playback (seek / resume / fast first frame).
-      if (range && store?.getRange && /^bytes=\d*-\d*$/.test(range.trim())) {
-        const part = await store.getRange(id + ".mp4", range.trim());
+      const part = range && store ? await videoRange(store, id + ".mp4", range) : undefined;
+      if (part !== undefined) {
         if (!part) return new Response(null, { status: 404 });
         const headers: Record<string, string> = {
           "Content-Type": "video/mp4", "Accept-Ranges": "bytes",

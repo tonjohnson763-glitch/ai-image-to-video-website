@@ -2,7 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { type InAppBrowser, detectInAppBrowser, safeStorage, storageWarning, subscribeStorage } from "@/lib/browser-compat";
 
-// WeChat / Douyin in-app webviews often block downloads, file pickers and
+// WeChat / QQ / Douyin in-app webviews often block downloads, file pickers and
 // payment jumps. Show a dismissible hint to open in a system browser.
 export default function InAppBrowserHint() {
   const warning = useSyncExternalStore(subscribeStorage, storageWarning, () => "");
@@ -22,7 +22,7 @@ export default function InAppBrowserHint() {
       className="fixed inset-x-3 top-[calc(8px+env(safe-area-inset-top))] z-[60] mx-auto flex max-w-[560px] items-center gap-2 rounded-2xl border border-[#2A3A5C] bg-[#0F1A2E]/95 px-3 py-2 text-[13px] text-[#EFF4FF] shadow-2xl backdrop-blur"
     >
       <span className="flex-1">
-        你正在{kind === "wechat" ? "微信" : kind === "qq" ? "QQ" : "抖音"}内置浏览器打开，上传/下载/登录可能受限。点右上角「···」选择在浏览器打开，体验更完整。
+        你正在{kind === "wechat" ? "微信" : kind === "qq" ? "QQ" : "抖音"}内置浏览器打开，上传/下载/登录可能受限。请点右上角菜单，选择「在浏览器中打开」，或复制链接到系统浏览器。
       </span>
       <button
         type="button"
