@@ -33,8 +33,10 @@ export function openAuth(tab: "login" | "register" = "login") {
 export default function AuthBar({
   user,
   onAuthChange,
+  onSalesChange,
 }: {
   user: AuthUserInfo | null;
+  onSalesChange?: (enabled: boolean) => void;
   onAuthChange: (user: AuthUserInfo | null) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -64,7 +66,10 @@ export default function AuthBar({
   useEffect(() => {
     fetch("/api/auth/me")
       .then((r) => r.json())
-      .then((d: { user?: AuthUserInfo | null }) => onAuthChange(d.user ?? null))
+      .then((d: { user?: AuthUserInfo | null; manualPaymentEnabled?: boolean }) => {
+        onSalesChange?.(d.manualPaymentEnabled === true);
+        onAuthChange(d.user ?? null);
+      })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

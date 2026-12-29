@@ -17,10 +17,11 @@ import {
   DEFAULT_NEGATIVE_PROMPT,
   PROMPT_TIPS,
 } from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, batchPrice, videoStartingPrice, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
+import { useVideoMode } from "@/lib/use-video-mode";
+import { canvasModelName, VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, batchPrice, videoStartingPrice, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
-import { CREDIT_SHOP_URL } from "@/lib/shop";
+import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
 import {
   clearVideoPromptDraft,
   readVideoPromptDraft,
@@ -160,10 +161,9 @@ export default function Home() {
   const [duration, setDuration] = useState(5);
   const [aspect, setAspect] = useState("9:16");
   const [modelId, setModelId] = useState("eva-muse-video-2");
-  // E-5.3: per-model availability from /api/mode (Mini off must not hide
-  // the standard model). Real paid models display only when enabled.
-  const [modelEnabled, setModelEnabled] = useState<Record<string,boolean>>({});
-  const testSpecs = useRef<Record<string,{resolution:string;aspect:string;duration:number}>>({});
+  const [salesOpen, setSalesOpen] = useState(false);
+  const [user, setUser] = useState<AuthUserInfo | null>(null);
+  const videoMode = useVideoMode(user);
   const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
   const [evaFamily, setEvaFamily] = useState("全部");
   const [evaReqFamily, setEvaReqFamily] = useState("全部");
@@ -173,7 +173,7 @@ export default function Home() {
   const lastModelByBilling = useRef<Partial<Record<BillingMode, string>>>({});
   function pickModel(m: VideoModel) {
     setModelId(m.id);
-    const spec = testSpecs.current[m.id];
+    const spec = videoMode.row(m.id)?.testSpec;
     if (spec) { setResolution(spec.resolution); setDuration(spec.duration); setAspect(spec.aspect); return; }
     setResolution(defaultResolution(m.id));
     setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d)));
@@ -191,15 +191,15 @@ export default function Home() {
     if (target) pickModel(target);
   }
   const [resolution, setResolution] = useState("720P");
-  const selectedEnabled = modelEnabled[modelId] ?? false;
   const selectedModel = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
+  const unavailableLabel = videoMode.status(selectedModel);
+  const selectedEnabled = videoMode.canSubmit(selectedModel);
   const flSupported = Boolean(selectedModel?.supportsFirstLastFrame);
-  const mode = selectedEnabled ? selectedProvider : "mock";
-  const [prices,setPrices] = useState<Record<string,number>>({});
+
   function quote(id:string, seconds:number, res?:string) {
     const m = ALL_VIDEO_MODELS.find((x) => x.id === id);
     if (m?.provider === "eva") return videoCredits(id, seconds, res ?? resolution);
-    return prices[id] ?? videoCredits(id, seconds, res);
+    return videoMode.row(id)?.credits5s ?? videoCredits(id, seconds, res);
   }
   const pendingVideo = useRef<{ key: string; index: number; count: number; owner?: string } | null>(null);
   const batch = useRef<ReturnType<typeof videoBatch> | null>(null);
@@ -245,8 +245,8 @@ export default function Home() {
   const [uploadNote, setUploadNote] = useState("");
   const [hotPrompts, setHotPrompts] = useState<HotPrompt[]>(HOT_PROMPTS_FALLBACK);
   const userRef = useRef<AuthUserInfo | null>(null);
-  const [user, setUser] = useState<AuthUserInfo | null>(null);
-  const unavailableLabel = user ? "当前不可提交" : "请先登录";
+
+
   const [toast, setToast] = useState<{msg:string;kind:"info"|"error"}|null>(null);
   // VIDEO03 即梦式创作坞：底部控件行各弹窗（同一时间只开一个）
   const [openPanel, setOpenPanel] = useState<null | "model" | "reference" | "frame" | "count" | "duration" | "effect" | "at">(null);
@@ -278,7 +278,6 @@ export default function Home() {
     if (userRef.current?.id !== next?.id) {
       ++historyRead.current;
       setHistory([]);
-      setModelEnabled({});
       setLightbox(null);
     }
     setUser(next);
@@ -344,26 +343,6 @@ export default function Home() {
     clearVideoPromptDraft(localStorage, draftUserId);
     document.getElementById("prompt-input")?.focus();
   }
-
-  // 只读运行模式（异步请求后才 setState，不触发 lint 规则）
-  useEffect(() => {
-    let expired = false;
-    fetch("/api/mode?scope=video")
-      .then((r) => r.json())
-      .then((d: { videoModels?: (typeof VIDEO_MODELS[number] & {enabled?:boolean})[]; evaModels?: {id:string;enabled?:boolean;testSpec?:{resolution:string;aspect:string;duration:number}|null}[]; evaRequestModels?: {id:string;enabled?:boolean;testSpec?:{resolution:string;aspect:string;duration:number}|null}[]; providers?: {seedance:boolean;kling:boolean;wan:boolean;xpivot?:boolean}; }) => {
-        if (!expired && d.videoModels) {
-          setPrices(Object.fromEntries(d.videoModels.map(m=>[m.id,m.credits5s])));
-          const enabled = Object.fromEntries([...d.videoModels, ...(d.evaModels??[]), ...(d.evaRequestModels??[])].map(m=>[m.id,!!m.enabled]));
-          setModelEnabled(enabled);
-          testSpecs.current = Object.fromEntries([...(d.evaModels??[]), ...(d.evaRequestModels??[])]
-            .filter((m) => m.testSpec).map((m) => [m.id, m.testSpec!]));
-          // Readiness is keyed by ID. A late reply must not replace
-          // the user's current model or leave its previous tier selected.
-        }
-      })
-      .catch(() => {});
-    return () => { expired = true; };
-  }, [user?.id]);
 
   // 热门提示词栏：优先读 /api/hot-prompts（D1），失败/为空保留静态兜底
   useEffect(() => {
@@ -475,7 +454,7 @@ export default function Home() {
               duration: data.duration ?? duration,
               aspect: data.aspect ?? aspect,
               videoUrl: data.videoUrl,
-              mode: data.mode ?? mode,
+              mode: data.mode ?? (selectedEnabled ? selectedProvider : "mock"),
               createdAt: data.createdAt ?? new Date().toISOString(),
             };
             if (userRef.current) {
@@ -540,9 +519,9 @@ export default function Home() {
     if (generating || submitting.current || frames.current.busy) return;
     const paidProvider = selectedProvider === "wan" || selectedProvider === "xpivot" || selectedProvider === "eva";
     const paidMode = paidProvider && selectedEnabled;
-    if (paidProvider && !paidMode) {
+    if (!paidMode) {
       if (!user) { openAuth("login"); return; }
-      setToast({ msg: "当前模型不可提交，请检查邮箱验证或切换模型", kind: "error" });
+      setToast({ msg: unavailableLabel, kind: "error" });
       return;
     }
     if (!imageFile) {
@@ -638,7 +617,10 @@ export default function Home() {
 
   const batchCost = batchPrice(quote(modelId, duration, resolution), count);
   const totalQuote = batchCost.total;
-  const displayName = selectedModel?.name.replace(/(?: · | )\d+[PK]$/i, "");
+  const displayName = selectedModel ? canvasModelName(selectedModel) : modelId;
+  const pickerLabel = selectedModel?.name.startsWith("HappyWan") && selectedModel.resolutions?.length === 1
+    ? displayName + " · " + quote(modelId, duration, resolution) + "积分"
+    : displayName;
   const familyFilter = billingMode === "second" ? evaFamily : evaReqFamily;
   const setFamilyFilter = billingMode === "second" ? setEvaFamily : setEvaReqFamily;
   const familyOptions = billingMode === "second"
@@ -658,11 +640,11 @@ export default function Home() {
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-lg font-black text-white">K</span>
           <div>
             <h1 className="truncate text-[15px] font-semibold leading-tight md:text-lg">视频生成</h1>
-            <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台 · 购买积分，兑换码回本站兑换</p>
+            <p className="hidden text-xs text-[#8FA3C0] sm:block">多模型聚合创作台 · {salesOpen ? "购买积分，兑换码回本站兑换" : CLOSED_NOTICE}</p>
           </div>
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-          <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${mode === "mock" ? "bg-[#2563EB]/20 text-blue-300" : "bg-emerald-500/20 text-emerald-300"}`}>
+          <span className={`hidden rounded-full px-3 py-1 text-xs font-medium lg:inline-flex ${!selectedEnabled ? "bg-[#2563EB]/20 text-blue-300" : "bg-emerald-500/20 text-emerald-300"}`}>
             {selectedEnabled
               ? `真实模式 · ${displayName} · ${resolution} · ${batchCost.label}`
               : <>{displayName} · {resolution} · {unavailableLabel} · {batchCost.label}</>}
@@ -672,7 +654,7 @@ export default function Home() {
           )}
           <a href={CREDIT_SHOP_URL}
             className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-emerald-400 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300 sm:px-4">
-            购买积分
+            {salesOpen ? "购买积分" : "积分与兑换"}
           </a>
           {user && <button type="button" onClick={async()=>{
             const code=window.prompt("输入一次性积分兑换码（1 元 = 10 积分）");
@@ -685,7 +667,7 @@ export default function Home() {
               setToast({msg:"兑换已确认",kind:"info"});
             } catch {setToast({msg:"请用相同兑换码重试",kind:"error"});}
           }}>兑换</button>}
-          <AuthBar user={user} onAuthChange={handleAuthChange} />
+          <AuthBar onSalesChange={setSalesOpen} user={user} onAuthChange={handleAuthChange} />
         </div>
       </header>
 
@@ -807,8 +789,8 @@ export default function Home() {
                   <button key={m.id} type="button" disabled={m.unavailable} onClick={() => { pickModel(m); setOpenPanel(null); }}
                     className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${m.unavailable ? "cursor-not-allowed opacity-40" : modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-slate-100">{m.name}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {m.resolutions?.length === 1 && m.name.endsWith(m.resolutions[0]) ? "" : `${m.resolutions?.join("/") ?? ""} · `}{!m.unavailable && `${videoStartingPrice(m)} · `}{m.unavailable ? "暂不可用" : modelEnabled[m.id] ? "可提交" : unavailableLabel}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
+                      <span className="block truncate text-sm font-medium text-slate-100">{canvasModelName(m)}{m.badge ? <span className="ml-2 rounded bg-[#2563EB]/20 px-1.5 py-0.5 text-[11px] text-blue-300">{m.badge}</span> : null}</span>
+                      <span className="mt-0.5 block text-xs text-[#8FA3C0]">{m.minDuration}–{m.maxDurationSec}s · {m.resolutions?.length === 1 && m.name.endsWith(m.resolutions[0]) ? "" : `${m.resolutions?.join("/") ?? ""} · `}{!m.unavailable && `${videoStartingPrice(m)} · `}{videoMode.status(m)}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>
@@ -970,7 +952,7 @@ export default function Home() {
             </div>
             <button type="button" onClick={() => togglePanel("model")} aria-expanded={openPanel === "model"}
               className="flex min-h-11 max-w-[240px] items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
-              <span aria-hidden="true">⬡</span><span className="truncate">{displayName}</span><span className="text-sky-300">✦</span>
+              <span aria-hidden="true">⬡</span><span className="truncate">{pickerLabel}</span><span className="text-sky-300">✦</span>
             </button>
             <button type="button" onClick={() => togglePanel("reference")} aria-expanded={openPanel === "reference"}
               className="flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm text-slate-100 transition hover:bg-white/5">
@@ -1007,7 +989,7 @@ export default function Home() {
             </button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8FA3C0]">
-            <span>{selectedEnabled ? selectedModel?.desc : selectedModel?.desc.replace(" · 已开放", "")}</span>
+            <span>{selectedModel?.desc} · {unavailableLabel}</span>
             <span>{prompt.length} / 5000</span>
             {prompt && (
               <>
@@ -1044,7 +1026,7 @@ export default function Home() {
                 <p className="mb-3 text-sm text-emerald-300">生成完成</p>
                 <video src={videoUrl} controls loop playsInline className="mx-auto max-h-[80vh] w-auto max-w-full rounded-xl bg-black object-contain" />
                 <a href={videoUrl} download={`图生视频-${(taskId ?? "").slice(0, 8)}.mp4`} className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-3 text-center font-semibold text-white hover:bg-emerald-400">下载视频</a>
-                {mode === "mock" && (
+                {videoMode.demo && (
                   <p className="mt-3 text-xs leading-relaxed text-blue-300">示例视频提示：这段是公开示例视频，不是 AI 生成结果。</p>
                 )}
               </div>
@@ -1203,16 +1185,16 @@ export default function Home() {
         </div>
         <footer className="mt-6 text-center text-xs leading-relaxed text-slate-600">
           Seedance 2.5 720P · 90积分/次 · 1080P 126 · 2K 144 · 4K 180积分/次 · 1 元 = 10 积分 ·{" "}
-          <a href={CREDIT_SHOP_URL} className="text-blue-400 hover:underline">购买积分</a>
-          ，付款后凭兑换码回本站兑换
+          <a href={CREDIT_SHOP_URL} className="text-blue-400 hover:underline">{salesOpen ? "购买积分" : "积分与兑换"}</a>
+          {salesOpen ? "，付款后凭兑换码回本站兑换" : CLOSED_NOTICE}
         </footer>
       </section>
       {/* 手机单手：底部常驻生成栏（避开底部导航与安全区） */}
       {!openPanel && !lightbox && (
       <div className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 flex items-center gap-2 rounded-2xl border border-[#2A3A5C] bg-[#0F1A2E]/95 p-2 shadow-2xl backdrop-blur lg:hidden">
-        <button type="button" aria-controls="video-picker" aria-label={"选择模型，" + (billingMode === "second" ? "按秒" : "按次") + selectedModel?.name}
+        <button type="button" aria-controls="video-picker" aria-label={"选择模型，" + (billingMode === "second" ? "按秒" : "按次") + pickerLabel}
           onClick={() => togglePanel("model")} className="min-h-11 min-w-0 flex-1 rounded-xl px-1 text-left text-sm text-slate-100">
-          <span className="block truncate">{billingMode === "second" ? "按秒" : "按次"} · {displayName}</span>
+          <span className="block truncate">{billingMode === "second" ? "按秒" : "按次"} · {pickerLabel}</span>
           <span className="block truncate text-xs text-[#A9BCD6]">{resolution} · {duration}s · {aspect === "adaptive" ? "自适应" : aspect}{lastImageFile ? (flSupported ? " · 首尾帧" : " · 尾帧停用") : ""}</span>
         </button>
         <button type="button" className="min-h-11 min-w-11 rounded-xl bg-white/5 text-sm"

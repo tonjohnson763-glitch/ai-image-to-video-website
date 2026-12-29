@@ -4,7 +4,7 @@ import { RequestKeys, submitImage } from "@/lib/generation-client";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import { formatCredits } from "@/lib/credits";
 import { modelLimit, stabilityNote } from "@/lib/model-limits";
-import { CREDIT_SHOP_URL } from "@/lib/shop";
+import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
 import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
@@ -195,6 +195,7 @@ export default function ImagePage() {
   const [cloudHistory, setCloudHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<LightboxMedia | null>(null);
+  const [salesOpen, setSalesOpen] = useState(false);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requests = useRef(new RequestKeys());
@@ -473,7 +474,7 @@ export default function ImagePage() {
             id="image-account"
             className={user ? `w-full md:w-auto md:block ${accountOpen ? "block" : "hidden"}` : ""}
           >
-            <AuthBar user={user} onAuthChange={authChanged} />
+            <AuthBar onSalesChange={setSalesOpen} user={user} onAuthChange={authChanged} />
           </div>
         </header>
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(400px,0.9fr)_minmax(0,1.1fr)] lg:gap-6">
@@ -595,10 +596,10 @@ export default function ImagePage() {
               <div className="mt-1 flex items-start justify-between gap-2 text-xs text-slate-400">
                 <details className="flex-1">
                   <summary className="min-h-11 cursor-pointer py-3.5">计费说明</summary>1 元 = 10 积分，单次最低
-                  0.1 积分。按当前所选模型的单次任务报价，实际以服务端结算为准。付款后凭兑换码回首页兑换。
+                  0.1 积分。按当前所选模型的单次任务报价，实际以服务端结算为准。{salesOpen ? "付款后凭兑换码回首页兑换。" : CLOSED_NOTICE}
                 </details>
                 <a href={CREDIT_SHOP_URL} className="flex min-h-11 items-center text-blue-300">
-                  购买积分
+                  {salesOpen ? "购买积分" : "积分与兑换"}
                 </a>
               </div>
             </div>

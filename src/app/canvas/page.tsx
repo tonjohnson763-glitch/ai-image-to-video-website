@@ -14,7 +14,8 @@ import { RequestKeys } from "@/lib/generation-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, videoStartingPrice, billingModeOf, modelsForBilling, type BillingMode, type VideoModel} from "@/lib/models";
+import { useVideoMode } from "@/lib/use-video-mode";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, videoStartingPrice, billingModeOf, modelsForBilling, type BillingMode, canvasModelName} from "@/lib/models";
 import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
@@ -24,13 +25,6 @@ const DAILY_LIMIT = 3;
 const QUOTA_KEY = "i2v-quota";
 const CANVAS_KEY = "i2v-canvas-v1"; // suffixed per account via userStorageKey
 const HISTORY_KEY = "i2v-history";
-// Keep the catalog's J/L/P labels. Unnumbered routes only have a provider.
-function canvasModelName(model: VideoModel) {
-  if (!model.name.startsWith("HappyWan") || model.name.includes("线路")) return model.name;
-  const provider = model.provider.toUpperCase();
-  return model.name.includes(provider) ? model.name : `[${provider}] ${model.name}`;
-}
-
 const NODE_W = 300;
 
 type NodeKind = "text" | "script" | "image" | "video" | "audio";
@@ -136,7 +130,7 @@ export default function CanvasPage() {
 const [state, setState] = useState<CanvasState>(emptyState);
 const [selected, setSelected] = useState<string | null>(null);
 const [pendingFrom, setPendingFrom] = useState<string | null>(null);
-const [providers, setProviders] = useState<Record<string, boolean>>({});
+
 const [quotaUsed, setQuotaUsed] = useState<number>(() =>
 typeof window === "undefined"? 0: readQuotaUsed());
 const [saveWarn, setSaveWarn] = useState(false);
@@ -171,7 +165,7 @@ const importRef = useRef<HTMLInputElement>(null);
 
 const { nodes, edges, viewport} = state;
 const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
-const anyReal = providers.xpivot || providers.bailian || providers.eva;
+const videoMode = useVideoMode(user);
 
 // 撤销/重做：节点/连线变更前把完整快照入栈（上限 50）；
 // 拖拽一次只入栈一次，文本输入防抖合并为一次；生成状态轮询不入栈。
@@ -230,12 +224,6 @@ bumpHist();
 }, [flushDebounce, bumpHist]);
 const canUndo = historyRef.current.canUndo;
 const canRedo = historyRef.current.canRedo;
-
-useEffect(() => {
-fetch("/api/mode").then((r) => r.json())
-.then((d: { providers?: Record<string, boolean>}) => setProviders(d.providers??{}))
-.catch(() => {});
-}, []);
 
 useEffect(() => {
 if (panel!== "square" || hot.length) return;
@@ -672,28 +660,46 @@ imageDataUrl: data.images?.[0]?? node.data.imageDataUrl,
 
 async function generateVideo(node: CNode) {
 const inputs = connectedInputs(node.id);
-const image = inputs.find((n) => n.kind === "image" && n.data.imageDataUrl)
-?? nodes.find((n) => n.kind === "image" && n.data.imageDataUrl);
+const images = inputs.filter((n) => {
+  const url = n.data.imageDataUrl;
+  return n.kind === "image" && typeof url === "string" &&
+    /^(?:data:image\/[\w.+-]+;base64,\S|\/api\/image\/download\/[^/?#]|https?:\/\/[^/\s]|blob:\S)/i.test(url);
+});
+const image = images[0];
+if (!image?.data.imageDataUrl) { updateNode(node.id, { error: "请先将需要使用的图片节点连接到此视频节点。"}, "none"); return;}
 // 真首尾帧：支持的模型连第二张图片节点即作尾帧（双图输入）。
 const flModel = ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id));
-if (flModel?.unavailable) { updateNode(node.id, { error: "该模型暂不可用，请重新选择模型（不会自动换模型）"}, "none"); return;}
+const availability = videoMode.status(flModel);
+if (!videoMode.canSubmit(flModel)) { updateNode(node.id, { error: availability}, "none"); return;}
 const lastImage = flModel?.supportsFirstLastFrame
-? inputs.filter((n) => n.kind === "image" && n.data.imageDataUrl && n.id !== image?.id)[0]
+? images.find((n) => n.id !== image.id)
 : undefined;
 const promptText = (node.data.prompt?? "").trim()
 || inputs.find((n) => n.kind === "text" || n.kind === "script")?.data.text?.trim()
 || "";
-if (!image?.data.imageDataUrl) { updateNode(node.id, { error: "请先添加图片节点上传/生成图片，并连线到视频节点"}, "none"); return;}
 if (!promptText) { updateNode(node.id, { error: "请填写视频提示词，或连一个文本/脚本节点进来"}, "none"); return;}
-if (!anyReal && readQuotaUsed() >= DAILY_LIMIT) { updateNode(node.id, { error: `今日演示次数已用完（每天 ${DAILY_LIMIT} 次，与首页共用）`}, "none"); return;}
-updateNode(node.id, { error: undefined, taskId: undefined, status: "queued", progress: 0, videoUrl: undefined}, "none");
 const cameraSuffix = CAMERA_MOTIONS.find((c) => c.name === node.data.camera)?.suffix?? "";
 try {
-const blob = await (await fetch(image.data.imageDataUrl)).blob();
+async function readFrame(url: string) {
+  const response = await fetch(url).catch(() => null);
+  if (!response?.ok) return null;
+  const blob = await response.blob();
+  return blob.size && blob.type.startsWith("image/") ? blob : null;
+}
+const blob = await readFrame(image.data.imageDataUrl);
+const lastBlob = lastImage?.data.imageDataUrl ? await readFrame(lastImage.data.imageDataUrl) : null;
+if (loadedForRef.current !== userId) return;
+const stillConnected = (frame: CNode) => stateRef.current.edges.some(
+  (edge) => edge.from === frame.id && edge.to === node.id
+) && stateRef.current.nodes.some((n) => n.id === frame.id && n.data.imageDataUrl === frame.data.imageDataUrl);
+if (!blob || !stillConnected(image) || (lastImage && (!lastBlob || !stillConnected(lastImage)))) {
+  updateNode(node.id, { error: "请先将需要使用的图片节点连接到此视频节点。"}, "none");
+  return;
+}
+updateNode(node.id, { error: undefined, taskId: undefined, status: "queued", progress: 0, videoUrl: undefined}, "none");
 const form = new FormData();
 form.append("image", blob, image.data.imageName?? "canvas-image.jpg");
-if (lastImage?.data.imageDataUrl) {
-const lastBlob = await (await fetch(lastImage.data.imageDataUrl)).blob();
+if (lastImage && lastBlob) {
 form.append("lastImage", lastBlob, lastImage.data.imageName?? "canvas-last-frame.jpg");
 }
 form.append("prompt", (promptText + cameraSuffix).slice(0, 5000));
@@ -820,7 +826,7 @@ aria-label="项目名"
 <button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导出项目 JSON 文件" onClick={exportProject}>导出</button>
 <button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导入项目 JSON 文件（覆盖当前画布）" onClick={() => importRef.current?.click()}>导入</button>
 <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
-{!anyReal && Object.keys(providers).length > 0 && <span className="hidden whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs sm:inline">仅演示 · 今日剩余 {remaining}/{DAILY_LIMIT} 次</span>}
+{videoMode.demo && <span className="hidden whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs sm:inline">仅演示 · 今日剩余 {remaining}/{DAILY_LIMIT} 次</span>}
 <AuthBar user={user} onAuthChange={setUser} />
 </div>
 </header>
@@ -1184,19 +1190,19 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
 <optgroup label="玄枢 / HappyWan（按次）">
 {VIDEO_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{canvasModelName(m)} · {videoStartingPrice(m)}</option>
+<option key={m.id} value={m.id}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
-<optgroup label="EVA API 按次（已开放）">
+<optgroup label="EVA API 按次">
 {EVA_REQUEST_MODELS.map((m) => (
-<option key={m.id} value={m.id} disabled={m.unavailable}>{canvasModelName(m)} · {videoStartingPrice(m)}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 </>)}
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "second" && (
-<optgroup label="EVA API 按秒（已开放）">
+<optgroup label="EVA API 按秒">
 {EVA_MODELS.map((m) => (
-<option key={m.id} value={m.id}>{canvasModelName(m)} · {videoStartingPrice(m)}</option>
+<option key={m.id} value={m.id}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 )}
