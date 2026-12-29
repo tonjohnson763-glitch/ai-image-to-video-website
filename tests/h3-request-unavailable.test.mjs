@@ -40,14 +40,14 @@ test("failed status keeps desensitized upstream reason visible in result area", 
 });
 
 // 2026-12-29巡检: 5个按次上游ID从EVA pricing消失, 标暂不可用拒单不扣费。
-test("5 missing upstream models marked unavailable", () => {
+test("5 missing upstream models deleted from catalog", () => {
   const missing = ["seedance-2-6-flash-ac","seedance-2-5-special-ac","seedance-2-6-flash-limited-ac","happywan-special-ac","seedance-2-6-special-ac"];
   for (const u of missing) {
-    assert.equal(eva.evaRequestUpstreamUnavailable(u), true, u);
-    assert.equal(eva.evaRequestUpstreamUnavailable("eva-req-" + u), true, u);
+    assert.ok(!eva.EVA_REQUEST_CATALOG.some((m)=>m.upstream===u), u);
+    assert.ok(!eva.EVA_REQUEST_CATALOG.some((m)=>m.id==="eva-req-"+u), u);
   }
-  assert.equal(eva.EVA_REQUEST_CATALOG.filter((m) => m.unavailable).length, 5);
-  assert.equal(eva.EVA_REQUEST_CATALOG.length, 42);
+  assert.equal(eva.EVA_REQUEST_CATALOG.filter((m) => m.unavailable).length, 0);
+  assert.equal(eva.EVA_REQUEST_CATALOG.length, 37);
   const models = readFileSync(new URL("../src/lib/models.ts", import.meta.url), "utf8");
   assert.doesNotMatch(models, /已开放/);
 });

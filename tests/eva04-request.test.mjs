@@ -11,7 +11,7 @@ const mode = read("../src/app/api/mode/route.ts");
 const generate = read("../src/app/api/generate/route.ts");
 
 test("EVA按次目录: 42 models with per-resolution request prices", () => {
-  assert.equal((catalog.match(/"upstream":/g) || []).length, 42);
+  assert.equal((catalog.match(/"upstream":/g) || []).length, 37);
   assert.match(catalog, /seedance-2-6-request-line-p[\s\S]*?"720P": 4\.8, "1080P": 7\.5, "4K": 15/);
   assert.match(catalog, /viduq4-preview[\s\S]*?"480P": 1.0, "720P": 1.0, "1080P": 1.0/);
 });

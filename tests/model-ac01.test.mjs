@@ -45,9 +45,9 @@ test("video page greys paused models; hot prompt never auto-switches", () => {
   assert.doesNotMatch(page, /已切换到默认模型/);
 });
 
-test("models expose unavailable flag for exactly the 5 paused", () => {
+test("models expose unavailable flag for none paused after deletion", () => {
   const models = read("../src/lib/models.ts");
   assert.match(models, /unavailable\?: boolean/);
   assert.match(models, /unavailable: m\.unavailable === true/);
-  assert.equal(eva.EVA_REQUEST_CATALOG.filter((m) => m.unavailable).length, 5);
+  assert.equal(eva.EVA_REQUEST_CATALOG.filter((m) => m.unavailable).length, 0);
 });

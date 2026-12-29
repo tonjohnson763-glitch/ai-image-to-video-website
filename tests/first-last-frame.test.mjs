@@ -22,7 +22,7 @@ test("首尾帧支持判定以EVA描述为准：支持与不支持样本", () =>
   for (const up of ["muse-video-2.0", "pixverse-v7", "magi-2", "o-magi-2",
     "seedance-2-6-flash-request-line-d", "happywan-request-line-p", "muse-video-2"])
     assert.equal(fl.supportsFirstLastFrame(up), false, up);
-  assert.equal(fl.FIRST_LAST_FRAME_UPSTREAMS.size, 49);
+  assert.equal(fl.FIRST_LAST_FRAME_UPSTREAMS.size, 44);
 });
 
 test("单传尾帧拒绝，独立尾帧模型放行，不支持模型带尾帧拒绝", () => {
@@ -52,7 +52,7 @@ test("提交体双图走 first_frame/last_frame 且与参考素材互斥", () =>
 
 test("目录标注 supportsFirstLastFrame 与描述文案", () => {
   const sup = models.ALL_VIDEO_MODELS.filter((m) => m.supportsFirstLastFrame);
-  assert.equal(sup.length, 49);
+  assert.equal(sup.length, 44);
   assert.ok(sup.every((m) => m.desc.includes("支持首尾帧双图输入")));
   const muse2 = models.ALL_VIDEO_MODELS.find((m) => m.id === "eva-muse-video-2");
   assert.equal(muse2.supportsFirstLastFrame, false);
