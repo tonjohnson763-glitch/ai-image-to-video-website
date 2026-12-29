@@ -44,7 +44,9 @@ export default function AuthBar({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [siteKey, setSiteKey] = useState<string | null>(null);
+  const [siteKey, setSiteKey] = useState<string | null>();
+  const [verificationError, setVerificationError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
@@ -64,43 +66,70 @@ export default function AuthBar({
       .then((r) => r.json())
       .then((d: { user?: AuthUserInfo | null }) => onAuthChange(d.user ?? null))
       .catch(() => {});
-    fetch("/api/auth/config")
-      .then((r) => r.json())
-      .then((d: { turnstileSiteKey?: string | null }) => setSiteKey(d.turnstileSiteKey ?? null))
-      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Turnstile：有 site key 才加载脚本并渲染，无密钥不阻断。
-  // The modal unmounts on close, so each open must render a FRESH widget
-  // and clear the old token; reusing the stale widget id left reopened
-  // modals with no widget and an empty/expired token.
   useEffect(() => {
-    if (!open) {
-      if (widgetId.current && window.turnstile?.remove) {
+    if (!open || siteKey !== undefined) return;
+    const controller = new AbortController();
+    fetch("/api/auth/config", { signal: controller.signal })
+      .then(async (r) => {
+        if (!r.ok) throw Error("config");
+        const data = await r.json();
+        if (data.turnstileSiteKey !== null && !data.turnstileSiteKey) throw Error("config");
+        if (!controller.signal.aborted) setSiteKey(data.turnstileSiteKey);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setVerificationError("验证配置加载失败");
+      });
+    return () => controller.abort();
+  }, [open, siteKey, attempt]);
+
+  useEffect(() => {
+    if (!open || !siteKey || !turnstileRef.current) return;
+    let active = true;
+    const fail = (message: string) => {
+      if (!active) return;
+      setTurnstileToken("");
+      setVerificationError(message);
+    };
+    const render = () => {
+      if (!active || !turnstileRef.current || widgetId.current !== null) return;
+      try {
+        if (!window.turnstile) throw Error("script");
+        widgetId.current = window.turnstile.render(turnstileRef.current, {
+          sitekey: siteKey,
+          callback: (t: string) => {
+            if (active) { setVerificationError(""); setTurnstileToken(t); }
+          },
+          "expired-callback": () => fail("验证已过期"),
+          "timeout-callback": () => fail("验证超时"),
+          "error-callback": () => fail("验证失败，请检查网络或浏览器设置"),
+        });
+      } catch { fail("验证组件初始化失败"); }
+    };
+    const script = document.createElement("script");
+    if (window.turnstile) render();
+    else {
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.onload = render;
+      script.onerror = () => fail("验证组件加载失败");
+      document.head.appendChild(script);
+    }
+    return () => {
+      active = false;
+      script.remove();
+      if (widgetId.current !== null && window.turnstile?.remove) {
         try { window.turnstile.remove(widgetId.current); } catch { /* 已卸载 */ }
       }
       widgetId.current = null;
       setTurnstileToken("");
-      return;
-    }
-    if (!siteKey || !turnstileRef.current) return;
-    const render = () => {
-      if (window.turnstile && turnstileRef.current && !widgetId.current) {
-        widgetId.current = window.turnstile.render(turnstileRef.current, {
-          sitekey: siteKey,
-          callback: (t: string) => setTurnstileToken(t),
-          "expired-callback": () => setTurnstileToken(""),
-        });
-      }
+      setVerificationError("");
     };
-    if (window.turnstile) { render(); return; }
-    const s = document.createElement("script");
-    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    s.async = true;
-    s.onload = render;
-    document.head.appendChild(s);
-  }, [open, siteKey]);
+  }, [open, siteKey, attempt]);
+
+  const waitingForVerification = siteKey === undefined || Boolean(siteKey && !turnstileToken);
 
   async function post(path: string, body: Record<string, unknown>) {
     const res = await fetch(path, {
@@ -115,7 +144,7 @@ export default function AuthBar({
   }
 
   async function submit() {
-    if (busy) return;
+    if (busy || waitingForVerification) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       if (tab === "forgot") {
@@ -138,8 +167,11 @@ export default function AuthBar({
       setError("网络出错，请检查后重试");
     } finally {
       setBusy(false);
-      if (widgetId.current && window.turnstile) window.turnstile.reset(widgetId.current);
       setTurnstileToken("");
+      if (widgetId.current !== null && window.turnstile) {
+        try { window.turnstile.reset(widgetId.current); }
+        catch { setAttempt((n) => n + 1); }
+      }
     }
   }
 
@@ -260,10 +292,16 @@ export default function AuthBar({
               </label>
             )}
             {siteKey && <div ref={turnstileRef} className="mb-4" />}
+            {waitingForVerification && <p role="status" className="mb-2 text-sm text-slate-300">
+              {verificationError || (siteKey ? "请完成人机验证" : "正在加载验证配置…")}
+              <button type="button" className="ml-2 min-h-11 text-blue-300" onClick={() => {
+                setVerificationError(""); setAttempt((n) => n + 1);
+              }}>重新验证</button>
+            </p>}
             {error && <p className="mb-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
             {notice && <p className="mb-3 rounded-lg bg-emerald-500/15 px-3 py-2 text-sm text-emerald-300">{notice}</p>}
             <button type="button" onClick={submit}
-              disabled={busy || !email.trim() || (tab !== "forgot" && !password)}
+              disabled={busy || waitingForVerification || !email.trim() || (tab !== "forgot" && !password)}
               className="w-full rounded-xl bg-[#2563EB] py-3 text-sm font-semibold text-white transition hover:bg-[#3B82F6] disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">
               {busy ? "请稍候…" : tab === "login" ? "登录" : tab === "register" ? "注册并发送验证信" : "发送重置邮件"}
             </button>
