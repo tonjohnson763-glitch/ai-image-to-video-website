@@ -654,7 +654,7 @@ if (!promptText) { updateNode(node.id, { error: "请填写出图提示词，或�
 updateNode(node.id, { error: undefined, taskId: undefined, status: "processing", images: undefined}, "none");
 try {
 const body = JSON.stringify({ model: node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id,
-  prompt: promptText.slice(0, 5000), aspect_ratio: node.data.aspect?? "9:16"});
+  prompt: promptText.slice(0, 5000), aspect_ratio: node.data.aspect?? "9:16", expectedUserId: userId});
 const intent = await nodeRequestKeys.current.acquire(node.id, body);
 if (loadedForRef.current !== userId) return;
 const res = await fetch("/api/eva-image/generate", {

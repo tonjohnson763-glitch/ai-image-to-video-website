@@ -33,6 +33,9 @@ async function handlePOST(req: NextRequest) {
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
   if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
+  // Multi-tab account switch guard: reject before any freeze/charge.
+  if ("expectedUserId" in body && body.expectedUserId !== user?.id)
+    return NextResponse.json({ error: "登录账号已更换，请重新确认，未扣积分", code: "ACCOUNT_CHANGED" }, { status: 409 });
   const mod = moderatePrompt(prompt);
   if (mod.blocked) { await saveModerationLog(mod.category!, "eva-image-generate", prompt); return NextResponse.json({ error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel }, { status: 400 }); }
   const credits = evaImageQuoteCredits(model)!;
