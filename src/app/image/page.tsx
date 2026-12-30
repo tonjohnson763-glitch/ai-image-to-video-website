@@ -393,7 +393,7 @@ export default function ImagePage() {
     await submitImage(
       async () => {
         try {
-          const body = JSON.stringify({ model: evaId, prompt: prompt.trim(), aspect_ratio: aspect });
+          const body = JSON.stringify({ model: evaId, prompt: prompt.trim(), aspect_ratio: aspect, expectedUserId: userId });
           const intent = await requests.current.acquire("image", body);
           if (session !== epoch.current) return false;
           const r = await fetch("/api/eva-image/generate", {
