@@ -326,6 +326,9 @@ export function isEvaRequestModel(id?: string | null) {
 // EVA's route page for h3-reference binds the default group. Until a
 // default-group key / route spec is verified, mark the family
 // upstream-unavailable: server rejects before ordering, no charge.
+// 2026-12-30巡检：7条H3按次（h3-dialogue/20s-portrait/20s-landscape/
+// 30s-portrait/enhance/enhance-fast/text-2k）EVA下线，逐条真测503
+// model_not_found确认，目录标unavailable暂停保留不删不换ID。
 // 2026-12-29巡检：5个按次上游ID已从EVA pricing消失（seedance-2-6-flash-ac、
 // seedance-2-5-special-ac、seedance-2-6-flash-limited-ac、happywan-special-ac、
 // seedance-2-6-special-ac），目录保留条目标unavailable，服务端拒单不扣费，

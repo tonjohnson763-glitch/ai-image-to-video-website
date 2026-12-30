@@ -32,14 +32,18 @@ export function uncertainReason(prefix: string, error: unknown): string {
 }
 
 // Definitive submit rejection: upstream answered, created no task, safe
-// to auto-refund. EVA-FIX-01 tightened: 408/409/425/429 and ALL 5xx
-// (incl. 502/503/504 and no-channel 503) are NOT auto-refunded — the
-// task may exist upstream; freeze as unknown for reconciliation.
+// to auto-refund. EVA-FIX-01 tightened: 408/409/425/429 and 5xx are NOT
+// auto-refunded — the task may exist upstream; freeze as unknown.
+// Exception (Jordan 2026-12-30, 7 H3 real tests): HTTP 503 with
+// model_not_found / 无可用渠道 means the model has no channel at all,
+// no task was created — fail + refund instead of freezing as unknown.
 export function isDefinitiveSubmitRejection(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? "");
   const match = msg.match(/_http_(\d{3})(?::([\s\S]*))?$/);
   if (!match) return false;
   const status = Number(match[1]);
+  if (status === 503 && /model_not_found|无可用渠道/.test(match[2] ?? ""))
+    return true;
   return status >= 400 && status < 500
     && ![408, 409, 425, 429].includes(status);
 }

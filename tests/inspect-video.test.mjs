@@ -51,7 +51,7 @@ test("MODEL-INFO-01 advisories leave H3 and Seedream available", async () => {
   assert.equal(h3.length, 18);
   for (const m of h3) {
     assert.match(stabilityNote(m.id), /失败.*稳定性待确认/);
-    assert.ok(!m.unavailable);
+    assert.equal(Boolean(m.unavailable), ["eva-req-h3-dialogue","eva-req-h3-20s-portrait","eva-req-h3-20s-landscape","eva-req-h3-30s-portrait","eva-req-h3-enhance","eva-req-h3-enhance-fast","eva-req-h3-text-2k"].includes(m.id), m.id);
   }
   assert.equal(EVA_IMAGE_PUBLIC.length, 27);
   const initial = EVA_IMAGE_PUBLIC.find(m => m.available);

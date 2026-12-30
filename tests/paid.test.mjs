@@ -2078,12 +2078,12 @@ test("08/09 one transient query failure retries GET by provider id, then resumes
   assert.deepEqual(balances(),[425,0]);
 });
 
-test("deleted AC routes absent, no paused routes before creating jobs or holds", async (t) => {
+test("deleted AC routes absent, paused routes rejected before creating jobs or holds", async (t) => {
   const { env, db, balances } = setup(t);
   globalThis.fixture = env;
   const { EVA_REQUEST_MODELS } = await import("../src/lib/models.ts");
   const paused = EVA_REQUEST_MODELS.filter((m) => m.unavailable);
-  assert.equal(paused.length, 0);
+  assert.equal(paused.length, 7);
   for (const { id } of paused) {
     const response = await generate({ model: id });
     assert.equal(response.status, 503, id);

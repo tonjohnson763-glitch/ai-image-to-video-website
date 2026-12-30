@@ -16,7 +16,8 @@ test("H3 per-request family open (Jordan 2026-12-28 all-open)", () => {
   assert.equal(eva.evaRequestUpstreamUnavailable("h3-reference"), false);
   const h3 = eva.EVA_REQUEST_CATALOG.filter((m) => /^h3[-_]/i.test(m.upstream));
   assert.ok(h3.length >= 13);
-  for (const m of h3) assert.equal(eva.evaRequestUpstreamUnavailable(m.id), false, m.id);
+  const paused7 = ["eva-req-h3-dialogue","eva-req-h3-20s-portrait","eva-req-h3-20s-landscape","eva-req-h3-30s-portrait","eva-req-h3-enhance","eva-req-h3-enhance-fast","eva-req-h3-text-2k"];
+  for (const m of h3) assert.equal(eva.evaRequestUpstreamUnavailable(m.id), paused7.includes(m.id), m.id);
   const others = eva.EVA_REQUEST_CATALOG.filter((m) => !/^h3[-_]/i.test(m.upstream) && !m.unavailable);
   for (const m of others) assert.equal(eva.evaRequestUpstreamUnavailable(m.id), false, m.id);
   assert.equal(eva.evaRequestUpstreamUnavailable("nope"), false);
@@ -46,7 +47,7 @@ test("5 missing upstream models deleted from catalog", () => {
     assert.ok(!eva.EVA_REQUEST_CATALOG.some((m)=>m.upstream===u), u);
     assert.ok(!eva.EVA_REQUEST_CATALOG.some((m)=>m.id==="eva-req-"+u), u);
   }
-  assert.equal(eva.EVA_REQUEST_CATALOG.filter((m) => m.unavailable).length, 0);
+  assert.equal(eva.EVA_REQUEST_CATALOG.filter((m) => m.unavailable).length, 7);
   assert.equal(eva.EVA_REQUEST_CATALOG.length, 37);
   const models = readFileSync(new URL("../src/lib/models.ts", import.meta.url), "utf8");
   assert.doesNotMatch(models, /已开放/);
