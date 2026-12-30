@@ -1305,10 +1305,10 @@ r.readAsDataURL(f);
 {node.kind === "video" && (
 <footer className="border-t border-slate-700 p-3">
 <button type="button"
-disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true}
+disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "上游暂不可用"}
 onClick={() => void submitNode(node, () => generateVideo(node))}
 className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
-{ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
+{(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "上游暂不可用")? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
 </button>
 </footer>
 )}

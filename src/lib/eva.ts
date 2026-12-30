@@ -34,8 +34,8 @@ export function isEvaModel(id?: string | null) {
 // (groups default+视频按秒, ¥0.08/s, 720P 5s = ¥0.40, sale 7.2 credits)
 // and the official /v1/videos minimal body. Everything else stays
 // listed but server-rejected before ordering (no charge) until verified.
-// MiniMax H3 (per-second 5 + per-request family) paused entirely: both
-// real submits were rejected HTTP 400 "Unsupported H3 parameters".
+// MiniMax H3: both early real submits were rejected HTTP 400
+// "Unsupported H3 parameters", but the family is not paused.
 // Jordan 2026-12-28 risk-confirmed: all catalog models open.
 export const EVA_VERIFIED_VIDEO_MODELS = new Set(EVA_CATALOG.map((m) => m.id));
 // Spec-level whitelist (GPT first-success review): a model is verified
@@ -323,9 +323,13 @@ export function isEvaRequestModel(id?: string | null) {
 // MiniMax H3 per-request lines (h3-*) rejected both real submits
 // 2026-12-28 (08:22 alias body, 08:31 minimal official body) with
 // HTTP 400 "Unsupported H3 parameters" via the 视频按次 key, while
-// EVA's route page for h3-reference binds the default group. Until a
-// default-group key / route spec is verified, mark the family
-// upstream-unavailable: server rejects before ordering, no charge.
+// EVA's route page for h3-reference binds the default group. The H3
+// family is NOT paused as a whole (Jordan 2026-12-28: all catalog
+// models open); only per-model `unavailable` entries below are
+// server-rejected before ordering, no charge. 2026-12-30 patrol: 7
+// h3 per-request upstream IDs vanished from the EVA catalog; pending
+// official/real-test confirmation they stay open with a UI warning
+// (see H3_CATALOG_MISSING_IDS in model-limits.ts).
 // 2026-12-29巡检：5个按次上游ID已从EVA pricing消失（seedance-2-6-flash-ac、
 // seedance-2-5-special-ac、seedance-2-6-flash-limited-ac、happywan-special-ac、
 // seedance-2-6-special-ac），目录保留条目标unavailable，服务端拒单不扣费，

@@ -168,7 +168,28 @@ export function modelLimit(id: string, firstLast?: boolean): string {
 }
 
 // Advisory only. Admission and billing continue to use the catalog.
+// 2026-12-30 patrol: these 7 per-request H3 upstream IDs vanished from
+// the EVA catalog (207->207, +7/-7). Not yet real-test/officially
+// confirmed offline, so they stay open with a targeted warning only
+// (GPT patrol ruling H3-RISK-01); do not pause or rename here.
+export const H3_CATALOG_MISSING_IDS = new Set([
+  "eva-req-h3-20s-landscape",
+  "eva-req-h3-20s-portrait",
+  "eva-req-h3-30s-portrait",
+  "eva-req-h3-dialogue",
+  "eva-req-h3-enhance",
+  "eva-req-h3-enhance-fast",
+  "eva-req-h3-text-2k",
+]);
 export function stabilityNote(id: string): string {
+  if (H3_CATALOG_MISSING_IDS.has(id)) {
+    const base = "该线路近期未在上游模型目录中找到，可用性待核实，建议优先选择其他模型。";
+    // Names suggest text-to-video / video enhancement, but this site
+    // only accepts a reference image for them.
+    if (id === "eva-req-h3-text-2k" || id === "eva-req-h3-enhance" || id === "eva-req-h3-enhance-fast")
+      return base + "当前本站需要上传参考图片，暂不支持直接上传视频。";
+    return base;
+  }
   if (/^eva-(?:req-)?h3-/.test(id))
     return "H3 系列曾出现参数提交失败，近期上游稳定性待确认。";
   if (/^eva-img-(?:doubao-)?seedream-/.test(id))
