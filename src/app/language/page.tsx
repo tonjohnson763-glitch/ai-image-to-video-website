@@ -214,6 +214,8 @@ function OwnedLanguage({ user, setUser }: {
       if (stale()) return;
       if (r.status === 401) openAuth("login");
       const result = await readChat(r, writeAssistant);
+      if (!checkOnly) { try { const me = await fetch("/api/auth/me", { cache: "no-store" }); const d = await me.json(); if (d.user?.id === intent.owner) setUser(d.user); } catch {} }
+      if (result.delivery === "truncated") setNotice(`达到输出上限，内容可能未完，本次实扣 ${result.credits ?? ""} 积分`);
       if (ac.signal.aborted || stale()) return;
       const rejected = !checkOnly && ([400, 401, 402, 403, 413, 429].includes(r.status)
         || ["EVA_MODEL_UNVERIFIED", "EVA_LLM_PRICE_UNKNOWN", "EVA_LLM_DISABLED"].includes(result.code ?? ""));

@@ -6,6 +6,7 @@ import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "./eva-llm-catalog";
 export { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG };
 import { quoteFromCostMicro, yuanToMicro } from "./money.ts";
 import { sanitizeUpstreamDetail, upstreamHttpError } from "./upstream-error.ts";
+import { outputCap } from "./eva-llm-policy.ts";
 export function evaLlmModel(id?: string | null) {
   return EVA_LLM_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
 }
@@ -103,12 +104,14 @@ export async function evaChat(modelId: string, messages: { role: string; content
   const res = await fetch(`${evaLlmBaseUrl()}/chat/completions`, {
     method: "POST", redirect: "manual",
     headers: { Authorization: `Bearer ${process.env.EVA_LLM_API_KEY!.trim()}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: m.upstream, messages, stream: false, max_tokens: 1000 }),
+    body: JSON.stringify({ model: m.upstream, messages, stream: false, max_tokens: outputCap(modelId) }),
     signal: AbortSignal.timeout(60000),
   });
   if (!res.ok) throw await upstreamHttpError("llm", res);
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } };
-  return { text: data.choices?.[0]?.message?.content ?? "", usage: data.usage ?? null };
+  const data = (await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } };
+  const fr = data.choices?.[0]?.finish_reason ?? null;
+  if (fr && fr !== "stop" && fr !== "length") throw Error(`finish_${fr}`);
+  return { text: data.choices?.[0]?.message?.content ?? "", usage: data.usage ?? null, finishReason: fr };
 }
 // Official EVA image bodies differ per family (docs 2026-12-26):
 // - Seedream 5.5/5.0 tier lines: resolution "WxH", ratio/aspect_ratio
@@ -256,7 +259,7 @@ export async function* evaChatStream(modelId: string, messages: { role: string; 
   const res = await fetch(`${evaLlmBaseUrl()}/chat/completions`, {
     method: "POST", redirect: "manual",
     headers: { Authorization: `Bearer ${process.env.EVA_LLM_API_KEY!.trim()}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: m.upstream, messages, stream: true, stream_options: { include_usage: true }, max_tokens: 1000 }),
+    body: JSON.stringify({ model: m.upstream, messages, stream: true, stream_options: { include_usage: true }, max_tokens: outputCap(modelId) }),
     signal: AbortSignal.timeout(120000),
   });
   if (!res.ok || !res.body) throw await upstreamHttpError("llm_stream", res);
@@ -278,10 +281,12 @@ export async function* evaChatStream(modelId: string, messages: { role: string; 
         if (data === "[DONE]") return;
         const j = JSON.parse(data);
         const choice = j.choices?.[0];
-        if (j.error || (choice?.finish_reason && choice.finish_reason !== "stop"))
-          throw Error("stream_error");
+        if (j.error) throw Error("stream_error");
+        const fr = choice?.finish_reason;
+        if (fr && fr !== "stop" && fr !== "length") throw Error(`finish_${fr}`);
         const delta = choice?.delta?.content;
         if (typeof delta === "string" && delta) yield { delta };
+        if (fr) yield { finishReason: fr };
         if (j.usage) yield { usage: j.usage };
       }
     }

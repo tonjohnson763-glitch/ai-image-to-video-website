@@ -28,7 +28,7 @@ test("fullcheck: language billing, idempotency, timeouts, migration 0023", () =>
   assert.match(chat, /Idempotency-Key/);
   assert.match(read("src/app/api/eva-image/generate/route.ts"), /Idempotency-Key/);
   const llm = read("src/lib/eva-llm.ts");
-  assert.match(llm, /max_tokens: 1000/);
+  assert.match(llm, /max_tokens: outputCap\(modelId\)/);
   assert.match(llm, /AbortSignal\.timeout/);
   const mig = read("migrations/0023_fullcheck_fixes.sql");
   assert.match(mig, /OLD\.state IN \('polling','copying'\)/);

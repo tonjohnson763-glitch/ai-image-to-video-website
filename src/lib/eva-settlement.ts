@@ -23,16 +23,32 @@ export async function refundCall(db: Db, ref: string, reason: string) {
 // No provider POST from this sweep. Unverifiable new holds get a bounded
 // review window, then a full release. Do not reprice old delivered calls.
 export async function reconcileCalls(db: Db) {
-  const { results } = await db.prepare(`SELECT c.id,c.state FROM eva_calls c
+  let results: {id:string;state:string}[];
+  try {
+  ({ results } = await db.prepare(`SELECT c.id,c.state FROM eva_calls c
+    WHERE c.state='refund_pending'
+    OR (c.business='llm' AND c.held_credits IS NOT NULL AND c.state IN ('held','delivery_pending')
+      AND COALESCE(c.policy_version,1)<2
+      AND unixepoch(c.updated_at)<=unixepoch()-900)
+    OR (c.business='llm' AND c.policy_version>=2 AND c.state IN ('held','delivery_pending')
+      AND c.review_deadline_at IS NOT NULL AND c.review_deadline_at<=unixepoch())
+    OR (c.business='image' AND c.state IN ('charged','held')
+      AND unixepoch(c.created_at)<=unixepoch()-900
+      AND NOT EXISTS(SELECT 1 FROM image_tasks i WHERE i.eva_call_id=c.id))
+    ORDER BY c.updated_at LIMIT 10`).bind().all<{id:string;state:string}>());
+  } catch {
+    // Pre-0035 schema: legacy sweep only.
+    ({ results } = await db.prepare(`SELECT c.id,c.state FROM eva_calls c
     WHERE c.state='refund_pending'
     OR (c.business='llm' AND c.held_credits IS NOT NULL AND c.state IN ('held','delivery_pending')
       AND unixepoch(c.updated_at)<=unixepoch()-900)
     OR (c.business='image' AND c.state IN ('charged','held')
       AND unixepoch(c.created_at)<=unixepoch()-900
       AND NOT EXISTS(SELECT 1 FROM image_tasks i WHERE i.eva_call_id=c.id))
-    ORDER BY c.updated_at LIMIT 10`).bind().all<{id:string;state:string}>();
+    ORDER BY c.updated_at LIMIT 10`).bind().all<{id:string;state:string}>());
+  }
   for (const call of results) {
-    if (!await refundCall(db, call.id, "recovery_timeout"))
+    if (!await refundCall(db, call.id, "unverified_release"))
       console.error(JSON.stringify({ event: "eva_refund_retry_failed", ref: call.id }));
   }
 }

@@ -1,6 +1,6 @@
 import { splitSseBuffer, supportsStreamBody } from "./browser-compat.ts";
 
-export type ChatResult = { text?: string; error?: string; code?: string };
+export type ChatResult = { text?: string; error?: string; code?: string; credits?: number; delivery?: string; finishReason?: string; settlement?: string; balanceRefresh?: boolean };
 
 export async function readChat(response: Response, display: (text: string) => void): Promise<ChatResult> {
   if (!response.headers.get("content-type")?.includes("text/event-stream")) {
@@ -27,7 +27,7 @@ export async function readChat(response: Response, display: (text: string) => vo
         const item = JSON.parse(data);
         if (typeof item.error === "string" && item.error) return item;
         if (typeof item.delta === "string" && item.delta) display(text += item.delta);
-        if (item.done === true && text.trim()) return { text };
+        if (item.done === true && text.trim()) return { text, credits: item.credits, delivery: item.delivery, finishReason: item.finishReason, settlement: item.settlement, balanceRefresh: item.balanceRefresh };
       }
     }
   } finally {
