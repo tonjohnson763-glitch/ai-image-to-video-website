@@ -81,9 +81,18 @@ export function evaUpstreamUnavailable(id?: string | null): boolean {
   return Boolean(id && EVA_UPSTREAM_REMOVED.has(id));
 }
 // Sale pricing: 1.8x purchase cost, 1 yuan = 10 credits.
+// Wan 3.0 两条（GPT V2.0）：每秒单价先四舍五入到 0.1 积分再乘
+// 秒数（参考视频入口未开放，只计输出秒；参考图不收费）。成本与
+// 预留仍按实际进货价计算，不从取整后积分反推。
+const WAN3_PER_SECOND_ROUNDED = new Set(["eva-wan3-0-video", "eva-wan3-0-video-prime"]);
 export function evaQuote(m: EvaModel, resolution: string, duration: number): MoneyQuote | null {
   const rate = m.rates[resolution];
-  return rate === undefined ? null : quoteFromCostMicro(yuanToMicro(rate) * duration);
+  if (rate === undefined) return null;
+  const q = quoteFromCostMicro(yuanToMicro(rate) * duration);
+  if (!WAN3_PER_SECOND_ROUNDED.has(m.id)) return q;
+  const unitTenths = Math.round(rate * 180);
+  const creditsTenths = Math.max(1, unitTenths * duration);
+  return { ...q, creditsTenths, credits: creditsTenths / 10 };
 }
 export function evaCreditsPerSecond(m: EvaModel, resolution: string): number | null {
   const q = evaQuote(m, resolution, 1);

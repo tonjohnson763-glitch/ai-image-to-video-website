@@ -19,7 +19,7 @@ test("fullcheck: MJ real path gated, mode counts EVA, no float tails", () => {
   assert.doesNotMatch(read("src/app/api/image/generate/route.ts"), /createMjGenerate\(/);
   assert.match(read("src/app/api/image/upscale/route.ts"), /legacy_upscale_disabled/);
   assert.match(read("src/lib/mode-status.ts"), /"eva"/);
-  assert.match(read("src/lib/models.ts"), /Math\.round\(m\.rates\[res\] \* 18 \* 10000\)/);
+  assert.match(read("src/lib/models.ts"), /Math\.round\(rate \* 18 \* 10000\) \/ 10000/);
 });
 
 test("fullcheck: language billing, idempotency, timeouts, migration 0023", () => {
