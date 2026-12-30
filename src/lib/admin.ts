@@ -17,6 +17,7 @@ import {
   adminListOrders,
   adminRefundOrder,
 } from "@/lib/purchase-orders";
+import { opsMode } from "@/lib/admin-ops";
 
 export function adminConfigured(): boolean {
   return Boolean(process.env.ADMIN_SECRET?.trim());
@@ -144,6 +145,28 @@ export async function adminOverview() {
       : false,
     mail: await (async () => mailQueueStats())().catch(() => null),
     turnstileConfigured: Boolean(process.env.TURNSTILE_SECRET_KEY?.trim()),
+    // Admin ops todos/changelog (0034): mode + four headline counts.
+    // Degrades to nulls before the migration / while OPS_MODE=off.
+    ops: await (async () => {
+      const mode = opsMode();
+      const empty = { mode, pending: null, doing: null, blocked: null, done: null };
+      if (!db || mode === "off") return empty;
+      try {
+        const rows = await db
+          .prepare("SELECT status, COUNT(*) AS n FROM ops_todos GROUP BY status")
+          .all<{ status: string; n: number }>();
+        const by = Object.fromEntries((rows.results ?? []).map((r) => [r.status, r.n]));
+        return {
+          mode,
+          pending: by.pending ?? 0,
+          doing: by.doing ?? 0,
+          blocked: by.blocked ?? 0,
+          done: by.done ?? 0,
+        };
+      } catch {
+        return empty;
+      }
+    })(),
   };
 }
 

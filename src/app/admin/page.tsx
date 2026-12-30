@@ -1,6 +1,7 @@
 "use client";
 import { secureUUID, upgradeMessage } from "@/lib/generation-client";
 import { failure, readAdmin, type State } from "./state";
+import { OpsChangelogPanel, OpsTodosPanel } from "./ops-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Row = Record<string, unknown>;
@@ -156,7 +157,8 @@ export default function AdminPage() {
 
   const data = state.data;
   const o = data.overview;
-  const tabs = ["概览", "用户", "购买订单", "生成任务", "图片任务", "热门提示词", "审核拦截", "邮件队列", "积分兑换码"];
+  // GPT V1.0: 待办/更新日志紧跟概览，原 9 标签相对顺序不变。
+  const tabs = ["概览", "待办", "更新日志", "用户", "购买订单", "生成任务", "图片任务", "热门提示词", "审核拦截", "邮件队列", "积分兑换码"];
   const table = (rows: Row[], cols: string[]) => (
     <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[640px] text-left text-sm">
       <thead><tr>{cols.map((c) => <th key={c} className="border-b border-slate-700 p-2">{c}</th>)}</tr></thead>
@@ -191,6 +193,10 @@ export default function AdminPage() {
           {Object.entries(o.counts).map(([k, v]) => (
             <div key={k} className="rounded-xl bg-slate-900 p-4">{k}<br /><b>{v ?? "—"}</b></div>
           ))}
+          <div className="rounded-xl bg-slate-900 p-4">待办·待处理<br /><b>{o.ops?.pending ?? "—"}</b></div>
+          <div className="rounded-xl bg-slate-900 p-4">待办·进行中<br /><b>{o.ops?.doing ?? "—"}</b></div>
+          <div className="rounded-xl bg-slate-900 p-4">待办·已阻塞<br /><b>{o.ops?.blocked ?? "—"}</b></div>
+          <div className="rounded-xl bg-slate-900 p-4">待办·已完成<br /><b>{o.ops?.done ?? "—"}</b>{o.ops && o.ops.mode === "off" ? <><br /><span className="text-xs text-slate-500">OPS_MODE 未开启</span></> : null}</div>
           <div className="col-span-2 rounded-xl bg-slate-900 p-4 md:col-span-4">
             Providers：{Object.entries(o.providers).map(([k, v]) => `${k} ${v ? "✅" : "❌"}`).join("　")}
           </div>
@@ -201,6 +207,9 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {tab === "待办" && <OpsTodosPanel />}
+      {tab === "更新日志" && <OpsChangelogPanel />}
 
       {tab === "用户" && (
         <div className="mt-4">
