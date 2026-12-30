@@ -20,15 +20,15 @@ async function handlePOST(req: NextRequest) {
   const aspect = ASPECTS.includes(String(body.aspect_ratio)) ? String(body.aspect_ratio) : "1:1";
   if (!evaImageModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
   if (!evaImageSpecVerified(model, aspect))
-    return NextResponse.json({ error: "该模型/规格协议待核实，暂未开放真实生成，未扣积分", code: "EVA_MODEL_UNVERIFIED" }, { status: 503 });
+    return NextResponse.json({ error: "该模型/规格协议待核实，暂未开放真实生成，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
   if (EVA_IMAGE_UNAVAILABLE.has(model))
-    return NextResponse.json({ error: "该模型上游暂不可用，未扣积分", code: "EVA_IMAGE_NO_CHANNEL" }, { status: 503 });
+    return NextResponse.json({ error: "该模型暂不可用，未扣积分", code: "MODEL_IMAGE_NO_CHANNEL" }, { status: 503 });
   if (!prompt || prompt.length > 5000) return NextResponse.json({ error: "提示词为空或过长" }, { status: 400 });
   if (evaImageModel(model)?.family === "midjourney" && prompt.length > MJ_PROMPT_LIMIT)
     return NextResponse.json({ error: MJ_PROMPT_TOO_LONG, code: "MJ_PROMPT_TOO_LONG" }, { status: 400 });
   if (evaImageQuoteCredits(model) === null)
-    return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "EVA_IMAGE_PRICE_UNKNOWN" }, { status: 503 });
-  if (!evaImageRealEnabled()) return NextResponse.json({ error: "EVA生图待开启，未扣积分", code: "EVA_IMAGE_DISABLED", credits: evaImageQuoteCredits(model) }, { status: 503 });
+    return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "MODEL_IMAGE_PRICE_UNKNOWN" }, { status: 503 });
+  if (!evaImageRealEnabled()) return NextResponse.json({ error: "生图待开启，未扣积分", code: "MODEL_IMAGE_DISABLED", credits: evaImageQuoteCredits(model) }, { status: 503 });
   const user = await getCurrentUser(req).catch(() => null);
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
@@ -53,7 +53,7 @@ async function handlePOST(req: NextRequest) {
     if (existing.state === "succeeded" && existing.result_json)
       return NextResponse.json(JSON.parse(String(existing.result_json)));
     if (existing.state === "failed_refunded")
-      return NextResponse.json({ error: readableUpstreamError(String(existing.error ?? "")), code: "EVA_UPSTREAM_FAILED" }, { status: 502 });
+      return NextResponse.json({ error: readableUpstreamError(String(existing.error ?? "")), code: "MODEL_UPSTREAM_FAILED" }, { status: 502 });
     if (existing.state === "refund_pending")
       return NextResponse.json({ error: "退款待核对，请勿重复提交", code: "REFUND_PENDING" }, { status: 503 });
     const t = await db.prepare("SELECT id FROM image_tasks WHERE eva_call_id=?").bind(String(existing.id)).first<{ id: string }>().catch(() => null);
@@ -82,11 +82,11 @@ async function handlePOST(req: NextRequest) {
   } catch (e) {
     const msg = String(e);
     if (msg.includes("UNIQUE") || msg.includes("unique")) return NextResponse.json({ error: "重复提交，已拦截未重复扣费", code: "duplicate" }, { status: 409 });
-    if (msg.includes("unverified")) return NextResponse.json({ error: "该模型/规格未开放或次数已用完，未扣积分", code: "EVA_MODEL_UNVERIFIED" }, { status: 503 });
-    if (msg.includes("budget")) return NextResponse.json({ error: "EVA 预算已用完，未扣积分", code: "EVA_BUDGET" }, { status: 429 });
+    if (msg.includes("unverified")) return NextResponse.json({ error: "该模型/规格未开放或次数已用完，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
+    if (msg.includes("budget")) return NextResponse.json({ error: "预算已用完，未扣积分", code: "MODEL_BUDGET" }, { status: 429 });
     if (msg.includes("balance")) return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 });
     console.error(JSON.stringify({ event: "eva_image_insert_failed", error: msg.slice(0, 200) }));
-    return NextResponse.json({ error: "提交结果待确认，请使用原请求重试", code: "EVA_DB_UNAVAILABLE" }, { status: 503 });
+    return NextResponse.json({ error: "提交结果待确认，请使用原请求重试", code: "MODEL_DB_UNAVAILABLE" }, { status: 503 });
   }
   // A lost send acknowledgement can mean the consumer already started.
   // The task is the durable outbox. Cron recovers it under the same claim.

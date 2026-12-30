@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { VideoModel } from "./models";
+import { internalModelCandidates } from "./public-model.ts";
 
 type Row = {
   id: string;
@@ -14,11 +15,11 @@ type Snapshot = { rows: Map<string, Row>; demo: boolean };
 type Account = { id: string; emailVerified?: boolean } | null;
 
 export function videoStatus(model: VideoModel | undefined, user: Account, data: Snapshot | null | undefined) {
-  if (model?.unavailable) return "上游暂不可用";
+  if (model?.unavailable) return "暂不可用";
   if (data === undefined) return "配置加载中";
   const row = model && data?.rows.get(model.id);
   if (!row || typeof row.enabled !== "boolean") return "配置加载失败";
-  if (row.upstreamUnavailable) return "上游暂不可用";
+  if (row.upstreamUnavailable) return "暂不可用";
   if (data?.demo) return model?.provider === "wan" ? "演示模式" : "暂未开放";
   if (!user) return "登录后使用";
   if (!user.emailVerified) return "未验证邮箱";
@@ -39,9 +40,9 @@ export function useVideoMode(user: Account, resolved = true) {
       .then(async (response) => {
         if (!response.ok) throw Error();
         const d = await response.json();
-        if (d.videoUserId !== owner || ![d.videoModels, d.evaModels, d.evaRequestModels].every(Array.isArray)) throw Error();
+        if (d.videoUserId !== owner || ![d.videoModels, d.modelsSecond, d.modelsRequest].every(Array.isArray)) throw Error();
         const rows = new Map<string, Row>();
-        for (const row of [...d.videoModels, ...d.evaModels, ...d.evaRequestModels]) rows.set(row.id, row);
+        for (const row of [...d.videoModels, ...d.modelsSecond, ...d.modelsRequest]) { rows.set(row.id, row); for (const c of (typeof internalModelCandidates === "function" ? internalModelCandidates(row.id) : [])) rows.set(c, row); }
         if (!signal.aborted) setState({ key, data: { rows, demo: d.videoDemo === true } });
       })
       .catch(() => { if (!signal.aborted) setState({ key, data: null }); });

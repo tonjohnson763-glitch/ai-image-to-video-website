@@ -131,7 +131,7 @@ export async function order(
   const fingerprint = await digest(
     JSON.stringify({ provider: route.provider, priceModel: route.priceModel, input }),
   );
-  const id = (route.provider === "xpivot" ? "xp-" : route.provider === "eva" ? "eva-" : "hw-") + crypto.randomUUID();
+  const id = (route.provider === "xpivot" ? "xp-" : route.provider === "eva" ? "kl-" : "hw-") + crypto.randomUUID();
   const find = () =>
     env.DB.prepare("SELECT * FROM wan_jobs WHERE user_id=? AND request_key=?")
       .bind(user, key)

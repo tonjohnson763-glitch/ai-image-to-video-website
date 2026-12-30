@@ -55,12 +55,12 @@ export function readableUpstreamError(raw: string | null | undefined): string {
   if (/prompt must be at most 1024|at most 1024 characters/i.test(s))
     return MJ_PROMPT_TOO_LONG;
   if (/permission_denied|服务异常/i.test(s))
-    return "上游服务异常，请稍后重试";
+    return "服务异常，请稍后重试";
   if (/content[_ ]?(policy|filter)|moderation|sensitive/i.test(s))
-    return "提示词未通过上游内容审核，请修改后重试";
+    return "提示词未通过内容审核，请修改后重试";
   if (/timeout|timed out/i.test(s))
-    return "上游生成超时，请稍后重试";
+    return "生成超时，请稍后重试";
   if (/no available channel|no_channel|暂不可用/i.test(s))
-    return "该模型上游暂不可用，请换个模型重试";
+    return "该模型暂不可用，请换个模型重试";
   return "生成失败";
 }

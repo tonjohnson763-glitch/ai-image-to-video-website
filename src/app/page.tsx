@@ -21,6 +21,7 @@ import {
   PROMPT_TIPS,
 } from "@/lib/presets";
 import { useVideoMode } from "@/lib/use-video-mode";
+import { publicModelId } from "@/lib/public-model";
 import { canvasModelName, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, batchPrice, videoStartingPrice, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
@@ -176,7 +177,7 @@ export default function Home() {
   useEffect(() => { let live = true;
     fetch("/api/models/stats?scope=video").then(r => r.ok ? r.json() : null).then(d => {
       if (!live || !d?.items) return;
-      const it = d.items.find((x: {modelId:string}) => x.modelId === modelId);
+      const it = d.items.find((x: {modelId:string}) => x.modelId === publicModelId(modelId));
       setStatsLabel(it?.label ?? "近24小时 · 暂无样本（0单）");
     }).catch(() => {}); return () => { live = false; };
   }, [modelId]);
@@ -465,7 +466,7 @@ export default function Home() {
           stageText?: string;
         };
         if (stopped || epoch !== accountEpoch.current) return;
-        if((taskId.startsWith("hw-")||taskId.startsWith("xp-")||taskId.startsWith("eva-")) && (data.status==="completed" || data.status==="failed"))
+        if((taskId.startsWith("hw-")||taskId.startsWith("xp-")||(taskId.startsWith("eva-") || taskId.startsWith("kl-"))) && (data.status==="completed" || data.status==="failed"))
           void fetch("/api/auth/me").then(r=>r.json()).then(d=>{ if (epoch === accountEpoch.current && d.user?.id === userRef.current?.id) handleAuthChange(d.user); }).catch(()=>{});
         if(data.status==="unknown"){
           batch.current?.stop();
@@ -808,8 +809,8 @@ export default function Home() {
                 ))}
               </div>
               <p className="mt-2 shrink-0 text-xs text-[#8FA3C0]">
-                {billingMode === "second" && (<>EVA API 视频项目（按秒 · {EVA_MODELS.length} 个）</>)}
-                {billingMode === "request" && (<>EVA 按次 {EVA_REQUEST_MODELS.length} 个 + 其他线路 {modelsForBilling("request").length - EVA_REQUEST_MODELS.length} 个</>)} · 本栏共 {modelsForBilling(billingMode).length} 项 · 1 元 = 10 积分
+                {billingMode === "second" && (<>视频模型（按秒 · {EVA_MODELS.length} 个）</>)}
+                {billingMode === "request" && (<>按次模型 {EVA_REQUEST_MODELS.length} 个 + 其他线路 {modelsForBilling("request").length - EVA_REQUEST_MODELS.length} 个</>)} · 本栏共 {modelsForBilling(billingMode).length} 项 · 1 元 = 10 积分
               </p>
               <div className="mt-2 flex shrink-0 gap-1.5 overflow-x-auto whitespace-nowrap py-1 lg:flex-wrap">
                 {familyOptions.map((f) => (

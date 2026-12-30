@@ -408,7 +408,7 @@ export default function ImagePage() {
             openAuth("login");
             return false;
           }
-          if ((r.ok && d.id) || d.code === "EVA_UPSTREAM_FAILED") intent.accept();
+          if ((r.ok && d.id) || d.code === "MODEL_UPSTREAM_FAILED") intent.accept();
           if (r.status === 202 && d.id) {
             setStatusText("生成中…");
             poll(d.id, (t) => {
@@ -534,7 +534,7 @@ export default function ImagePage() {
                 {length} / {limit}
               </span>
             </div>
-            <h2 className="mt-5 mb-2 text-sm font-medium">EVA 生图模型 · {EVA_IMAGE_PUBLIC.length} 个</h2>
+            <h2 className="mt-5 mb-2 text-sm font-medium">生图模型 · {EVA_IMAGE_PUBLIC.length} 个</h2>
             <ModelPicker
               disabled={busy}
               current={evaModel}

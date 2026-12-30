@@ -41,5 +41,5 @@ test("CANVAS-STATUS-01 canvas generate button honors dynamic upstream-unavailabl
   const src = readFileSync(new URL("../src/app/canvas/page.tsx", import.meta.url), "utf8");
   const footer = src.slice(src.indexOf('node.kind === "video" && ('));
   assert.match(footer, /videoMode\.status\(ALL_VIDEO_MODELS\.find/);
-  assert.match(footer, /"上游暂不可用"\)\}? "暂不可用，请重新选择模型"|"上游暂不可用"\)\? "暂不可用，请重新选择模型"/);
+  assert.match(footer, /"暂不可用"\)\}? "暂不可用，请重新选择模型"|"暂不可用"\)\? "暂不可用，请重新选择模型"/);
 });

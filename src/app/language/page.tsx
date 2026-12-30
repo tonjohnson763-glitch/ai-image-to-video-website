@@ -218,8 +218,8 @@ function OwnedLanguage({ user, setUser }: {
       if (result.delivery === "truncated") setNotice(`达到输出上限，内容可能未完，本次实扣 ${result.credits ?? ""} 积分`);
       if (ac.signal.aborted || stale()) return;
       const rejected = !checkOnly && ([400, 401, 402, 403, 413, 429].includes(r.status)
-        || ["EVA_MODEL_UNVERIFIED", "EVA_LLM_PRICE_UNKNOWN", "EVA_LLM_DISABLED"].includes(result.code ?? ""));
-      if ((result.text && !result.error) || result.code === "EVA_UPSTREAM_FAILED" || rejected) {
+        || ["MODEL_UNVERIFIED", "MODEL_LLM_PRICE_UNKNOWN", "MODEL_LLM_DISABLED"].includes(result.code ?? ""));
+      if ((result.text && !result.error) || result.code === "MODEL_UPSTREAM_FAILED" || rejected) {
         resolved.current.add(intent);
         if (checkOnly && abortRef.current && activeKey.current === key) abortRef.current.abort();
         if (safeStorage.getItem(storageKey) === JSON.stringify(intent)) safeStorage.removeItem(storageKey);
@@ -299,7 +299,7 @@ function OwnedLanguage({ user, setUser }: {
       <button type="button" onClick={() => pickModel(m.id)} disabled={!m.available} className="min-h-11 flex-1 text-left disabled:cursor-not-allowed disabled:opacity-50">
         <span className="block text-sm font-medium text-[#EFF4FF]">{m.name} {m.available
           ? <span className="text-xs text-emerald-300">可用</span>
-          : <span className="text-xs text-[#9FACBF]">上游暂不可用</span>}</span>
+          : <span className="text-xs text-[#9FACBF]">暂不可用</span>}</span>
         <span className="block text-xs text-[#9FACBF]">{m.family} · {m.creditsPerCall !== null ? "按次计费" : "按 Token 计费"} · {saleText(m)}</span>
         {modelLimit(m.id) && <span className="block text-xs text-[#9FACBF]/80">{modelLimit(m.id)}</span>}
       </button>

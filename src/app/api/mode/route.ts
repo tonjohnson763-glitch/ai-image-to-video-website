@@ -1,15 +1,16 @@
 import { privateApi } from "@/lib/private-api";
 import { NextResponse } from "next/server";
 import { bindings, paidSchemaReady, resources, storage } from "@/lib/paid-env";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, IMAGE_MODELS } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, } from "@/lib/models";
 import { routeModel } from "@/lib/provider-router";
 import { generationEnabled, isBailianConfigured } from "@/lib/bailian";
 import { hasDatabase } from "@/lib/db";
-import { isMjConfigured } from "@/lib/mj";
+
 import { xpivotRealEnabled, xpivot25RealEnabled, isXpivot25 } from "@/lib/xpivot";
 import { getCurrentUser } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
+import { sanitizePublicModel } from "@/lib/public-model";
 import { evaLlmPublicModels, evaImagePublicModels, evaLlmRealEnabled, evaImageRealEnabled } from "@/lib/eva-llm";
 import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified } from "@/lib/eva";
 
@@ -119,42 +120,24 @@ async function handleGET(req: Request) {
   const top = topLevelMode(wanReadyAny, xpivotReadyAny, evaRealEnabled() || evaRequestRealEnabled());
   const scope = new URL(req.url).searchParams.get("scope");
   const want = (name: string) => !scope || scope === name;
+  const pub = (m: Record<string, unknown>) => sanitizePublicModel(m);
   return NextResponse.json({
-    mode: top.mode,
+    mode: top.mode === "mock" ? "mock" : "multi",
     videoUserId: user?.id ?? null,
     videoDemo: !env.DB && top.mode === "mock",
     label: top.label,
-    providers: {
-      seedance: false,
-      apimodels: false,
-      kling: false,
-      wan: wanReadyAny,
-      bailian: wanReadyAny,
-      xpivot: xpivotReadyAny,
-      eva: evaRealEnabled() || evaRequestRealEnabled(),
-      mj: isMjConfigured(),
-      // E-5.3: DeepSeek client removed from keylife; keep the field false
-      // for old clients. The Cloudflare production Secret is untouched.
-      deepseek: false,
-    },
     database,
-    xpivot25GenerationOpen: xpivotReadyAny,
-    evaGenerationOpen: evaRealEnabled(),
-    evaModels: !want("video") ? [] : EVA_MODELS.map((m) => ({ ...m,
-      upstreamUnavailable: evaUpstreamUnavailable(m.id),
-      enabled: evaRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaUpstreamUnavailable(m.id),
-      testSpec: null })),
-    evaRequestOpen: evaRequestRealEnabled(),
-    evaRequestModels: !want("video") ? [] : EVA_REQUEST_MODELS.map((m) => ({ ...m,
-      upstreamUnavailable: evaRequestUpstreamUnavailable(m.id),
-      enabled: evaRequestRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaRequestUpstreamUnavailable(m.id),
-      testSpec: null })),
-    evaLlmOpen: evaLlmRealEnabled(),
-    evaLlmModels: want("language") ? evaLlmPublicModels() : [],
-    evaImageOpen: evaImageRealEnabled(),
-    evaImageModels: want("image") ? evaImagePublicModels() : [],
-    videoModels: want("video") ? videoModels : [],
-    imageModels: want("image") ? IMAGE_MODELS : [],
+    generationOpen: evaRealEnabled() || xpivotReadyAny,
+    modelsSecond: !want("video") ? [] : EVA_MODELS.map((m) => pub({ ...m,
+      enabled: evaRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaUpstreamUnavailable(m.id) })),
+    requestOpen: evaRequestRealEnabled(),
+    modelsRequest: !want("video") ? [] : EVA_REQUEST_MODELS.map((m) => pub({ ...m,
+      enabled: evaRequestRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaRequestUpstreamUnavailable(m.id) })),
+    llmOpen: evaLlmRealEnabled(),
+    llmModels: want("language") ? evaLlmPublicModels().map((m) => pub({ ...m })) : [],
+    imageOpen: evaImageRealEnabled(),
+    imageModels: want("image") ? evaImagePublicModels().map((m) => pub({ ...m })) : [],
+    videoModels: want("video") ? videoModels.map((m) => pub({ ...m })) : [],
   });
 }
 

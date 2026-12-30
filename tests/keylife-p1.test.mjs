@@ -261,7 +261,7 @@ test("06 rejected refund is never advertised as paid, reconciliation releases ex
   await Promise.all([reconcileCalls(env.DB),reconcileCalls(env.DB)]);
   assert.deepEqual(balance(),[90,0]);
   assert.equal(one("SELECT count(*) n FROM credit_ledger WHERE kind='refund'").n,1);
-  assert.equal((await (await call(chat,llm,key)).json()).code,"EVA_UPSTREAM_FAILED");
+  assert.equal((await (await call(chat,llm,key)).json()).code,"MODEL_UPSTREAM_FAILED");
   assert.equal(fetch.mock.callCount(),1);
 });
 

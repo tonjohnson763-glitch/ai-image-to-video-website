@@ -664,7 +664,7 @@ const res = await fetch("/api/eva-image/generate", {
 });
 const data = await res.json() as { id?: string; code?: string; status?: string; images?: string[]; error?: string; demo?: boolean};
 if (!res.ok ||!data.id) {
-  if (data.code === "EVA_UPSTREAM_FAILED") intent.accept();
+  if (data.code === "MODEL_UPSTREAM_FAILED") intent.accept();
   updateNode(node.id, { status: "failed", error: data.error?? "出图提交失败"}, "none"); return;
 }
 intent.accept();
@@ -1155,7 +1155,7 @@ className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-
 <button key={a} type="button" className={chip(node.data.aspect === a)}
 onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
 ))}
-<select value={node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id} aria-label="EVA 生图模型"
+<select value={node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id} aria-label="生图模型"
 onChange={(e) => updateNode(node.id, { imageModel: e.target.value})}
 className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none">
 {EVA_IMAGE_PUBLIC.map((m) => (
@@ -1167,10 +1167,10 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 <button type="button" disabled={node.data.status === "processing"}
 onClick={() => void submitNode(node, () => generateImage(node))}
 className="min-h-12 w-full rounded-xl bg-sky-500 py-2.5 text-[15px] font-semibold text-white hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-400">
-{node.data.status === "processing"? "出图中…": "生成图片 · EVA · 按所选模型扣费"}
+{node.data.status === "processing"? "出图中…": "生成图片 · 按所选模型扣费"}
 </button>
 {node.data.demo && node.data.images?.length? (
-<p className="text-xs text-blue-300">EVA 生图已开放，全部可用。</p>
+<p className="text-xs text-blue-300">生图已开放，全部可用。</p>
 ): null}
 </>
 )}
@@ -1198,7 +1198,7 @@ className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-
 <button key={mode} type="button" role="tab" aria-selected={bm === mode}
 onClick={() => { if (bm === mode) return;
 const remembered = mode === "second"? node.data.modelSecond: node.data.modelRequest;
-const pool = modelsForBilling(mode).filter((x) => !x.unavailable && videoMode.status(x) !== "上游暂不可用");
+const pool = modelsForBilling(mode).filter((x) => !x.unavailable && videoMode.status(x) !== "暂不可用");
 const target = pool.find((x) => x.id === remembered && (x.provider === "eva" || videoMode.canSubmit(x)))?? pool.find((x) => videoMode.canSubmit(x))?? pool.find((x) => x.provider === "eva")?? pool[0];
 updateNode(node.id, { billingMode: mode,
 ...(bm === "second"? { modelSecond: node.data.model}: { modelRequest: node.data.model}),
@@ -1215,21 +1215,21 @@ duration: Math.min(m?.maxDurationSec?? 5, Math.max(m?.minDuration?? 5, node.data
 aspect: m && !m.aspects.includes(node.data.aspect?? "9:16")? "9:16": node.data.aspect});}}
 className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none" aria-label="视频模型">
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
-<optgroup label="玄枢 / HappyWan（按次）">
+<optgroup label="HappyWan（按次）">
 {VIDEO_MODELS.map((m) => (
-<option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "上游暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
-<optgroup label="EVA API 按次">
+<optgroup label="按次计费">
 {EVA_REQUEST_MODELS.map((m) => (
-<option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "上游暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 </>)}
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "second" && (
-<optgroup label="EVA API 按秒">
+<optgroup label="按秒计费">
 {EVA_MODELS.map((m) => (
-<option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "上游暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
+<option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 )}
@@ -1307,10 +1307,10 @@ r.readAsDataURL(f);
 {node.kind === "video" && (
 <footer className="border-t border-slate-700 p-3">
 <button type="button"
-disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "上游暂不可用"}
+disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "暂不可用"}
 onClick={() => void submitNode(node, () => generateVideo(node))}
 className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
-{(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "上游暂不可用")? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
+{(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "暂不可用")? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
 </button>
 </footer>
 )}

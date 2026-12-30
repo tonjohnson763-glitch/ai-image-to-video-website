@@ -41,10 +41,10 @@ test("static catalog + language page + chat route enforce pause", () => {
   assert.equal((cat.match(/available:false/g) || []).length, 3);
   const page = readFileSync(new URL("../src/app/language/page.tsx", import.meta.url), "utf8");
   assert.match(page, /disabled=\{!m\.available\}/);
-  assert.match(page, /上游暂不可用/);
+  assert.match(page, /暂不可用/);
   assert.match(page, /m\.id === prefs\.modelId && m\.available/);
   const route = readFileSync(new URL("../src/app/api/eva-assistant/chat/route.ts", import.meta.url), "utf8");
   const guard = route.indexOf("evaLlmUpstreamUnavailable(model)");
   assert.ok(guard > 0 && guard < route.indexOf("INSERT INTO eva_calls"), "reject before hold");
-  assert.match(route, /EVA_LLM_UPSTREAM_UNAVAILABLE/);
+  assert.match(route, /MODEL_LLM_UPSTREAM_UNAVAILABLE/);
 });

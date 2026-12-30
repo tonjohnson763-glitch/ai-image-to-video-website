@@ -117,14 +117,15 @@ test("video status distinguishes identity, readiness, pause, failure and demo", 
   data.rows.get(model.id).enabled = true;
   assert.equal(videoStatus(model, user, data), "可用");
   data.rows.get(model.id).upstreamUnavailable = true;
-  assert.equal(videoStatus(model, user, data), "上游暂不可用");
-  for (const status of ["配置加载中", "配置加载失败", "未验证邮箱", "登录后使用", "暂未开放", "上游暂不可用", "演示模式"])
+  assert.equal(videoStatus(model, user, data), "暂不可用");
+  for (const status of ["配置加载中", "配置加载失败", "未验证邮箱", "登录后使用", "暂未开放", "暂不可用", "演示模式"])
     blocked(await run(project(["a"]), status), status);
 });
 test("HappyWan single-tier names and prices remain distinct", () => {
-  for (const [id, prefix, cost] of [["happywan-720", "WAN", 150], ["eva-req-happywan-720p", "EVA", 81]]) {
+  for (const [id, cost] of [["happywan-720", 150], ["eva-req-happywan-720p", 81]]) {
     const m = models.ALL_VIDEO_MODELS.find(m => m.id === id);
-    assert.ok(models.canvasModelName(m).startsWith("[" + prefix + "] HappyWan"));
+    assert.ok(models.canvasModelName(m).startsWith("HappyWan"));
+    assert.ok(!/EVA|WAN\]|玄枢/.test(models.canvasModelName(m)));
     assert.ok(models.videoStartingPrice(m).startsWith(cost + "积分"));
   }
 });
@@ -164,7 +165,7 @@ test("account changes invalidate permissions immediately and discard late mode r
   const model = models.VIDEO_MODELS[0];
   async function reply(index, owner, enabled) {
     requests[index].resolve(Response.json({
-      videoUserId: owner, videoModels: [{ id: model.id, enabled }], evaModels: [], evaRequestModels: [],
+      videoUserId: owner, videoModels: [{ id: model.id, enabled }], modelsSecond: [], modelsRequest: [],
     }));
     await new Promise(resolve => setImmediate(resolve));
   }

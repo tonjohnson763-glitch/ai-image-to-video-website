@@ -21,7 +21,7 @@ test("EVA catalog: 53 per-second models (muse-video-2.0 delisted: no channel) ac
   assert.equal(eva.EVA_REQUEST_CATALOG.length, 37);
   assert.equal(eva.evaRequestQuoteCredits(eva.evaRequestModel("eva-req-viduq4-preview"), "720P"), 18);
   assert.equal(eva.evaRequestQuoteCredits(eva.evaRequestModel("eva-req-seedance-2-6-request-line-p"), "4K"), 270);
-  assert.equal(eva.evaRequestUnavailable(), "EVA_REQUEST_DISABLED");
+  assert.equal(eva.evaRequestUnavailable(), "MODEL_REQUEST_DISABLED");
   assert.equal(models.videoCredits("eva-req-viduq4-preview", 16, "1080P"), 18);
 });
 
@@ -50,7 +50,7 @@ test("EVA closed by default: switches off, budget 0, unavailable", async () => {
     delete process.env[k];
   assert.equal(eva.evaRealEnabled(), false);
   assert.equal(eva.evaBudgetFen(), 0);
-  assert.equal(eva.evaUnavailable(), "EVA_DISABLED");
+  assert.equal(eva.evaUnavailable(), "MODEL_DISABLED");
   await assert.rejects(
     eva.evaAdapter.submit({ modelId: "eva-muse-video-2", imageBase64: "x", imageMime: "image/png", prompt: "p", resolution: "720P", duration: 5 }),
     /disabled/);
