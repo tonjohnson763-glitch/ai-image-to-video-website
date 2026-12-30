@@ -7,6 +7,7 @@
 //      CC0 公开示例视频（公开地址），页面上会明确标注，不是 AI 生成的。
 
 "use client";
+import { usePanelFocus } from "@/lib/use-panel-focus";
 import { secureUUID, withDeadline, upgradeMessage, requirePaymentCrypto, videoBatch } from "@/lib/generation-client";
 import { prepareImage, uploadError } from "@/lib/image-upload";
 import { formatLocalTime, IMAGE_ACCEPT, copyText, safeStorage } from "@/lib/browser-compat";
@@ -274,17 +275,15 @@ export default function Home() {
   const [colorPreset, setColorPreset] = useState("");
   const [stylePreset, setStylePreset] = useState("");
   const [count, setCount] = useState(1);
-  const togglePanel = (p: NonNullable<typeof openPanel>) => setOpenPanel((cur) => (cur === p ? null : p));
+  const [fromMobileBar, setFromMobileBar] = useState(false);
+  const togglePanel = (p: NonNullable<typeof openPanel>, mobile = false) => {
+    setFromMobileBar(mobile);
+    setOpenPanel(cur => cur === p ? null : p);
+  };
   useEffect(()=>{ const onKey=(e:KeyboardEvent)=>{ if(e.key==="Escape") setOpenPanel(null); }; window.addEventListener("keydown",onKey); return ()=>window.removeEventListener("keydown",onKey); },[]);
-  useEffect(()=>{ if(!openPanel) return; const panel=document.querySelector<HTMLElement>("[data-video-panel]"); if(!panel) return;
-    const sel='button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])';
-    panel.querySelector<HTMLElement>(sel)?.focus();
-    const onKey=(e:KeyboardEvent)=>{ if(e.key==="Escape"){ document.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus(); return; }
-      if(e.key!=="Tab") return; const items=[...panel.querySelectorAll<HTMLElement>(sel)]; if(!items.length) return;
-      const first=items[0], last=items[items.length-1];
-      if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
-      else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); } };
-    window.addEventListener("keydown",onKey); return ()=>window.removeEventListener("keydown",onKey); },[openPanel]);
+  usePanelFocus(openPanel, "[data-video-panel]", fromMobileBar
+    ? '.video-actions [aria-controls="video-picker"]'
+    : 'main button[aria-expanded="true"]');
   useEffect(()=>{ if(!toast) return; const t=setTimeout(()=>setToast(null), toast.kind==="error"?6000:3200); return ()=>clearTimeout(t); },[toast]);
 
   // 登录后历史从云端加载（跨设备）；退出恢复本浏览器 localStorage 记录。
@@ -783,8 +782,8 @@ export default function Home() {
           {openPanel && <button type="button" aria-label="关闭面板" onClick={() => setOpenPanel(null)} className="fixed inset-0 z-30 cursor-default bg-transparent" />}
           {/* 弹窗层 */}
           {openPanel === "model" && (
-            <div id="video-picker" role="region" aria-label="选择视频模型"
-              className="video-picker fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:bottom-auto lg:top-1/2 lg:-translate-y-1/2 lg:max-h-[70dvh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
+            <div id="video-picker" data-video-panel role="region" aria-label="选择视频模型"
+              className="video-picker fixed inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[46] mx-auto flex max-h-[min(75dvh,calc(100dvh-92px-env(safe-area-inset-bottom)))] max-w-[560px] flex-col overflow-y-auto overscroll-contain lg:bottom-auto lg:top-1/2 lg:max-h-[70dvh] lg:w-[min(560px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-3 shadow-2xl">
               <div className="flex shrink-0 items-center gap-2 rounded-xl bg-black/30 px-3">
                 <span aria-hidden="true" className="text-slate-400">⌕</span>
                 <input value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
@@ -1219,7 +1218,7 @@ export default function Home() {
       {!openPanel && !lightbox && (
       <div className="video-actions fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 flex items-center gap-2 rounded-2xl border border-[#2A3A5C] bg-[#0F1A2E]/95 p-2 shadow-2xl backdrop-blur lg:hidden">
         <button type="button" aria-controls="video-picker" aria-label={"选择模型，" + (billingMode === "second" ? "按秒" : "按次") + pickerLabel}
-          onClick={() => togglePanel("model")} className="min-h-11 min-w-0 flex-1 rounded-xl px-1 text-left text-sm text-slate-100">
+          onClick={() => togglePanel("model", true)} className="min-h-11 min-w-0 flex-1 rounded-xl px-1 text-left text-sm text-slate-100">
           <span className="block truncate">{billingMode === "second" ? "按秒" : "按次"} · {pickerLabel}</span>
           <span className="block truncate text-xs text-[#A9BCD6]">{resolution} · {duration}s · {aspect === "adaptive" ? "自适应" : aspect}{lastImageFile ? (flSupported ? " · 首尾帧" : " · 尾帧停用") : ""}</span>
         </button>

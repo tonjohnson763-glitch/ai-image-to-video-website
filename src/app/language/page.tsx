@@ -1,4 +1,5 @@
 "use client";
+import { usePanelFocus } from "@/lib/use-panel-focus";
 import { copyText, safeStorage, supportsFetchStream } from "@/lib/browser-compat";
 import { readChat } from "@/lib/language-stream";
 import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generation-client";
@@ -85,15 +86,7 @@ function OwnedLanguage({ user, setUser }: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [closeModelMenu]);
-  useEffect(() => { if (!modelMenu) return; const panel = document.querySelector<HTMLElement>(".lang-menu"); if (!panel) return;
-    const sel = 'button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])';
-    panel.querySelector<HTMLElement>(sel)?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { document.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus(); return; }
-      if (e.key !== "Tab") return; const items = [...panel.querySelectorAll<HTMLElement>(sel)]; if (!items.length) return;
-      const first = items[0], last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } };
-    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [modelMenu]);
+  usePanelFocus(modelMenu, ".language-picker.lang-menu", '.language-page button[aria-expanded="true"]');
   const active = sessions.find((s) => s.id === activeId) ?? null;
   const msgs = useMemo(() => active?.msgs ?? [], [active]);
   const model = EVA_LLM_PUBLIC.find((m) => m.id === modelId) ?? null;

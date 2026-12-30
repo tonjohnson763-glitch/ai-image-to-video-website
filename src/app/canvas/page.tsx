@@ -7,6 +7,7 @@
 // 无密钥时后端返回演示占位并明确标注。画布状态存 localStorage。
 
 "use client";
+import { usePanelFocus } from "@/lib/use-panel-focus";
 import { withDeadline, upgradeMessage, RequestKeys } from "@/lib/generation-client";
 import { prepareImage, uploadError } from "@/lib/image-upload";
 import { AUDIO_ACCEPT, IMAGE_ACCEPT, copyText, safeStorage } from "@/lib/browser-compat";
@@ -158,6 +159,7 @@ const [syncRetry, setSyncRetry] = useState(false);
 const replica = useRef<ReturnType<typeof canvasReplica<CanvasState>> | null>(null);
 const recordEdit = useRef<((next: CanvasState) => void) | null>(null);
 const [menu, setMenu] = useState<{ sx: number; sy: number; wx: number; wy: number} | null>(null);
+usePanelFocus(menu, "#canvas-add-menu");
 const [panel, setPanel] = useState<null | "nodes" | "square" | "assets" | "all" | "director" | "editor">(null);
 
 const [trimStart, setTrimStart] = useState(0);
@@ -1318,7 +1320,7 @@ className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semi
 
 {/* 双击添加节点菜单 */}
 {menu && (
-<div data-ui className="absolute z-40" style={{ left: Math.max(8, Math.min(menu.sx, (containerRef.current?.clientWidth ?? 390) - 232)), top: Math.max(8, Math.min(menu.sy, (containerRef.current?.clientHeight ?? 600) - 320))}}>
+<div id="canvas-add-menu" role="dialog" aria-label="添加节点" data-ui className="absolute z-40" style={{ left: Math.max(8, Math.min(menu.sx, (containerRef.current?.clientWidth ?? 390) - 232)), top: Math.max(8, Math.min(menu.sy, (containerRef.current?.clientHeight ?? 600) - 320))}}>
 {addMenu({ x: menu.wx, y: menu.wy})}
 </div>
 )}
