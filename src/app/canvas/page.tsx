@@ -791,7 +791,7 @@ setNotice(`导入成功：${imported.projectName}（${imported.nodes.length} 个
 }
 
 const toolBtn = (active: boolean) =>
-`flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2.5 text-[11px] ${active? "bg-slate-800 text-white": "text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"}`;
+`flex w-full flex-col items-center gap-1 whitespace-nowrap rounded-xl px-0.5 py-2.5 text-[11px] ${active? "bg-slate-800 text-white": "text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"}`;
 const chip = (active: boolean) =>
 `inline-flex min-h-11 items-center rounded-full px-3 py-2 text-sm whitespace-nowrap ${active? "bg-indigo-500 text-white": "bg-slate-800 text-slate-300 hover:bg-slate-700"}`;
 const menuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-slate-200 hover:bg-slate-800";
@@ -875,7 +875,7 @@ aria-label="项目名"
 )}
 <div className="relative flex flex-1 overflow-hidden">
 {/* 左竖排工具栏（桌面） */}
-<nav className="z-30 hidden w-16 shrink-0 overflow-y-auto flex-col items-center gap-1 border-r border-slate-800 bg-slate-900 px-1.5 py-3 md:flex">
+<nav className="z-30 hidden w-[68px] shrink-0 overflow-x-hidden overflow-y-auto flex-col items-center gap-1 border-r border-slate-800 bg-slate-900 px-1 py-3 md:flex">
 <button type="button" className={toolBtn(panel === "nodes")} onClick={() => setPanel(panel === "nodes"? null: "nodes")}><span className="text-lg">⧉</span>节点列表</button>
 <button type="button" className={toolBtn(panel === "square")} onClick={() => setPanel(panel === "square"? null: "square")}><span className="text-lg">✦</span>素材广场</button>
 <button type="button" className={toolBtn(panel === "assets")} onClick={() => setPanel(panel === "assets"? null: "assets")}><span className="text-lg">▣</span>资产库</button>

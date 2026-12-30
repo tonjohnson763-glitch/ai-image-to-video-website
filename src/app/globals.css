@@ -155,11 +155,12 @@ body { padding-bottom: var(--nav-height); }
 .language-page { height: var(--visible-height); padding-left: 0; }
 /* The page reserves its own toolbar space even without :has support. */
 body:has(> .language-page, > .canvas-page) { padding-bottom: 0; }
+body:has(> .canvas-page) { padding-left: var(--safe-left); }
 .language-content { padding-bottom: var(--nav-height); }
 .canvas-page { height: calc(var(--visible-height) - var(--safe-bottom)); }
 .canvas-page aside[data-ui] { padding-bottom: 12px; }
 .auth-overlay { top: var(--visible-top) !important; bottom: var(--bottom-gap) !important; }
-.video-actions, .video-picker, .language-picker {
+.video-actions, .video-picker, .video-panel, .language-picker {
   left: calc(var(--safe-left) + 8px);
   right: calc(var(--safe-right) + 8px);
   bottom: calc(var(--bottom-gap) + var(--nav-height) + 8px);
@@ -179,7 +180,7 @@ body:has(> .language-page, > .canvas-page) { padding-bottom: 0; }
 }
 @media (min-width: 1024px) {
   [data-keyboard] .video-actions { display: flex; }
-  .video-picker { top: calc(var(--visible-top) + var(--visible-height) * .5); bottom: auto; }
+  .video-picker, .video-panel { top: calc(var(--visible-top) + var(--visible-height) * .5); bottom: auto; transform: translateY(-50%); }
 }
 [data-keyboard] .language-empty { justify-content: flex-start; }
 [data-keyboard] .language-empty > :is(h1, div:not(.w-full)) { display: none; }
