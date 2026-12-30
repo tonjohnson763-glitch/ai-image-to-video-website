@@ -27,7 +27,7 @@
     "EVA_LLM_BUDGET_FEN": "3000", "EVA_LLM_MAX_REQUESTS": "100",
     "EVA_IMAGE_ENABLED": "true", "EVA_IMAGE_ADMISSION": "open",
     "EVA_IMAGE_BUDGET_FEN": "3000", "EVA_IMAGE_MAX_REQUESTS": "100",
-    "OPS_MODE": "write", "OPS_IMPORT_ENABLED": "1"
+    "OPS_MODE": "write", "OPS_IMPORT_ENABLED": "0"
   },
   "assets": {
     "directory": ".open-next/assets",
