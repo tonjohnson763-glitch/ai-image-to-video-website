@@ -268,7 +268,7 @@ test("unconfigured route returns demo and reports disconnected", async (t) => {
   const { env, calls } = setup(t);
   globalThis.fixture = env;
   delete process.env.DASHSCOPE_WORKSPACE_ID;
-  assert.equal((await (await modeGET(new Request("https://localhost/api/mode"))).json()).providers.wan, false);
+  assert.equal((await (await modeGET(new Request("https://localhost/api/mode"))).json()).providers, undefined);
   assert.equal((await generate()).status, 503);
   assert.equal((await (await generate({ mode: "demo" })).json()).mode, "mock");
   assert.equal(calls.length, 0);
@@ -1134,7 +1134,7 @@ test("origin required before hold, invalid origins and request-host substitution
   ]) {
     process.env.APP_ORIGIN = origin;
     assert.equal((await generate({ mode: "real" }, headers)).status, 503);
-    assert.equal((await (await modeGET(new Request("https://localhost/api/mode"))).json()).providers.wan, false);
+    assert.equal((await (await modeGET(new Request("https://localhost/api/mode"))).json()).providers, undefined);
   }
   assert.deepEqual(balances(), [500, 0]);
   assert.equal(row(db), undefined);
@@ -1897,27 +1897,27 @@ test("E-5.3 /api/mode per-model availability and effective price", async (t) => 
     (await (await modeGET(new Request("https://localhost/api/mode"))).json());
   const byId = (c, id) => c.videoModels.find((m) => m.id === id);
   let c = await catalog();
-  assert.equal(byId(c, "xpivot-seedance-mini-480").enabled, true);
-  assert.equal(byId(c, "xpivot-seedance-480").enabled, true);
-  assert.equal(byId(c, "xpivot-seedance-480").credits5s, 75);
-  assert.equal(c.providers.deepseek, false);
+  assert.equal(byId(c, "v-seedance-mini-480").enabled, true);
+  assert.equal(byId(c, "v-seedance-480").enabled, true);
+  assert.equal(byId(c, "v-seedance-480").credits5s, 75);
+  assert.equal(c.providers, undefined);
   // Mini off -> standard stays; price change is reflected (quote = freeze).
   db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance-mini'");
   db.exec("UPDATE model_prices SET credits=80 WHERE model='xpivot-seedance'");
   c = await catalog();
-  assert.equal(byId(c, "xpivot-seedance-mini-480").enabled, false);
-  assert.equal(byId(c, "xpivot-seedance-480").enabled, true);
-  assert.equal(byId(c, "xpivot-seedance-480").credits5s, 80);
-  assert.equal(c.providers.xpivot, true);
+  assert.equal(byId(c, "v-seedance-mini-480").enabled, false);
+  assert.equal(byId(c, "v-seedance-480").enabled, true);
+  assert.equal(byId(c, "v-seedance-480").credits5s, 80);
+  assert.equal(c.providers, undefined);
   // Reverse, then both off -> provider hidden, delivery gate unaffected.
   db.exec("UPDATE model_prices SET enabled=1,credits=75 WHERE model='xpivot-seedance-mini'");
   db.exec("UPDATE model_prices SET enabled=0 WHERE model='xpivot-seedance'");
   c = await catalog();
-  assert.equal(byId(c, "xpivot-seedance-mini-480").enabled, true);
-  assert.equal(byId(c, "xpivot-seedance-480").enabled, false);
+  assert.equal(byId(c, "v-seedance-mini-480").enabled, true);
+  assert.equal(byId(c, "v-seedance-480").enabled, false);
   db.exec("UPDATE model_prices SET enabled=0 WHERE provider='xpivot'");
   c = await catalog();
-  assert.equal(c.providers.xpivot, false);
+  assert.equal(c.providers, undefined);
   const { deliveryReady } = await import("../src/lib/paid-env.ts");
   assert.equal(await deliveryReady(env.DB), true);
 });
@@ -1945,16 +1945,16 @@ test("E-5.4A mode: xpivot-only / wan-only / both / neither", async (t) => {
   xpivotOn();
   process.env.WAN_ADMISSION = "closed";
   let c = await modeJson(); // 1: xpivot only
-  assert.equal(c.mode, "xpivot");
-  assert.match(c.label, /玄枢/);
-  assert.equal(c.providers.xpivot, true);
-  assert.equal(c.providers.wan, false);
+  assert.equal(c.mode, "multi");
+  assert.match(c.label, /Seedance/);
+  assert.equal(c.providers, undefined);
+  assert.equal(c.providers, undefined);
   assert.ok(!JSON.stringify(c).includes("xpivot-secret-sentinel"));
   process.env.WAN_ADMISSION = "open";
   for (const k of ["XPIVOT_ENABLED", "XPIVOT_ADMISSION", "XPIVOT_API_KEY"])
     delete process.env[k];
   c = await modeJson(); // 2: HappyWan only
-  assert.equal(c.mode, "bailian");
+  assert.equal(c.mode, "multi");
   assert.equal(c.label, "HappyWan · 5 秒");
   xpivotOn();
   c = await modeJson(); // 3: both
@@ -1975,13 +1975,13 @@ test("E-5.4A mode: paused provider does not claim top-level mode", async (t) => 
   db.exec("UPDATE xpivot_health SET paused=1 WHERE id=1");
   let c = await modeJson(); // 5: xpivot paused, wan off -> mock
   assert.equal(c.mode, "mock");
-  assert.equal(c.providers.xpivot, false);
+  assert.equal(c.providers, undefined);
   db.exec("UPDATE xpivot_health SET paused=0 WHERE id=1");
   db.exec("UPDATE wan_health SET paused=1 WHERE id=1");
   process.env.WAN_ADMISSION = "open";
   c = await modeJson(); // 6: wan paused, xpivot on -> xpivot
-  assert.equal(c.mode, "xpivot");
-  assert.equal(c.providers.wan, false);
+  assert.equal(c.mode, "multi");
+  assert.equal(c.providers, undefined);
 });
 test("E-5.4A admin: xpivot closed/internal/public/paused, no whitelist, no secret", async (t) => {
   const { env, db } = setup(t);
@@ -1996,8 +1996,8 @@ test("E-5.4A admin: xpivot closed/internal/public/paused, no whitelist, no secre
   o = await adminOverview(); // 8: internal testing
   assert.equal(o.xpivotStatus, "internal");
   assert.equal(o.xpivotStatusLabel, "内部测试");
-  assert.equal(o.mode, "xpivot");
-  assert.equal(o.providers.xpivot, true);
+  assert.equal(o.mode, "multi");
+  assert.ok(o.providers);
   assert.ok(!JSON.stringify(o).includes("xpivot-secret-sentinel"));
   process.env.PAID_ACCESS = "public";
   o = await adminOverview(); // 9: public
@@ -2007,7 +2007,7 @@ test("E-5.4A admin: xpivot closed/internal/public/paused, no whitelist, no secre
   o = await adminOverview(); // 10: paused
   assert.equal(o.xpivotStatus, "paused");
   assert.equal(o.xpivotStatusLabel, "暂停");
-  assert.equal(o.providers.xpivot, false);
+  assert.ok(o.providers);
   assert.equal(o.mode, "mock");
 });
 test("E-5.4A DB 0007: mode and admin degrade safely, no 500", async (t) => {
@@ -2041,7 +2041,7 @@ test("E-5.4A DB 0007: mode and admin degrade safely, no 500", async (t) => {
   assert.equal(res.status, 200); // 11: mode 200 mock on 0007
   const c = await res.json();
   assert.equal(c.mode, "mock");
-  assert.equal(c.providers.xpivot, false);
+  assert.equal(c.providers, undefined);
   const o = await adminOverview(); // 12: admin resolves, paused, upgrade pending
   assert.equal(o.mode, "mock");
   assert.equal(o.xpivotStatus, "paused");

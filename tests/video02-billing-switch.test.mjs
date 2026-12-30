@@ -18,22 +18,22 @@ test("VIDEO02 首页开关: 按秒/按次切换弹出对应界面, 各记上次�
     assert.match(home, /billingMode === "second" && \(/);
   assert.match(home, /billingMode === "request" && \(/);
   assert.match(home, /lastModelByBilling/);
-  assert.match(home, /EVA API 视频项目（按秒 · \{EVA_MODELS\.length\} 个）/);
-  assert.match(home, /EVA 按次 \{EVA_REQUEST_MODELS\.length\} 个 \+ 其他线路/);
+  assert.match(home, /视频模型（按秒 · \{EVA_MODELS\.length\} 个）/);
+  assert.match(home, /按次模型 \{EVA_REQUEST_MODELS\.length\} 个 \+ 其他线路/);
 });
 
 test("VIDEO02 画布开关: 视频节点按秒/按次过滤模型下拉", () => {
   assert.match(canvas, /按秒生成 · \$\{modelsForBilling\("second"\)\.length\} 个/);
   assert.match(canvas, /按次生成 · \$\{modelsForBilling\("request"\)\.length\} 个/);
-  assert.match(canvas, /EVA API 按秒/);
-  assert.match(canvas, /EVA API 按次/);
+  assert.match(canvas, /按秒计费/);
+  assert.match(canvas, /按次计费/);
   assert.match(canvas, /billingMode\?: BillingMode/);
 });
 
 test("VIDEO04 分段按钮: 默认按秒Muse2, 全部已开放不置灰, 无视频生成下拉", () => {
   assert.match(home, /useState<BillingMode>\("second"\)/);
   assert.match(home, /useState\("eva-muse-video-2"\)/);
-  assert.doesNotMatch(home, /opacity-45 saturate-0|待核实|上游暂不可用/);
+  assert.doesNotMatch(home, /opacity-45 saturate-0|待核实/);
   assert.match(home, /role="tablist" aria-label="视频计费方式"/);
   assert.doesNotMatch(home, /togglePanel\("billing"\)/);
 });

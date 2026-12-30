@@ -8,6 +8,8 @@ import { NextResponse } from "next/server";
 import { getDatabaseKind, listHotPrompts } from "@/lib/db";
 import { HOT_PROMPTS_FALLBACK } from "@/lib/hot-prompts";
 import { syncHotPromptsIfStale } from "@/lib/hot-sync";
+import { publicModelId } from "@/lib/public-model";
+const pubItems=(items:unknown[])=>items.map((i)=>{const o={...(i as Record<string,unknown>)}; if(typeof o.modelId==="string")o.modelId=publicModelId(o.modelId); delete o.source; return o;});
 
 export const dynamic = "force-dynamic";
 
@@ -18,14 +20,12 @@ export async function GET(request: Request) {
   const fromDb = await listHotPrompts(limit);
   if (fromDb && fromDb.length > 0) {
     return NextResponse.json({
-      source: (await getDatabaseKind()) ?? "fallback",
-      items: fromDb,
+      items: pubItems(fromDb),
       sync: { total: sync.total, lastSyncAt: sync.lastSyncAt },
     });
   }
   return NextResponse.json({
-    source: "fallback",
-    items: HOT_PROMPTS_FALLBACK,
+    items: pubItems(HOT_PROMPTS_FALLBACK),
     sync: { total: sync.total, lastSyncAt: sync.lastSyncAt },
   });
 }

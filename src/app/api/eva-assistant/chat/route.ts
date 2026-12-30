@@ -23,12 +23,12 @@ async function handlePOST(req: NextRequest) {
   if (!message || message.length > 4000) return NextResponse.json({ error: "消息为空或过长" }, { status: 400 });
   const def = evaLlmModel(model)!;
   if (evaLlmUpstreamUnavailable(model))
-    return NextResponse.json({ error: "该模型上游暂不可用，未扣积分", code: "EVA_LLM_UPSTREAM_UNAVAILABLE" }, { status: 503 });
+    return NextResponse.json({ error: "该模型暂不可用，未扣积分", code: "MODEL_LLM_UPSTREAM_UNAVAILABLE" }, { status: 503 });
   if (!evaLlmVerified(model))
-    return NextResponse.json({ error: "该模型协议待核实，暂未开放真实生成，未扣积分", code: "EVA_MODEL_UNVERIFIED" }, { status: 503 });
+    return NextResponse.json({ error: "该模型协议待核实，暂未开放真实生成，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
   if (!evaLlmPriceKnown(def))
-    return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "EVA_LLM_PRICE_UNKNOWN" }, { status: 503 });
-  if (!evaLlmRealEnabled()) return NextResponse.json({ error: "语言助手待开启，未扣积分", code: "EVA_LLM_DISABLED" }, { status: 503 });
+    return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "MODEL_LLM_PRICE_UNKNOWN" }, { status: 503 });
+  if (!evaLlmRealEnabled()) return NextResponse.json({ error: "语言助手待开启，未扣积分", code: "MODEL_LLM_DISABLED" }, { status: 503 });
   const user = await getCurrentUser(req).catch(() => null);
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
@@ -71,7 +71,7 @@ async function handlePOST(req: NextRequest) {
     if (existing.state === "delivery_pending" || existing.state === "refund_pending")
       return NextResponse.json({ error: "结果或退款待核对，请勿重复提交", code: "REVIEW_PENDING" }, { status: 409 });
     if (existing.state === "failed_refunded")
-      return NextResponse.json({ error: "上游调用失败，已退积分", code: "EVA_UPSTREAM_FAILED" }, { status: 502 });
+      return NextResponse.json({ error: "上游调用失败，已退积分", code: "MODEL_UPSTREAM_FAILED" }, { status: 502 });
     return NextResponse.json({ error: "相同请求处理中，请勿重复提交", code: "duplicate_in_progress" }, { status: 409 });
   }
   // A lookup miss (including unavailable storage) must never fall through to a hold.
@@ -86,11 +86,11 @@ async function handlePOST(req: NextRequest) {
   } catch (e) {
     const msg = String(e);
     if (msg.includes("UNIQUE") || msg.includes("unique")) return NextResponse.json({ error: "重复提交，已拦截未重复扣费", code: "duplicate" }, { status: 409 });
-    if (msg.includes("unverified")) return NextResponse.json({ error: "该模型未开放或次数已用完，未扣积分", code: "EVA_MODEL_UNVERIFIED" }, { status: 503 });
-    if (msg.includes("budget")) return NextResponse.json({ error: "EVA 预算已用完，未扣积分", code: "EVA_BUDGET" }, { status: 429 });
+    if (msg.includes("unverified")) return NextResponse.json({ error: "该模型未开放或次数已用完，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
+    if (msg.includes("budget")) return NextResponse.json({ error: "预算已用完，未扣积分", code: "MODEL_BUDGET" }, { status: 429 });
     if (msg.includes("balance")) return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 });
     console.error(JSON.stringify({ event: "eva_llm_insert_failed", error: msg.slice(0, 200) }));
-    return NextResponse.json({ error: "提交结果待确认，请使用原请求重试", code: "EVA_DB_UNAVAILABLE" }, { status: 503 });
+    return NextResponse.json({ error: "提交结果待确认，请使用原请求重试", code: "MODEL_DB_UNAVAILABLE" }, { status: 503 });
   }
 
   type Usage = { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
@@ -135,7 +135,7 @@ async function handlePOST(req: NextRequest) {
     const detail = sanitizeUpstreamDetail(e instanceof Error ? e.message : String(e ?? ""));
     const refunded = await refundCall(db, ref, detail ? `upstream_failed:${detail}`.slice(0, 280) : "upstream_failed");
     return { error: refunded ? "上游调用失败，已退积分" : "上游调用失败，退款待核对",
-      code: refunded ? "EVA_UPSTREAM_FAILED" : "REFUND_PENDING" };
+      code: refunded ? "MODEL_UPSTREAM_FAILED" : "REFUND_PENDING" };
   };
 
   if (body.stream === true) {

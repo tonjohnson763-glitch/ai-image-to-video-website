@@ -17,6 +17,7 @@ import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { firstLastFrameError } from "@/lib/first-last-frame";
+import { internalModelCandidates } from "@/lib/public-model";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
@@ -41,11 +42,12 @@ async function handlePOST(req: NextRequest) {
     const negativePrompt = String(form.get("negativePrompt") ?? "").trim();
     const durationRaw = String(form.get("duration") ?? "5");
     const aspectRaw = String(form.get("aspect") ?? "9:16");
-    const modelId = String(form.get("model") ?? "seedance-2.5");
-    const modelDef = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
+    const rawModelId = String(form.get("model") ?? "seedance-2.5");
+    const modelDef = ALL_VIDEO_MODELS.find((m) => internalModelCandidates(rawModelId).includes(m.id));
+    const modelId = modelDef?.id ?? rawModelId;
     if (!modelDef) return NextResponse.json({ error: "未知模型" }, { status: 400 });
     if (evaRequestUpstreamUnavailable(modelId) || evaUpstreamUnavailable(modelId))
-      return NextResponse.json({ error: "该模型上游暂不可用，未扣积分", code: "EVA_MODEL_PAUSED" }, { status: 503 });
+      return NextResponse.json({ error: "该模型暂不可用，未扣积分", code: "MODEL_PAUSED" }, { status: 503 });
 
     const evaReq = isEvaRequestModel(modelId);
     const fixed = routeModel(modelId)?.resolution ?? (modelDef.provider === "eva" ? (evaReq ? (evaRequestModel(modelId) && "720P" in evaRequestModel(modelId)!.prices ? "720P" : Object.keys(evaRequestModel(modelId)?.prices ?? {})[0]) : (evaModel(modelId) && "720P" in evaModel(modelId)!.rates ? "720P" : Object.keys(evaModel(modelId)?.rates ?? {})[0])) : modelId === "happywan-720" ? "720P" : "480P");
@@ -79,7 +81,7 @@ async function handlePOST(req: NextRequest) {
     if (modelDef.provider === "eva" &&
       !evaVideoSpecVerified(modelId, resolution, durNum, aspectRaw) &&
       !evaVideoTestSpec(modelId, resolution, durNum, aspectRaw))
-      return NextResponse.json({ error: "该模型/规格协议待核实，暂未开放真实生成，未扣积分", code: "EVA_MODEL_UNVERIFIED" }, { status: 503 });
+      return NextResponse.json({ error: "该模型/规格协议待核实，暂未开放真实生成，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
     if (!prompt) {
       return NextResponse.json({ error: "请填写画面描述（提示词）" }, { status: 400 });
     }
@@ -164,7 +166,7 @@ async function handlePOST(req: NextRequest) {
     // EVA never falls back to demo: while closed it is explicitly
     // unavailable, creates no task and deducts no credits.
     if (modelDef.provider === "eva") {
-      const code = (evaReq ? evaRequestUnavailable() : evaUnavailable()) ?? (intent === "demo" ? "EVA_UNAVAILABLE" : null);
+      const code = (evaReq ? evaRequestUnavailable() : evaUnavailable()) ?? (intent === "demo" ? "MODEL_UNAVAILABLE" : null);
       if (code)
         return NextResponse.json(
           { code, error: "EVA 该线路暂不可生成（开关/密钥），未扣积分" },

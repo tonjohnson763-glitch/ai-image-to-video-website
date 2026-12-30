@@ -17,7 +17,7 @@ test("前端选MJ提示上限并拦截", () => {
   assert.match(page, /prompt\.trim\(\)\.length > 1024/);
 });
 test("上游失败可读原因透传且不带req id", () => {
-  assert.match(readableUpstreamError("image_undelivered:mj_submit_http_403:permission_denied 服务异常，请稍后重试 req=abc123"), /上游服务异常，请稍后重试/);
+  assert.match(readableUpstreamError("image_undelivered:mj_submit_http_403:permission_denied 服务异常，请稍后重试 req=abc123"), /服务异常，请稍后重试/);
   assert.match(readableUpstreamError("mj82_submit_http_400:prompt must be at most 1024 characters"), /最多1024字/);
   assert.doesNotMatch(readableUpstreamError("x req=secret-id Bearer sk-abcdef123456"), /secret-id|sk-/);
   const status = read("src/app/api/image/status/[id]/route.ts");

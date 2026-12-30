@@ -60,7 +60,7 @@ async function persist(id: string, patch: Partial<Task>, fallback: Task): Promis
 async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (id.startsWith("bailian.")) return new Response(null, { status: 404 });
-  if (id.startsWith("hw-") || id.startsWith("xp-") || id.startsWith("eva-")) {
+  if (id.startsWith("hw-") || id.startsWith("xp-") || (id.startsWith("eva-") || id.startsWith("kl-"))) {
     const user = await getCurrentUser(_req);
     const env = resources();
     if (user && !(await deliveryReady(env.DB).catch(() => false)))

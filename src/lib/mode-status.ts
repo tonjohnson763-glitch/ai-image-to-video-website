@@ -10,9 +10,9 @@ export function topLevelMode(
 ): { mode: TopLevelMode; label: string } {
   const ready = [wanReady, xpivotReady, evaReady].filter(Boolean).length;
   if (ready > 1) return { mode: "multi", label: "多模型可用" };
-  if (evaReady) return { mode: "eva", label: "EVA 多模型 · 内测" };
-  if (xpivotReady) return { mode: "xpivot", label: "玄枢 Seedance · 5 秒" };
-  if (wanReady) return { mode: "bailian", label: "HappyWan · 5 秒" };
+  if (evaReady) return { mode: "multi", label: "多模型 · 内测" };
+  if (xpivotReady) return { mode: "multi", label: "Seedance · 5 秒" };
+  if (wanReady) return { mode: "multi", label: "HappyWan · 5 秒" };
   return { mode: "mock", label: "演示模式" };
 }
 

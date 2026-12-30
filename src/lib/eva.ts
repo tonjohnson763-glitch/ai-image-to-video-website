@@ -131,9 +131,9 @@ export function evaRealEnabled() {
 }
 export function evaUnavailable(): string | null {
   if (evaMockEnabled() || evaRealEnabled()) return null;
-  if (process.env.EVA_ENABLED !== "true") return "EVA_DISABLED";
-  if (!evaKeyConfigured()) return "EVA_NOT_CONFIGURED";
-  return "EVA_UNAVAILABLE";
+  if (process.env.EVA_ENABLED !== "true") return "MODEL_DISABLED";
+  if (!evaKeyConfigured()) return "MODEL_NOT_CONFIGURED";
+  return "MODEL_UNAVAILABLE";
 }
 // wan_jobs DB constraints (0019): resolution set + duration 2-60. Catalog
 // specs outside these (360P, 1s) must be rejected before any freeze.
@@ -370,9 +370,9 @@ export function evaRequestRealEnabled() {
 }
 export function evaRequestUnavailable(): string | null {
   if (evaMockEnabled() || evaRequestRealEnabled()) return null;
-  if (process.env.EVA_REQUEST_ENABLED !== "true") return "EVA_REQUEST_DISABLED";
-  if (!evaRequestKeyConfigured()) return "EVA_REQUEST_NOT_CONFIGURED";
-  return "EVA_REQUEST_UNAVAILABLE";
+  if (process.env.EVA_REQUEST_ENABLED !== "true") return "MODEL_REQUEST_DISABLED";
+  if (!evaRequestKeyConfigured()) return "MODEL_REQUEST_NOT_CONFIGURED";
+  return "MODEL_REQUEST_UNAVAILABLE";
 }
 export function evaRequestSpecOk(id: string, resolution: string, duration: number, aspect: string): boolean {
   const m = evaRequestModel(id);
