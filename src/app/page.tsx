@@ -276,6 +276,15 @@ export default function Home() {
   const [count, setCount] = useState(1);
   const togglePanel = (p: NonNullable<typeof openPanel>) => setOpenPanel((cur) => (cur === p ? null : p));
   useEffect(()=>{ const onKey=(e:KeyboardEvent)=>{ if(e.key==="Escape") setOpenPanel(null); }; window.addEventListener("keydown",onKey); return ()=>window.removeEventListener("keydown",onKey); },[]);
+  useEffect(()=>{ if(!openPanel) return; const panel=document.querySelector<HTMLElement>("[data-video-panel]"); if(!panel) return;
+    const sel='button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])';
+    panel.querySelector<HTMLElement>(sel)?.focus();
+    const onKey=(e:KeyboardEvent)=>{ if(e.key==="Escape"){ document.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus(); return; }
+      if(e.key!=="Tab") return; const items=[...panel.querySelectorAll<HTMLElement>(sel)]; if(!items.length) return;
+      const first=items[0], last=items[items.length-1];
+      if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
+      else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); } };
+    window.addEventListener("keydown",onKey); return ()=>window.removeEventListener("keydown",onKey); },[openPanel]);
   useEffect(()=>{ if(!toast) return; const t=setTimeout(()=>setToast(null), toast.kind==="error"?6000:3200); return ()=>clearTimeout(t); },[toast]);
 
   // 登录后历史从云端加载（跨设备）；退出恢复本浏览器 localStorage 记录。
@@ -817,7 +826,7 @@ export default function Home() {
             </div>
           )}
           {openPanel === "reference" && (
-            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] left-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl sm:left-auto sm:right-[420px]">
+            <div data-video-panel role="dialog" aria-label="选择参考模式" className="video-panel fixed z-40 mx-auto w-[min(320px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl">
               {REFERENCE_MODES.map((m) => (
                 <button key={m.name} type="button" onClick={() => { setReferenceMode(m.name); setOpenPanel(null); }}
                   className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm ${referenceMode === m.name ? "bg-white/10 font-semibold text-white" : "text-slate-300 hover:bg-white/5"}`}>
@@ -828,7 +837,7 @@ export default function Home() {
             </div>
           )}
           {openPanel === "frame" && (
-            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
+            <div data-video-panel role="dialog" aria-label="选择画幅和分辨率" className="video-panel fixed z-40 mx-auto w-[min(420px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
               <p className="text-sm text-slate-300">画面比例</p>
               <div className="mt-2 grid grid-cols-6 gap-1 rounded-2xl bg-black/30 p-1">
                 {(selectedModel?.aspects ?? ["9:16", "16:9"]).slice(0, 6).map((a) => (
@@ -862,7 +871,7 @@ export default function Home() {
             </div>
           )}
           {openPanel === "count" && (
-            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] right-3 z-40 w-[min(360px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
+            <div data-video-panel role="dialog" aria-label="选择生成数量" className="video-panel fixed z-40 mx-auto w-[min(360px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
               <p className="text-sm text-slate-300">选择生成数量</p>
               <div className="mt-2 grid grid-cols-4 gap-1 rounded-2xl bg-black/30 p-1">
                 {[1, 2, 3, 4].map((n) => (
@@ -874,7 +883,7 @@ export default function Home() {
             </div>
           )}
           {openPanel === "duration" && (
-            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] right-3 z-40 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
+            <div data-video-panel role="dialog" aria-label="选择视频生成时长" className="video-panel fixed z-40 mx-auto w-[min(420px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-4 shadow-2xl">
               <p className="text-sm text-slate-300">选择视频生成时长</p>
               {(selectedModel?.maxDurationSec ?? 5) > (selectedModel?.minDuration ?? 5) ? (
                 <>
@@ -899,7 +908,7 @@ export default function Home() {
             </div>
           )}
           {openPanel === "effect" && (
-            <div className="absolute bottom-[76px] right-3 z-40 flex max-h-[72vh] w-[min(760px,calc(100vw-32px))] flex-col rounded-3xl border border-[#2A3A5C] bg-[#101B30] p-4 shadow-2xl">
+            <div data-video-panel role="dialog" aria-label="效果预设" className="video-panel fixed z-40 mx-auto flex w-[min(760px,calc(100vw-16px))] flex-col overflow-hidden rounded-3xl border border-[#2A3A5C] bg-[#101B30] p-4 shadow-2xl">
               <div className="flex items-center gap-2">
                 {(["配色", "风格", "运镜"] as const).map((t) => (
                   <button key={t} type="button" onClick={() => setEffectTab(t)}
@@ -947,7 +956,7 @@ export default function Home() {
           )}
 
           {openPanel === "at" && (
-            <div className="absolute max-h-[72dvh] overflow-y-auto bottom-[76px] right-3 z-40 w-64 rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl">
+            <div data-video-panel role="dialog" aria-label="插入参考标记" className="video-panel fixed z-40 mx-auto w-[min(320px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-2xl border border-[#2A3A5C] bg-[#101A2E] p-2 shadow-2xl">
               <button type="button" className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm text-slate-200 hover:bg-white/5"
                 onClick={() => { setOpenPanel(null); if (!imageFile) { setError("先上传参考图，再用 @图片1 引用它"); inputRef.current?.click(); return; } setPrompt((p) => (p ? `${p} @图片1 ` : "@图片1 ")); document.getElementById("prompt-input")?.focus(); }}>
                 <span>@图片1<span className="block text-xs text-[#8FA3C0]">{imageFile ? "在提示词中引用已上传的参考图" : "尚未上传参考图，点此先上传"}</span></span>
