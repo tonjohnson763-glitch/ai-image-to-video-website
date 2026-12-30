@@ -172,6 +172,14 @@ export default function Home() {
     }
   }
   const [resolution, setResolution] = useState("720P");
+  const [statsLabel, setStatsLabel] = useState("");
+  useEffect(() => { let live = true;
+    fetch("/api/models/stats?scope=video").then(r => r.ok ? r.json() : null).then(d => {
+      if (!live || !d?.items) return;
+      const it = d.items.find((x: {modelId:string}) => x.modelId === modelId);
+      setStatsLabel(it?.label ?? "近24小时 · 暂无样本（0单）");
+    }).catch(() => {}); return () => { live = false; };
+  }, [modelId]);
   const selectedModel = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
   useEffect(() => {
     try {
@@ -1010,7 +1018,7 @@ export default function Home() {
               disabled={generating || preparing || !priced}
               title={selectedEnabled ? "生成视频" : unavailableLabel}
               className={`flex min-h-12 flex-1 shrink-0 items-center justify-center gap-1 rounded-full px-5 text-[15px] font-semibold transition active:scale-[0.98] sm:flex-none ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating ? "cursor-not-allowed bg-slate-700 text-[#A9BCD6]" : "bg-[#2563EB] text-white hover:bg-[#3B82F6]"}`}>
-              {preparing ? "处理图片…" : generating ? "生成中…" : selectedEnabled ? `生成视频 · ${totalQuote} 积分` : `${unavailableLabel} · ${totalQuote} 积分`}
+              {preparing ? "处理图片…" : generating ? "生成中…" : selectedEnabled ? `生成视频 · ${totalQuote} 积分${priced ? `（约 ¥${(Number(totalQuote)/10).toFixed(2)}）` : ""}` : `${unavailableLabel} · ${totalQuote} 积分`}
             </button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8FA3C0]">
@@ -1023,7 +1031,7 @@ export default function Home() {
                   className="min-h-11 rounded-full px-2 text-red-300 hover:underline">清空提示词</button>
               </>
             )}
-            <span>{selectedEnabled ? "先冻结积分，成功扣除，异常待核查 · 1 元 = 10 积分" : unavailableLabel}</span>
+            <span>{statsLabel}</span><span>{selectedEnabled ? "提交后先冻结积分，成功按规则结算，确认失败自动退回；结果待核对请勿重复提交 · 1 元 = 10 积分" : unavailableLabel}</span>
             <details className="w-full sm:w-auto">
               <summary className="cursor-pointer text-[#A9BCD6]">负面提示词</summary>
               <input value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)} maxLength={200} aria-label="负面提示词（不想出现的画面）"

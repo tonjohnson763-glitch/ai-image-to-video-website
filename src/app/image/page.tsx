@@ -608,12 +608,12 @@ export default function ImagePage() {
                   ? (statusText ?? "生成中…")
                   : !enabled
                     ? "请选择可用模型"
-                    : `${userId ? "生成图片" : "登录后生成"} · ${evaModel.creditsPerImage} 积分/次`}
+                    : `${userId ? "生成图片" : "登录后生成"} · ${evaModel.creditsPerImage} 积分/次（约 ¥${((evaModel.creditsPerImage ?? 0)/10).toFixed(2)}）`}
               </button>
               <div className="mt-1 flex items-start justify-between gap-2 text-xs text-slate-400">
                 <details className="flex-1">
                   <summary className="min-h-11 cursor-pointer py-3.5">计费说明</summary>1 元 = 10 积分，单次最低
-                  0.1 积分。按当前所选模型的单次任务报价，实际以服务端结算为准。{!authReady ? null : salesOpen ? "付款后凭兑换码回首页兑换。" : CLOSED_NOTICE}
+                  0.1 积分。提交后先冻结，确认失败自动退回，结果待核对请勿重复提交。按单次任务报价，实际以服务端结算为准。{!authReady ? null : salesOpen ? "付款后凭兑换码回首页兑换。" : CLOSED_NOTICE}
                 </details>
                 <a href={CREDIT_SHOP_URL} className="flex min-h-11 items-center text-blue-300">
                   {salesOpen ? "购买积分" : "积分与兑换"}
