@@ -18,6 +18,13 @@ interface Data {
     };
     turnstileConfigured?: boolean;
     databaseUpgradePending?: boolean;
+    ops?: {
+      mode: string;
+      pending: number | null;
+      doing: number | null;
+      blocked: number | null;
+      done: number | null;
+    };
   };
   wanHealth?: Row;
   wanJobs?: Row[];
