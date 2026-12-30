@@ -92,10 +92,17 @@ export function defaultResolution(modelId:string): string {
 // EVA API 视频按秒分组 53 个模型项目（2026-12-27 核实）。售价=进货
 // ¥/秒×1.8（1元=10积分）；credits5s 为默认分辨率 5 秒参考价。
 // 生成开关默认关闭（enabled 由 /api/mode 判定），未接密钥不扣积分。
+// Wan 3.0 两条（GPT V2.0 降价方案）：每秒单价先四舍五入到 0.1
+// 积分再乘秒数；其他模型保持原口径（整单向上取整到 0.1）。
+const WAN3_PER_SECOND_ROUNDED = new Set(["eva-wan3-0-video", "eva-wan3-0-video-prime"]);
 export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
   const res = "720P" in m.rates ? "720P" : Object.keys(m.rates)[0];
-  const perSec = Math.round(m.rates[res] * 18 * 10000) / 10000;
-  const byRes = Object.fromEntries(Object.entries(m.rates).map(([r,rate])=>[r, Math.round(rate*18*10000)/10000]));
+  const roundPerSec = WAN3_PER_SECOND_ROUNDED.has(m.id);
+  const perSecOf = (rate: number) => roundPerSec
+    ? Math.round(rate * 180) / 10
+    : Math.round(rate * 18 * 10000) / 10000;
+  const perSec = perSecOf(m.rates[res]);
+  const byRes = Object.fromEntries(Object.entries(m.rates).map(([r,rate])=>[r, perSecOf(rate)]));
   return {
     id: m.id, name: m.name, family: m.family, provider: "eva" as const, billing: "second" as const,
     desc: `EVA按秒 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""}`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),

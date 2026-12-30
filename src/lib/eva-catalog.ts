@@ -515,9 +515,9 @@ export const EVA_CATALOG: EvaModel[] = [
   "minDuration": 2,
   "maxDurationSec": 30,
   "rates": {
-   "480P": 0.3971,
-   "720P": 0.7943,
-   "1080P": 1.5886
+   "480P": 0.16,
+   "720P": 0.32,
+   "1080P": 0.63
   }
  },
  {
@@ -528,9 +528,9 @@ export const EVA_CATALOG: EvaModel[] = [
   "minDuration": 2,
   "maxDurationSec": 30,
   "rates": {
-   "480P": 0.1987,
-   "720P": 0.3974,
-   "1080P": 0.7943
+   "480P": 0.11,
+   "720P": 0.21,
+   "1080P": 0.42
   }
  },
  {
