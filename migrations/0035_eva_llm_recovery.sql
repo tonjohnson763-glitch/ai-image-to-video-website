@@ -1,0 +1,12 @@
+ALTER TABLE eva_calls ADD COLUMN policy_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE eva_calls ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE eva_calls ADD COLUMN finish_reason TEXT;
+ALTER TABLE eva_calls ADD COLUMN delivery_status TEXT;
+ALTER TABLE eva_calls ADD COLUMN usage_status TEXT;
+ALTER TABLE eva_calls ADD COLUMN first_error TEXT;
+ALTER TABLE eva_calls ADD COLUMN last_error TEXT;
+ALTER TABLE eva_calls ADD COLUMN resolution_code TEXT;
+ALTER TABLE eva_calls ADD COLUMN review_started_at INTEGER;
+ALTER TABLE eva_calls ADD COLUMN next_review_at INTEGER;
+ALTER TABLE eva_calls ADD COLUMN review_deadline_at INTEGER;
+CREATE INDEX IF NOT EXISTS idx_eva_calls_review ON eva_calls(business,policy_version,state,next_review_at);
