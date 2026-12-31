@@ -371,8 +371,16 @@ function OwnedLanguage({ user, setUser }: {
       {original && (!busy || error === uncertain) && <p role="status" className="mb-2 text-sm text-[#9FC7FF]">
         {error !== uncertain && uncertain + "。"}<button type="button" className="underline" onClick={() => void runChat(original, true)}>核查原请求</button>
       </p>}
-      {presetId && msgs.length > 0 && <p className="mb-2 flex items-center gap-2 text-xs text-[#9FC7FF]">预设：{presetId === "seedance26-lock15" ? "Seedance 2.6 15秒锁脸" : "Seedance 2.6 通用七段式"}
-        <button type="button" onClick={() => setPresetId(null)} className="min-h-11 px-2 underline">取消</button></p>}
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+        {presetId ? <>
+          <span className="text-[#9FC7FF]">预设：{presetId === "seedance26-lock15" ? "Seedance 2.6 15秒锁脸" : "Seedance 2.6 通用七段式"}</span>
+          {[["seedance26-general", "通用"], ["seedance26-lock15", "15秒锁脸"]].map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={presetId === id} onClick={() => setPresetId(id)}
+              className={`min-h-11 rounded-full px-3 transition active:scale-95 ${presetId === id ? "bg-[#9FC7FF] font-semibold text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{label}</button>))}
+          <button type="button" onClick={() => setPresetId(null)} className="min-h-11 px-2 text-[#9FACBF] underline">取消预设</button>
+        </> : <button type="button" onClick={() => setPresetId("seedance26-general")}
+          className="min-h-11 rounded-full border border-[#334764] bg-[#152237] px-3 text-[#9FACBF] transition hover:border-[#9FC7FF] active:scale-95">Seedance 2.6 提示词预设</button>}
+      </div>
       <div className="rounded-[24px] border border-[#334764] bg-[#152237] p-2 shadow-lg transition focus-within:border-[#9FC7FF]">
         <textarea ref={inputRef} value={input} maxLength={4000} rows={1}
           onChange={(e) => setInput(e.target.value)}
@@ -428,14 +436,15 @@ function OwnedLanguage({ user, setUser }: {
       {modelMenu && <button type="button" aria-label="关闭模型菜单" className="fixed inset-0 z-10 cursor-default" onClick={closeModelMenu} />}
 
       {msgs.length === 0 ? (
-        <div className="language-empty flex flex-1 flex-col items-center justify-center overflow-y-auto px-4">
+        <div className="language-empty flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-4">
+          <div className="my-auto flex w-full flex-col items-center">
           <h1 className="lang-msg mb-6 text-center text-3xl font-bold">今天想创作什么？</h1>
           <div className="w-full max-w-[800px]">{composer}</div>
           <div className="mt-4 flex flex-wrap justify-center gap-2">{PRESETS.map((p) => (
-            <button key={p.label} type="button" onClick={() => { setInput(p.text); setPresetId(null); inputRef.current?.focus(); }}
+            <button key={p.label} type="button" onClick={() => { setInput(p.text); setPresetId(null); }}
               className="min-h-11 rounded-full border border-[#334764] bg-[#152237] px-4 text-sm transition hover:border-[#9FC7FF] active:scale-95">{p.label}</button>))}
             <button type="button" aria-pressed={!!presetId}
-              onClick={() => { setPresetId("seedance26-general"); setInput("创意：\n时长/画幅（默认10秒 9:16）：\n参考素材（可选，如 @图片1 女主脸）：\n"); inputRef.current?.focus(); }}
+              onClick={() => { setPresetId("seedance26-general"); setInput("创意：\n时长/画幅（默认10秒 9:16）：\n参考素材（可选，如 @图片1 女主脸）：\n"); }}
               className={`min-h-11 rounded-full border px-4 text-sm transition active:scale-95 ${presetId ? "border-[#9FC7FF] bg-[#9FC7FF]/15" : "border-[#334764] bg-[#152237] hover:border-[#9FC7FF]"}`}>Seedance 2.6 提示词</button></div>
           {presetId && <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-sm">
             {[["seedance26-general", "通用七段式"], ["seedance26-lock15", "15秒锁脸"]].map(([id, label]) => (
@@ -446,9 +455,10 @@ function OwnedLanguage({ user, setUser }: {
           </div>}
           {error && <p className="mt-4 max-w-[800px] rounded-xl bg-red-400/10 px-4 py-2 text-sm text-red-200">{error}</p>}
           {notice && <p className="mt-4 max-w-[800px] rounded-xl bg-[#9FC7FF]/10 px-4 py-2 text-sm">{notice}</p>}
+          </div>
         </div>
       ) : (<>
-        <div ref={scrollRef} className="flex-1 overflow-y-auto px-4"
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4"
           onScroll={(e) => { const el = e.currentTarget;
             const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
             stickBottom.current = near; setShowBottom(!near); }}>
