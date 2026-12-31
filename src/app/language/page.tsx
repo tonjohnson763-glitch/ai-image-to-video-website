@@ -19,6 +19,7 @@ import {
 
 // 语言页 V2.0：ChatGPT 式多模型对话工作台。业务逻辑不变（原 API、
 // 积分冻结结算、Idempotency-Key、SSE/JSON 兼容、账号隔离）。
+const PRESET_LABELS: Record<string,string> = {"seedance26-general":"Seedance 2.6 通用七段式","seedance26-lock15":"Seedance 2.6 15秒锁脸","happywan-general":"HappyWan 通用提示词","kling45-general":"Kling 4.5 通用提示词"};
 type Intent = { owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string; presetId?: string };
 const uncertain = "回复可能不完整，服务端可能已生成并计费，结果待核对，请勿重复发送";
 const PRESETS = [
@@ -373,8 +374,8 @@ function OwnedLanguage({ user, setUser }: {
       </p>}
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
         {presetId ? <>
-          <span className="text-[#9FC7FF]">预设：{presetId === "seedance26-lock15" ? "Seedance 2.6 15秒锁脸" : "Seedance 2.6 通用七段式"}</span>
-          {[["seedance26-general", "通用"], ["seedance26-lock15", "15秒锁脸"]].map(([id, label]) => (
+          <span className="text-[#9FC7FF]">预设：{PRESET_LABELS[presetId] ?? presetId}</span>
+          {[["seedance26-general", "SD2.6通用"], ["seedance26-lock15", "SD2.6锁脸"], ["happywan-general", "HappyWan"], ["kling45-general", "Kling 4.5"]].map(([id, label]) => (
             <button key={id} type="button" aria-pressed={presetId === id} onClick={() => setPresetId(id)}
               className={`min-h-11 rounded-full px-3 transition active:scale-95 ${presetId === id ? "bg-[#9FC7FF] font-semibold text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{label}</button>))}
           <button type="button" onClick={() => setPresetId(null)} className="min-h-11 px-2 text-[#9FACBF] underline">取消预设</button>
@@ -445,13 +446,17 @@ function OwnedLanguage({ user, setUser }: {
               className="min-h-11 rounded-full border border-[#334764] bg-[#152237] px-4 text-sm transition hover:border-[#9FC7FF] active:scale-95">{p.label}</button>))}
             <button type="button" aria-pressed={!!presetId}
               onClick={() => { setPresetId("seedance26-general"); setInput("创意：\n时长/画幅（默认10秒 9:16）：\n参考素材（可选，如 @图片1 女主脸）：\n"); }}
-              className={`min-h-11 rounded-full border px-4 text-sm transition active:scale-95 ${presetId ? "border-[#9FC7FF] bg-[#9FC7FF]/15" : "border-[#334764] bg-[#152237] hover:border-[#9FC7FF]"}`}>Seedance 2.6 提示词</button></div>
+              className={`min-h-11 rounded-full border px-4 text-sm transition active:scale-95 ${presetId ? "border-[#9FC7FF] bg-[#9FC7FF]/15" : "border-[#334764] bg-[#152237] hover:border-[#9FC7FF]"}`}>Seedance 2.6 提示词</button>
+            {[["happywan-general","HappyWan 提示词"],["kling45-general","Kling 4.5 提示词"]].map(([id,label]) => (
+            <button key={id} type="button" aria-pressed={presetId === id}
+              onClick={() => { setPresetId(id); setInput("创意：\n时长/画幅（默认10秒 9:16）：\n参考素材（可选，如 @图片1 女主脸）：\n"); }}
+              className={`min-h-11 rounded-full border px-4 text-sm transition active:scale-95 ${presetId === id ? "border-[#9FC7FF] bg-[#9FC7FF]/15" : "border-[#334764] bg-[#152237] hover:border-[#9FC7FF]"}`}>{label}</button>))}</div>
           {presetId && <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-sm">
-            {[["seedance26-general", "通用七段式"], ["seedance26-lock15", "15秒锁脸"]].map(([id, label]) => (
+            {[["seedance26-general", "SD2.6通用"], ["seedance26-lock15", "SD2.6锁脸"], ["happywan-general", "HappyWan"], ["kling45-general", "Kling 4.5"]].map(([id, label]) => (
               <button key={id} type="button" aria-pressed={presetId === id} onClick={() => setPresetId(id)}
                 className={`min-h-11 rounded-full px-4 transition active:scale-95 ${presetId === id ? "bg-[#9FC7FF] font-semibold text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{label}</button>))}
             <button type="button" onClick={() => setPresetId(null)} className="min-h-11 px-2 text-[#9FACBF]">取消预设</button>
-            <span className="w-full text-center text-xs text-[#9FACBF]">产出适配 Seedance 2.6（4–30秒）；仅生成提示词，锁脸效果取决于参考素材与视频模型；套用预设免费，发送按所选语言模型计费。</span>
+            <span className="w-full text-center text-xs text-[#9FACBF]">产出适配所选视频模型（SD2.6 4–30秒 / HappyWan·Kling 4.5 4–45秒）；仅生成提示词，锁脸效果取决于参考素材与视频模型；套用预设免费，发送按所选语言模型计费。</span>
           </div>}
           {error && <p className="mt-4 max-w-[800px] rounded-xl bg-red-400/10 px-4 py-2 text-sm text-red-200">{error}</p>}
           {notice && <p className="mt-4 max-w-[800px] rounded-xl bg-[#9FC7FF]/10 px-4 py-2 text-sm">{notice}</p>}
