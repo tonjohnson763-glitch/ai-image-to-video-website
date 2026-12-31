@@ -187,7 +187,7 @@ body:has(> .canvas-page) { padding-left: var(--safe-left); }
   .video-picker, .video-panel { top: calc(var(--visible-top) + var(--visible-height) * .5); bottom: auto; transform: translateY(-50%); }
 }
 [data-keyboard] .language-empty { justify-content: flex-start; }
-[data-keyboard] .language-empty > :is(h1, div:not(.w-full)) { display: none; }
+[data-keyboard] .language-empty h1 { display: none; }
 [data-keyboard] .language-page textarea { max-height: min(100px, calc(var(--visible-height) * .25)); }
 @media (max-width: 767px), (any-pointer: coarse) {
   input, select, textarea { font-size: 16px; }
