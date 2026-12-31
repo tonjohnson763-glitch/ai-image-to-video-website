@@ -100,7 +100,7 @@ export default function BuyPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#F4F8FE] text-[#16324F]">
+    <main className="min-h-screen bg-[#FFFFFF] text-[#16324F]">
       <div className="mx-auto w-full min-w-0 max-w-2xl px-3 py-6 [overflow-wrap:anywhere] sm:px-5 sm:py-10">
         <Link href="/" className="inline-flex min-h-11 min-w-11 items-center text-sm text-blue-500 hover:underline">← 返回首页</Link>
         <h1 className="mt-4 text-2xl font-bold">购买积分</h1>

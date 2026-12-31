@@ -21,7 +21,7 @@ function VerifyInner() {
     } catch { setState("error"); setMsg("网络出错，请重试"); }
   }
   return (
-    <main className="mx-auto max-w-md px-4 py-16 text-slate-100">
+    <main className="mx-auto max-w-md px-4 py-16 text-slate-900">
       <h1 className="text-xl font-bold">验证邮箱</h1>
       <p className="mt-3 text-sm leading-6 text-slate-400">
         点击下方按钮完成验证（链接 24 小时内有效，只能用一次）。

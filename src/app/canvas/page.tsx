@@ -828,7 +828,7 @@ const addMenu = (at: { x: number; y: number} | null) => (
 );
 
 return (
-<main className="canvas-page flex h-[calc(100dvh-60px-env(safe-area-inset-bottom))] flex-col overflow-hidden bg-slate-950 text-slate-100 md:h-dvh">
+<main className="canvas-page flex h-[calc(100dvh-60px-env(safe-area-inset-bottom))] flex-col overflow-hidden bg-[#FFFFFF] text-slate-900 md:h-dvh">
 <input ref={uploadRef} type="file" accept={IMAGE_ACCEPT + "," + AUDIO_ACCEPT} className="hidden"
 onChange={(e) => { void onUploadFile(e.target.files?.[0]); e.target.value = "";}} />
 <input ref={importRef} type="file" accept=".json,application/json" className="hidden" aria-label="导入画布项目 JSON"

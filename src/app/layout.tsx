@@ -29,7 +29,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-[#080D18] pb-[calc(60px+env(safe-area-inset-bottom))] text-slate-100 md:pb-0 md:pl-16"><MotionEffects /><ManualCopy /><InAppBrowserHint />{children}<Nav /></body>
+      <body className="min-h-full flex flex-col bg-[#FFFFFF] pb-[calc(60px+env(safe-area-inset-bottom))] text-slate-900 md:pb-0 md:pl-16"><MotionEffects /><ManualCopy /><InAppBrowserHint />{children}<Nav /></body>
     </html>
   );
 }

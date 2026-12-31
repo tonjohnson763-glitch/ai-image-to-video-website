@@ -22,7 +22,7 @@ function ResetInner() {
     } catch { setState("error"); setMsg("网络出错，请重试"); }
   }
   return (
-    <main className="mx-auto max-w-md px-4 py-16 text-slate-100">
+    <main className="mx-auto max-w-md px-4 py-16 text-slate-900">
       <h1 className="text-xl font-bold">重置密码</h1>
       <p className="mt-3 text-sm leading-6 text-slate-400">
         设置新密码（链接 15 分钟内有效，只能用一次）。重置后全部设备会退出登录。

@@ -403,7 +403,7 @@ function OwnedLanguage({ user, setUser }: {
     </div>
   );
 
-  return <main className="language-page flex h-[100dvh] bg-[#0B1321] text-[#EFF4FF] md:pl-16">
+  return <main className="language-page flex h-[100dvh] bg-[#FFFFFF] text-slate-900 md:pl-16">
     <style>{`@keyframes lang-fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
       @keyframes lang-breathe{0%,100%{opacity:.35}50%{opacity:1}}
       .lang-msg{animation:lang-fade .2s ease both}.lang-breathe{animation:lang-breathe 1.2s ease-in-out infinite}
