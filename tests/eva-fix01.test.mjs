@@ -13,7 +13,7 @@ test("open-all: every catalog model verified, none paused (Jordan 2026-12-28)", 
   for (const m of [...eva.EVA_CATALOG, ...eva.EVA_REQUEST_CATALOG]) {
     assert.equal(eva.evaVideoVerified(m.id), true, m.id);
     assert.equal(eva.evaUpstreamUnavailable(m.id),
-      ["eva-kling-4-5-preview-a", "eva-seedance-2-0-mini-second-special"].includes(m.id), m.id); // 2026-12-30: EVA下架2个标暂不可用
+      ["eva-kling-4-5-preview-a", "eva-seedance-2-0-mini-second-special", "eva-magi-2"].includes(m.id), m.id); // 2026-12-30/31: EVA下架标暂不可用
     assert.equal(eva.evaRequestUpstreamUnavailable(m.id), m.unavailable === true, m.id); // 2026-12-29: 5个上游ID消失标暂不可用
   }
   assert.equal(eva.evaVideoVerified("nope"), false);

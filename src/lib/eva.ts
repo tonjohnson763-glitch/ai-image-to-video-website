@@ -76,6 +76,10 @@ export function evaVideoTestSpec(id: string, resolution: string, duration: numbe
 const EVA_UPSTREAM_REMOVED = new Set([
   "eva-kling-4-5-preview-a",
   "eva-seedance-2-0-mini-second-special",
+  // 2026-12-31: EVA catalog removed magi-2; real test 503
+  // model_not_found, frozen credits refunded. o-magi-2 (per-request)
+  // remains in EVA catalog, not paused.
+  "eva-magi-2",
 ]);
 export function evaUpstreamUnavailable(id?: string | null): boolean {
   return Boolean(id && EVA_UPSTREAM_REMOVED.has(id));
