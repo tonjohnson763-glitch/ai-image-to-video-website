@@ -243,3 +243,9 @@ body:has(> .canvas-page) { padding-left: var(--safe-left); }
 
 /* Webviews without HTMLDialogElement treat dialog as an ordinary element. */
 dialog:not([open]) { display: none; }
+
+/* Contrast fix 2027-01-01: dark pine panels must carry light text (inherited ink was invisible) */
+[class*="bg-[#0E2A24]"],[class*="bg-[#0A211C]"],[class*="bg-[#122E27]"],[class*="bg-[#173A31]"],[class*="bg-[#14332B]"],[class*="bg-[#1E4439]"],[class*="bg-[#0B3D32]"]{color:#EAF6F0}
+[class*="text-[#6B8F81]"]{color:#A9C6B8}
+[class*="text-[#7FA393]"]{color:#9DBFB0}
+input::placeholder,textarea::placeholder{color:#8FB3A4;opacity:1}

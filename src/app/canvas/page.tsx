@@ -835,7 +835,7 @@ onChange={(e) => { void onUploadFile(e.target.files?.[0]); e.target.value = "";}
 onChange={(e) => { void importProject(e.target.files?.[0]); e.target.value = "";}} />
 
 {/* 顶栏 */}
-<header className="z-30 flex flex-wrap items-center gap-2 border-b border-[#23473D] bg-[#0E2A24] px-3 py-2">
+<header className="z-30 flex flex-wrap items-center gap-2 border-b border-[#23473D] bg-[#0E2A24] px-3 py-2 text-[#EAF6F0]">
 <Link href="/" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-[#14332B] px-3 py-2 text-sm hover:bg-[#1E4439]">← 首页</Link>
 <input
 value={state.projectName?? "未命名项目"}
