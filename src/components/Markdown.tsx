@@ -15,9 +15,9 @@ function inline(text: string, key: string): React.ReactNode[] {
 }
 function CodeBlock({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
-  return <div className="my-3 overflow-hidden rounded-xl border border-[#334764] bg-[#0E192B]">
-    <div className="flex justify-end border-b border-[#334764] px-3 py-1">
-      <button type="button" className="min-h-8 text-xs text-[#9FACBF] hover:text-[#EFF4FF]"
+  return <div className="my-3 overflow-hidden rounded-xl border border-[#2F5D4F] bg-[#0F2D26]">
+    <div className="flex justify-end border-b border-[#2F5D4F] px-3 py-1">
+      <button type="button" className="min-h-8 text-xs text-[#A7C4B8] hover:text-[#E6F4EE]"
         onClick={async () => { if (await copyText(code)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } }}>
         {copied ? "已复制" : "复制代码"}</button>
     </div>
@@ -40,10 +40,10 @@ export default function Markdown({ text }: { text: string }) {
       const cells = (l: string) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
       rows.push(cells(line)); i += 2;
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]));
-      out.push(<div key={out.length} className="my-3 overflow-x-auto rounded-xl border border-[#334764]">
+      out.push(<div key={out.length} className="my-3 overflow-x-auto rounded-xl border border-[#2F5D4F]">
         <table className="w-full border-collapse text-sm">
-          <thead><tr>{rows[0].map((c, j) => <th key={j} className="border-b border-[#334764] bg-[#152237] px-3 py-2 text-left font-semibold">{inline(c, `th${j}`)}</th>)}</tr></thead>
-          <tbody>{rows.slice(1).map((r, ri) => <tr key={ri}>{r.map((c, j) => <td key={j} className="border-b border-[#334764]/50 px-3 py-2 align-top">{inline(c, `td${ri}-${j}`)}</td>)}</tr>)}</tbody>
+          <thead><tr>{rows[0].map((c, j) => <th key={j} className="border-b border-[#2F5D4F] bg-[#173A31] px-3 py-2 text-left font-semibold">{inline(c, `th${j}`)}</th>)}</tr></thead>
+          <tbody>{rows.slice(1).map((r, ri) => <tr key={ri}>{r.map((c, j) => <td key={j} className="border-b border-[#2F5D4F]/50 px-3 py-2 align-top">{inline(c, `td${ri}-${j}`)}</td>)}</tr>)}</tbody>
         </table></div>); continue;
     }
     const h = line.match(/^(#{1,4})\s+(.*)/);
@@ -60,7 +60,7 @@ export default function Markdown({ text }: { text: string }) {
     if (/^\s*>\s?/.test(line)) {
       const buf: string[] = [];
       while (i < lines.length && /^\s*>\s?/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ""));
-      out.push(<blockquote key={out.length} className="my-3 border-l-2 border-[#9FC7FF] pl-3 text-[#9FACBF]">{inline(buf.join(" "), `q${i}`)}</blockquote>); continue;
+      out.push(<blockquote key={out.length} className="my-3 border-l-2 border-[#83E3BF] pl-3 text-[#A7C4B8]">{inline(buf.join(" "), `q${i}`)}</blockquote>); continue;
     }
     if (!line.trim()) { i++; continue; }
     const buf = [line]; i++;

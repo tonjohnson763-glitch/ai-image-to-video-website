@@ -43,8 +43,8 @@ const names = ["手机竖屏", "横屏", "方形", "竖版", "横版", "宽银�
 const families = ["全部", ...Array.from(new Set(EVA_IMAGE_PUBLIC.map((m) => m.family)))];
 type Model = (typeof EVA_IMAGE_PUBLIC)[number];
 const ready = (m: Model) => Boolean(m.available && m.priceKnown && m.creditsPerImage != null);
-const tile = "min-h-11 rounded-xl bg-slate-800 px-3 text-sm text-slate-200 hover:bg-slate-700";
-const panel = "min-w-0 rounded-2xl border border-white/10 bg-[#0D1830] p-4 sm:p-5";
+const tile = "min-h-11 rounded-xl bg-[#14332B] px-3 text-sm text-[#DDEEE5] hover:bg-[#1E4439]";
+const panel = "min-w-0 rounded-2xl border border-white/10 bg-[#0E2A24] p-4 sm:p-5";
 
 function Ratio({ value }: { value: string }) {
   const [w, h] = value.split(":").map(Number);
@@ -83,7 +83,7 @@ function ModelPicker({
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <h2 className="font-semibold">选择模型</h2>
-              <p className="truncate text-xs text-blue-300">当前使用 {current?.name}</p>
+              <p className="truncate text-xs text-[#83E3BF]">当前使用 {current?.name}</p>
             </div>
             <button type="button" className={tile} onClick={() => close()}>
               关闭
@@ -95,7 +95,7 @@ function ModelPicker({
             aria-label="搜索模型名称"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="min-h-11 shrink-0 rounded-xl border border-white/10 bg-slate-900 px-3 outline-blue-400"
+            className="min-h-11 shrink-0 rounded-xl border border-white/10 bg-[#0E2A24] px-3 outline-blue-400"
           />
           <div className="flex shrink-0 flex-wrap gap-1">
             {families.map((f) => (
@@ -104,7 +104,7 @@ function ModelPicker({
                 type="button"
                 aria-pressed={family === f}
                 onClick={() => setFamily(f)}
-                className="min-h-11 rounded-xl bg-slate-800 px-2.5 text-xs aria-pressed:bg-blue-500"
+                className="min-h-11 rounded-xl bg-[#14332B] px-2.5 text-xs aria-pressed:bg-[#007F62]"
               >
                 {f}
               </button>
@@ -112,7 +112,7 @@ function ModelPicker({
           </div>
           <div key={family + ":" + query} className="min-h-0 space-y-1 overflow-y-auto overscroll-contain">
             {models.length === 0 && (
-              <p className="py-4 text-sm text-slate-300">没有匹配的模型，请修改搜索词或切换分类。</p>
+              <p className="py-4 text-sm text-[#C4DCD2]">没有匹配的模型，请修改搜索词或切换分类。</p>
             )}
             {models.map((m) => (
               <button
@@ -124,13 +124,13 @@ function ModelPicker({
                   close();
                 }}
                 aria-pressed={m.id === current?.id}
-                className="flex min-h-14 w-full items-center justify-between gap-2 rounded-xl border border-transparent bg-slate-900 p-3 text-left text-sm aria-pressed:border-blue-400 disabled:opacity-60"
+                className="flex min-h-14 w-full items-center justify-between gap-2 rounded-xl border border-transparent bg-[#0E2A24] p-3 text-left text-sm aria-pressed:border-[#83E3BF] disabled:opacity-60"
               >
                 <span className="min-w-0 break-all">
                   {m.name}
                   {m.id === current?.id && " ✓"}
                 </span>
-                <span className="shrink-0 text-xs text-blue-300">
+                <span className="shrink-0 text-xs text-[#83E3BF]">
                   {ready(m) ? `${m.creditsPerImage} 积分/次` : "暂不可用"}
                 </span>
               </button>
@@ -155,7 +155,7 @@ function ModelPicker({
             dialog.querySelector("button")?.focus();
           } catch { setFallback(true); }
         }}
-        className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-slate-900 px-3 text-left hover:border-blue-400"
+        className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-[#0E2A24] px-3 text-left hover:border-[#83E3BF]"
       >
         <svg
           width="19"
@@ -166,12 +166,12 @@ function ModelPicker({
           strokeWidth="1.6"
           strokeLinejoin="round"
           aria-hidden
-          className="shrink-0 text-blue-400"
+          className="shrink-0 text-[#5ED6AC]"
         >
           <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" />
         </svg>
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{current?.name ?? "选择模型"}</span>
-        <span className="text-xs text-blue-300">切换 ▾</span>
+        <span className="text-xs text-[#83E3BF]">切换 ▾</span>
       </button>
       <dialog
         ref={modal}
@@ -179,7 +179,7 @@ function ModelPicker({
         onClick={(e) => {
           if (e.target === e.currentTarget) modal.current?.close();
         }}
-        className="fixed inset-0 mx-auto mt-auto mb-0 w-full max-w-lg max-h-[90dvh] rounded-t-3xl bg-[#0D1830] text-slate-100 backdrop:bg-black/65 sm:my-auto sm:rounded-2xl"
+        className="fixed inset-0 mx-auto mt-auto mb-0 w-full max-w-lg max-h-[90dvh] rounded-t-3xl bg-[#0E2A24] text-[#EAF6F0] backdrop:bg-black/65 sm:my-auto sm:rounded-2xl"
       >
         {fallback ? null : panel}
       </dialog>
@@ -471,10 +471,10 @@ export default function ImagePage() {
     edit();
   }
   return (
-    <main className="min-h-[calc(100dvh-60px)] bg-[#FFFFFF] text-slate-900 md:min-h-screen">
+    <main className="min-h-[calc(100dvh-60px)] bg-[#F3F9F6] text-[#132F2B] md:min-h-screen">
       <div className="mx-auto max-w-7xl px-3 pb-8 sm:px-6 lg:px-8">
         <header className="flex flex-wrap items-center justify-between gap-2 py-3 sm:py-5">
-          <h1 className="text-xl font-bold sm:text-2xl">图片创作</h1>
+          <div className="flex items-center gap-2.5"><span aria-label="Keylife" className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#007F62] to-[#0B3D32] shadow-md shadow-[#007F62]/25 ring-1 ring-[#83E3BF]/50 text-lg font-black tracking-tight text-white"><span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#FFB348]" />K</span><h1 className="text-xl font-bold tracking-tight sm:text-2xl"><span className="text-[#007F62]">Keylife</span> 图片创作</h1></div>
           {user && (
             <button
               type="button"
@@ -502,13 +502,13 @@ export default function ImagePage() {
               </label>
               {!busy && task && (
                 <a
-                  className="ml-auto flex min-h-11 items-center text-sm text-blue-300 lg:hidden"
+                  className="ml-auto flex min-h-11 items-center text-sm text-[#83E3BF] lg:hidden"
                   href="#image-result"
                 >
                   看结果 ↓
                 </a>
               )}
-              <a href="#recent" className="flex min-h-11 items-center text-sm text-blue-300">
+              <a href="#recent" className="flex min-h-11 items-center text-sm text-[#83E3BF]">
                 最近生成 ↓
               </a>
             </div>
@@ -521,11 +521,11 @@ export default function ImagePage() {
               aria-invalid={length > limit}
               aria-describedby="image-count"
               placeholder="描述想画的内容，例如雪山脚下的木屋，窗内透出暖光，远处有薄雾…"
-              className="block min-h-28 max-h-[42dvh] w-full resize-y rounded-xl border border-white/10 bg-slate-900 p-3 text-base leading-6 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-400"
+              className="block min-h-28 max-h-[42dvh] w-full resize-y rounded-xl border border-white/10 bg-[#0E2A24] p-3 text-base leading-6 placeholder:text-[#9DBFAF] focus:outline-2 focus:outline-blue-400"
             />
             <div
               id="image-count"
-              className={`mt-1 flex flex-wrap justify-between gap-1 text-xs ${length > limit ? "text-red-300" : "text-slate-400"}`}
+              className={`mt-1 flex flex-wrap justify-between gap-1 text-xs ${length > limit ? "text-red-300" : "text-[#9DBFAF]"}`}
             >
               <span>
                 {length > limit ? `已超过上限 ${length - limit} 字，请删减或换模型` : `模型限制：${evaModel?.family === "midjourney" ? "Midjourney 上限 1024 字 · " : ""}${modelNote || "文字生成图片"}`}
@@ -543,7 +543,7 @@ export default function ImagePage() {
                 setError(null);
               }}
             />
-            {stabilityNote(evaId) && <p className="mt-2 text-xs text-sky-300">{stabilityNote(evaId)}</p>}
+            {stabilityNote(evaId) && <p className="mt-2 text-xs text-[#83E3BF]">{stabilityNote(evaId)}</p>}
             <div className="mt-3 flex items-center justify-between">
               <h2 className="text-sm font-medium">画面比例</h2>
               <button
@@ -551,7 +551,7 @@ export default function ImagePage() {
                 aria-expanded={more}
                 aria-controls="image-ratios"
                 onClick={() => setMore((v) => !v)}
-                className="min-h-11 px-1 text-sm text-blue-300"
+                className="min-h-11 px-1 text-sm text-[#83E3BF]"
               >
                 {more ? "收起 ↑" : "更多比例 ▾"}
               </button>
@@ -572,7 +572,7 @@ export default function ImagePage() {
                         setAspect(a);
                         setMore(false);
                       }}
-                      className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-white/10 bg-slate-800 text-sm aria-pressed:border-blue-400 aria-pressed:bg-blue-400/10 aria-pressed:text-blue-300 sm:min-h-16"
+                      className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-white/10 bg-[#14332B] text-sm aria-pressed:border-[#83E3BF] aria-pressed:bg-[#83E3BF]/10 aria-pressed:text-[#83E3BF] sm:min-h-16"
                     >
                       <span className="flex items-center gap-1 text-xs sm:text-sm">
                         <Ratio value={a} />
@@ -602,7 +602,7 @@ export default function ImagePage() {
                 onClick={generate}
                 disabled={!authReady || busy || !enabled || length === 0 || length > limit}
                 aria-busy={busy}
-                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-500 px-3 py-2 font-semibold text-white hover:bg-blue-600 disabled:bg-slate-700 disabled:text-slate-300"
+                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#007F62] px-3 py-2 font-semibold text-white hover:bg-[#007F62] disabled:bg-[#1E4439] disabled:text-[#C4DCD2]"
               >
                 {!authReady ? "加载中…" : busy
                   ? (statusText ?? "生成中…")
@@ -610,12 +610,12 @@ export default function ImagePage() {
                     ? "请选择可用模型"
                     : `${userId ? "生成图片" : "登录后生成"} · ${evaModel.creditsPerImage} 积分/次（约 ¥${((evaModel.creditsPerImage ?? 0)/10).toFixed(2)}）`}
               </button>
-              <div className="mt-1 flex items-start justify-between gap-2 text-xs text-slate-400">
+              <div className="mt-1 flex items-start justify-between gap-2 text-xs text-[#9DBFAF]">
                 <details className="flex-1">
                   <summary className="min-h-11 cursor-pointer py-3.5">计费说明</summary>1 元 = 10 积分，单次最低
                   0.1 积分。提交后先冻结，确认失败自动退回，结果待核对请勿重复提交。按单次任务报价，实际以服务端结算为准。{!authReady ? null : salesOpen ? "付款后凭兑换码回首页兑换。" : CLOSED_NOTICE}
                 </details>
-                <a href={CREDIT_SHOP_URL} className="flex min-h-11 items-center text-blue-300">
+                <a href={CREDIT_SHOP_URL} className="flex min-h-11 items-center text-[#83E3BF]">
                   {salesOpen ? "购买积分" : "积分与兑换"}
                 </a>
               </div>
@@ -624,7 +624,7 @@ export default function ImagePage() {
           <section id="image-result" aria-label="预览与结果" className={panel}>
             <div className="mb-3 flex min-h-11 items-center justify-between gap-2">
               <h2 className="font-semibold">{busy ? "生成进度" : task ? "生成结果" : "画幅预览"}</h2>
-              <span className="min-w-0 truncate text-sm text-slate-300">
+              <span className="min-w-0 truncate text-sm text-[#C4DCD2]">
                 {!busy && task ? task.speed : evaModel?.name} · {!busy && task ? task.aspect : aspect}
               </span>
             </div>
@@ -635,7 +635,7 @@ export default function ImagePage() {
               <>
                 <div className={`grid gap-3 ${task.images.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>
                   {task.images.map((img, i) => (
-                    <div key={i} className="flex flex-col rounded-xl bg-slate-900">
+                    <div key={i} className="flex flex-col rounded-xl bg-[#0E2A24]">
                       <button
                         type="button"
                         title="点击放大预览"
@@ -659,13 +659,13 @@ export default function ImagePage() {
                     </div>
                   ))}
                 </div>
-                <p className="mt-3 text-xs text-slate-400">
+                <p className="mt-3 text-xs text-[#9DBFAF]">
                   {task.demo ? "演示模式 · 占位图" : "图片链接 7 天后失效，请及时下载保存。"}
                 </p>
               </>
             ) : (
               <div
-                className="grid h-52 place-items-center rounded-xl border border-white/5 bg-slate-900 lg:h-[432px]"
+                className="grid h-52 place-items-center rounded-xl border border-white/5 bg-[#0E2A24] lg:h-[432px]"
                 style={{
                   containerType: "size",
                   backgroundImage: "radial-gradient(#33415588 1px, transparent 1px)",
@@ -673,19 +673,19 @@ export default function ImagePage() {
                 }}
               >
                 <div
-                  className={`image-placeholder relative grid place-items-center rounded-lg border border-blue-400/50 bg-blue-400/10 text-blue-300 ${busy ? "animate-pulse" : ""}`}
+                  className={`image-placeholder relative grid place-items-center rounded-lg border border-[#83E3BF]/50 bg-[#83E3BF]/10 text-[#83E3BF] ${busy ? "animate-pulse" : ""}`}
                   style={{ width: `min(82cqw, ${(82 * w) / h}cqh)`, aspectRatio: `${w} / ${h}` }}
                 >
-                  <span aria-hidden className="absolute inset-y-0 inset-x-1/3 border-x border-blue-400/20" />
-                  <span aria-hidden className="absolute inset-x-0 inset-y-1/3 border-y border-blue-400/20" />
-                  <span className="absolute whitespace-nowrap rounded-lg bg-slate-900/90 px-2 py-1 text-sm">
+                  <span aria-hidden className="absolute inset-y-0 inset-x-1/3 border-x border-[#83E3BF]/20" />
+                  <span aria-hidden className="absolute inset-x-0 inset-y-1/3 border-y border-[#83E3BF]/20" />
+                  <span className="absolute whitespace-nowrap rounded-lg bg-[#0E2A24]/90 px-2 py-1 text-sm">
                     {busy ? statusText : aspect}
                   </span>
                 </div>
               </div>
             )}
             <div className="mt-3 flex items-center justify-between gap-2 text-sm">
-              <span className="text-slate-400">
+              <span className="text-[#9DBFAF]">
                 {busy ? "请稍候，无需重复提交" : task ? "点击图片可放大" : "选择比例，预览画面构图"}
               </span>
               <button className={tile} type="button" onClick={edit}>
@@ -698,18 +698,18 @@ export default function ImagePage() {
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-semibold">
               最近生成{" "}
-              <span className="text-xs font-normal text-slate-400">{cloudHistory ? "云端" : "本浏览器"}</span>
+              <span className="text-xs font-normal text-[#9DBFAF]">{cloudHistory ? "云端" : "本浏览器"}</span>
             </h2>
-            <button type="button" className="min-h-11 text-sm text-blue-300" onClick={edit}>
+            <button type="button" className="min-h-11 text-sm text-[#83E3BF]" onClick={edit}>
               返回编辑 ↑
             </button>
           </div>
           {history.length === 0 ? (
-            <p className="py-2 text-sm text-slate-400">{!authReady ? "加载中…" : userId ? "暂无记录" : "登录后可查看云端历史记录。"}</p>
+            <p className="py-2 text-sm text-[#9DBFAF]">{!authReady ? "加载中…" : userId ? "暂无记录" : "登录后可查看云端历史记录。"}</p>
           ) : (
             <ul className="mt-2 grid gap-3 lg:grid-cols-2">
               {history.map((h) => (
-                <li key={h.id} className="min-w-0 rounded-xl bg-slate-900 p-3">
+                <li key={h.id} className="min-w-0 rounded-xl bg-[#0E2A24] p-3">
                   <div className="flex items-center gap-3">
                     {h.images[0] && (
                       <button
@@ -729,12 +729,12 @@ export default function ImagePage() {
                     )}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm">{h.prompt}</p>
-                      <p className="mt-1 break-all text-xs text-slate-400">
+                      <p className="mt-1 break-all text-xs text-[#9DBFAF]">
                         {h.aspect} · {h.action === "upscale" ? "放大" : h.speed}
                         {h.demo ? " · 演示" : ""}
                       </p>
                       {h.status !== "succeeded" && (
-                        <p className="text-xs text-slate-300">
+                        <p className="text-xs text-[#C4DCD2]">
                           {h.status === "failed"
                             ? "生成失败"
                             : h.status === "queued"
@@ -763,7 +763,7 @@ export default function ImagePage() {
                       ))}
                     <button
                       type="button"
-                      className="ml-auto min-h-11 px-2 text-sm text-slate-400 hover:text-red-300"
+                      className="ml-auto min-h-11 px-2 text-sm text-[#9DBFAF] hover:text-red-300"
                       onClick={() => removeHistory(h)}
                     >
                       删除

@@ -32,7 +32,7 @@ export function FallbackDialog({ label, close, children }: {
         if (!e.shiftKey && e.target === last) { e.preventDefault(); first.focus(); }
       }}>
       <div ref={panel} role="dialog" aria-modal="true" aria-label={label}
-        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-2xl bg-[#0D1830] text-slate-100">
+        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-2xl bg-[#0E2A24] text-[#EAF6F0]">
         {children}
       </div>
     </div>, document.body);
@@ -53,8 +53,8 @@ export function ManualCopy() {
     <div className="p-4">
       <p>浏览器无法自动复制。请长按下方文字选择复制，或按 Ctrl+C / ⌘C。</p>
       <textarea aria-label="待复制内容" readOnly value={text} rows={6}
-        className="my-3 w-full rounded-xl bg-slate-800 p-3 text-base" onClick={(e) => e.currentTarget.select()} />
-      <button className="min-h-11 w-full rounded-xl bg-blue-600" onClick={() => setText(null)}>关闭</button>
+        className="my-3 w-full rounded-xl bg-[#14332B] p-3 text-base" onClick={(e) => e.currentTarget.select()} />
+      <button className="min-h-11 w-full rounded-xl bg-[#007F62]" onClick={() => setText(null)}>关闭</button>
     </div>
   </FallbackDialog>;
 }

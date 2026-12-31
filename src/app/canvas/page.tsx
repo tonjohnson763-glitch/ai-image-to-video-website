@@ -74,8 +74,8 @@ const KIND_ICON: Record<NodeKind, string> = {
 text: "▤", script: "✎", image: "▦", video: "▶", audio: "♪",
 };
 const KIND_COLOR: Record<NodeKind, string> = {
-text: "border-indigo-400/60", script: "border-blue-500/60",
-image: "border-sky-500/60", video: "border-emerald-500/60", audio: "border-cyan-400/60",
+text: "border-[#83E3BF]/60", script: "border-[#83E3BF]/60",
+image: "border-[#83E3BF]/60", video: "border-emerald-500/60", audio: "border-[#83E3BF]/60",
 };
 const SCRIPT_TEMPLATES = [
 { name: "原创剧本", text: "夜景阳台，城市灯光虚化\n女主推开木门走进烛光摇曳的阁楼\n缓步向前，回眸微笑\n中近景缓慢推进\n无"},
@@ -793,14 +793,14 @@ setNotice(`导入成功：${imported.projectName}（${imported.nodes.length} 个
 }
 
 const toolBtn = (active: boolean) =>
-`flex w-full flex-col items-center gap-1 whitespace-nowrap rounded-xl px-0.5 py-2.5 text-[11px] ${active? "bg-slate-800 text-white": "text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"}`;
+`flex w-full flex-col items-center gap-1 whitespace-nowrap rounded-xl px-0.5 py-2.5 text-[11px] ${active? "bg-[#14332B] text-white": "text-[#9DBFAF] hover:bg-[#14332B]/70 hover:text-[#DDEEE5]"}`;
 const chip = (active: boolean) =>
-`inline-flex min-h-11 items-center rounded-full px-3 py-2 text-sm whitespace-nowrap ${active? "bg-indigo-500 text-white": "bg-slate-800 text-slate-300 hover:bg-slate-700"}`;
-const menuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-slate-200 hover:bg-slate-800";
+`inline-flex min-h-11 items-center rounded-full px-3 py-2 text-sm whitespace-nowrap ${active? "bg-[#007F62] text-white": "bg-[#14332B] text-[#C4DCD2] hover:bg-[#1E4439]"}`;
+const menuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-[#DDEEE5] hover:bg-[#14332B]";
 
 const addMenu = (at: { x: number; y: number} | null) => (
-<div data-ui className="max-h-[70dvh] w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/95 p-2 shadow-2xl backdrop-blur">
-<p className="px-3 pb-1 pt-1.5 text-xs text-slate-500">添加节点</p>
+<div data-ui className="max-h-[70dvh] w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-[#2A5246] bg-[#0E2A24]/95 p-2 shadow-2xl backdrop-blur">
+<p className="px-3 pb-1 pt-1.5 text-xs text-[#6B8F81]">添加节点</p>
 {(["text", "script", "image", "video"] as NodeKind[]).map((k) => (
 <button key={k} type="button" className={menuItem} onClick={() => addNode(k, at?? undefined)}>
 <span className="w-5 text-center">{KIND_ICON[k]}</span>{KIND_LABEL[k]}
@@ -808,7 +808,7 @@ const addMenu = (at: { x: number; y: number} | null) => (
 ))}
 <button type="button" className={menuItem} onClick={() => { setMenu(null); setPanel("director");}}>
 <span className="w-5 text-center">◎</span>导演台
-<span className="rounded bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold text-white">NEW</span>
+<span className="rounded bg-[#007F62] px-1.5 py-0.5 text-[10px] font-bold text-white">NEW</span>
 </button>
 <button type="button" className={menuItem} onClick={() => { setMenu(null); setPanel("editor");}}>
 <span className="w-5 text-center">✂</span>剪辑器
@@ -816,8 +816,8 @@ const addMenu = (at: { x: number; y: number} | null) => (
 <button type="button" className={menuItem} onClick={() => addNode("audio", at?? undefined)}>
 <span className="w-5 text-center">{KIND_ICON.audio}</span>上传音频
 </button>
-<div className="my-1.5 border-t border-slate-800" />
-<p className="px-3 pb-1 text-xs text-slate-500">添加资源</p>
+<div className="my-1.5 border-t border-[#23473D]" />
+<p className="px-3 pb-1 text-xs text-[#6B8F81]">添加资源</p>
 <button type="button" className={menuItem} onClick={() => { uploadPosRef.current = at; setMenu(null); uploadRef.current?.click();}}>
 <span className="w-5 text-center">⇪</span>上传
 </button>
@@ -828,56 +828,56 @@ const addMenu = (at: { x: number; y: number} | null) => (
 );
 
 return (
-<main className="canvas-page flex h-[calc(100dvh-60px-env(safe-area-inset-bottom))] flex-col overflow-hidden bg-[#FFFFFF] text-slate-900 md:h-dvh">
+<main className="canvas-page flex h-[calc(100dvh-60px-env(safe-area-inset-bottom))] flex-col overflow-hidden bg-[#F3F9F6] text-[#132F2B] md:h-dvh">
 <input ref={uploadRef} type="file" accept={IMAGE_ACCEPT + "," + AUDIO_ACCEPT} className="hidden"
 onChange={(e) => { void onUploadFile(e.target.files?.[0]); e.target.value = "";}} />
 <input ref={importRef} type="file" accept=".json,application/json" className="hidden" aria-label="导入画布项目 JSON"
 onChange={(e) => { void importProject(e.target.files?.[0]); e.target.value = "";}} />
 
 {/* 顶栏 */}
-<header className="z-30 flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2">
-<Link href="/" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700">← 首页</Link>
+<header className="z-30 flex flex-wrap items-center gap-2 border-b border-[#23473D] bg-[#0E2A24] px-3 py-2">
+<Link href="/" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-[#14332B] px-3 py-2 text-sm hover:bg-[#1E4439]">← 首页</Link>
 <input
 value={state.projectName?? "未命名项目"}
 onChange={(e) => { const projectName = e.target.value; pushHistoryDebounced(); setState((s) => ({...s, projectName}));}}
 className="min-h-11 w-24 min-w-24 flex-1 bg-transparent text-base font-semibold outline-none focus:text-white sm:w-28 sm:flex-none"
 aria-label="项目名"
 />
-<span className="hidden whitespace-nowrap rounded-lg bg-slate-800 px-3 py-1.5 text-xs sm:inline">▦ 画布 1</span>
+<span className="hidden whitespace-nowrap rounded-lg bg-[#14332B] px-3 py-1.5 text-xs sm:inline">▦ 画布 1</span>
 
-<button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-slate-800" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
-<button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导出项目 JSON 文件" onClick={exportProject}>导出</button>
-<button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-slate-800 sm:inline-flex" title="导入项目 JSON 文件（本地最多 20MB，云同步最多 1,900,000 字节）" onClick={() => importRef.current?.click()}>导入</button>
+<button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-sm hover:bg-[#14332B]" title="新建画布（清空当前）" onClick={clearCanvas}>＋</button>
+<button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-[#14332B] sm:inline-flex" title="导出项目 JSON 文件" onClick={exportProject}>导出</button>
+<button type="button" className="hidden min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-[#14332B] sm:inline-flex" title="导入项目 JSON 文件（本地最多 20MB，云同步最多 1,900,000 字节）" onClick={() => importRef.current?.click()}>导入</button>
 <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
-{videoMode.demo && <span className="hidden whitespace-nowrap rounded-full bg-slate-800 px-3 py-1 text-xs sm:inline">仅演示 · 今日剩余 {remaining}/{DAILY_LIMIT} 次</span>}
+{videoMode.demo && <span className="hidden whitespace-nowrap rounded-full bg-[#14332B] px-3 py-1 text-xs sm:inline">仅演示 · 今日剩余 {remaining}/{DAILY_LIMIT} 次</span>}
 <AuthBar user={user} onAuthChange={setUser} />
 </div>
 </header>
 
-<div className="z-20 flex shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-950 px-3 py-1 text-xs text-slate-300">
+<div className="z-20 flex shrink-0 items-center gap-2 border-b border-[#23473D] bg-[#0A211C] px-3 py-1 text-xs text-[#C4DCD2]">
   <span className="min-w-0 flex-1 break-words" role="status">
     {syncStatus}
     {saveWarn ? (synced ? " · 未存本机" : " · 仅内存未保存，请导出 JSON")
       : localSaved ? (synced ? " · 已存本机" : " · 仅本地保存") : ""}
     {bytes >= CANVAS_SYNC_WARNING_BYTES && (
-      <span className="text-sky-300"> · {oversized ? "超限，减少素材后可上传" : "云空间紧张"}（{bytes.toLocaleString()} / 1,900,000 字节）</span>
+      <span className="text-[#83E3BF]"> · {oversized ? "超限，减少素材后可上传" : "云空间紧张"}（{bytes.toLocaleString()} / 1,900,000 字节）</span>
     )}
   </span>
-  {syncRetry && <button type="button" className="min-h-11 shrink-0 px-2 text-blue-300"
+  {syncRetry && <button type="button" className="min-h-11 shrink-0 px-2 text-[#83E3BF]"
     onClick={() => void replica.current?.retry()}>重试同步</button>}
   {(oversized || syncRetry || saveWarn || syncConflict) && <button type="button"
-    className="min-h-11 shrink-0 px-2 text-blue-300" onClick={exportProject}>导出本地</button>}
+    className="min-h-11 shrink-0 px-2 text-[#83E3BF]" onClick={exportProject}>导出本地</button>}
 </div>
 {syncConflict && (
-<div className="z-30 flex flex-wrap items-center gap-2 border-b border-blue-700 bg-blue-950 px-3 py-2 text-sm text-blue-100" role="alert">
+<div className="z-30 flex flex-wrap items-center gap-2 border-b border-[#007F62] bg-[#0E2A24] px-3 py-2 text-sm text-[#83E3BF]" role="alert">
 <span>{syncConflict.version ? "云端版本 " + syncConflict.version : "云端已删除"} · 云端 {syncConflict.state.nodes.length} 个节点 / 本地 {state.nodes.length} 个节点，请先导出再选择</span>
-<button type="button" className="min-h-11 rounded-lg bg-blue-600 px-3 py-2" onClick={() => void resolveSyncConflict(true)}>{syncConflict.version ? "用云端" : "暂留本地"}</button>
-<button type="button" className="min-h-11 rounded-lg bg-slate-700 px-3 py-2" onClick={() => void resolveSyncConflict(false)}>{syncConflict.version ? "用本地覆盖云端" : "重新创建"}</button>
+<button type="button" className="min-h-11 rounded-lg bg-[#007F62] px-3 py-2" onClick={() => void resolveSyncConflict(true)}>{syncConflict.version ? "用云端" : "暂留本地"}</button>
+<button type="button" className="min-h-11 rounded-lg bg-[#1E4439] px-3 py-2" onClick={() => void resolveSyncConflict(false)}>{syncConflict.version ? "用本地覆盖云端" : "重新创建"}</button>
 </div>
 )}
 <div className="relative flex flex-1 overflow-hidden">
 {/* 左竖排工具栏（桌面） */}
-<nav className="z-30 hidden w-[68px] shrink-0 overflow-x-hidden overflow-y-auto flex-col items-center gap-1 border-r border-slate-800 bg-slate-900 px-1 py-3 md:flex">
+<nav className="z-30 hidden w-[68px] shrink-0 overflow-x-hidden overflow-y-auto flex-col items-center gap-1 border-r border-[#23473D] bg-[#0E2A24] px-1 py-3 md:flex">
 <button type="button" className={toolBtn(panel === "nodes")} onClick={() => setPanel(panel === "nodes"? null: "nodes")}><span className="text-lg">⧉</span>节点列表</button>
 <button type="button" className={toolBtn(panel === "square")} onClick={() => setPanel(panel === "square"? null: "square")}><span className="text-lg">✦</span>素材广场</button>
 <button type="button" className={toolBtn(panel === "assets")} onClick={() => setPanel(panel === "assets"? null: "assets")}><span className="text-lg">▣</span>资产库</button>
@@ -887,48 +887,48 @@ aria-label="项目名"
 <button type="button" className={toolBtn(panel === "editor")} onClick={() => setPanel(panel === "editor"? null: "editor")}><span className="text-lg">✂</span>剪辑器</button>
 <button type="button" className={`${toolBtn(false)} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canUndo} title="撤销（Ctrl+Z）" onClick={undoCanvas}><span className="text-lg">↩</span>撤销</button>
 <button type="button" className={`${toolBtn(false)} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canRedo} title="重做（Ctrl+Shift+Z / Ctrl+Y）" onClick={redoCanvas}><span className="text-lg">↪</span>重做</button>
-<div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-slate-500">
-<button type="button" aria-label="缩小" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-slate-800" onClick={() => zoomBy(0.8)}>−</button>
+<div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-[#6B8F81]">
+<button type="button" aria-label="缩小" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-[#14332B]" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
-<button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-slate-800" onClick={() => zoomBy(1 / 0.8)}>＋</button>
+<button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-[#14332B]" onClick={() => zoomBy(1 / 0.8)}>＋</button>
 </div>
 </nav>
 
 {/* 侧边面板 */}
 {panel && (
-<aside data-ui className="absolute inset-x-2 bottom-2 z-40 max-h-[72dvh] overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900/95 p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl backdrop-blur md:inset-x-auto md:bottom-3 md:left-[72px] md:top-2 md:max-h-none md:w-64 md:rounded-2xl md:pb-3">
+<aside data-ui className="absolute inset-x-2 bottom-2 z-40 max-h-[72dvh] overflow-y-auto rounded-3xl border border-[#2A5246] bg-[#0E2A24]/95 p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl backdrop-blur md:inset-x-auto md:bottom-3 md:left-[72px] md:top-2 md:max-h-none md:w-64 md:rounded-2xl md:pb-3">
 <div className="mb-2 flex items-center justify-between">
 <h2 className="text-sm font-semibold">
 {panel === "nodes"? "节点列表": panel === "square"? "素材广场": panel === "assets"? "资产库 · 生成历史": panel === "director"? "导演台 · 镜头调度": panel === "editor"? "剪辑器 · 片段预览": "全部功能"}
 </h2>
-<button type="button" className="min-h-11 rounded px-3 py-2 text-sm hover:bg-slate-800" onClick={() => setPanel(null)}>关闭</button>
+<button type="button" className="min-h-11 rounded px-3 py-2 text-sm hover:bg-[#14332B]" onClick={() => setPanel(null)}>关闭</button>
 </div>
 {panel === "nodes" && (
-nodes.length === 0? <p className="text-xs text-slate-500">暂无节点，双击画布创建</p>:
+nodes.length === 0? <p className="text-xs text-[#6B8F81]">暂无节点，双击画布创建</p>:
 <ul className="space-y-1">
 {nodes.map((n) => (
 <li key={n.id}>
-<button type="button" className={`min-h-11 w-full rounded-lg px-2.5 py-2 text-left text-sm ${selected === n.id? "bg-indigo-500/30": "hover:bg-slate-800"}`}
+<button type="button" className={`min-h-11 w-full rounded-lg px-2.5 py-2 text-left text-sm ${selected === n.id? "bg-[#007F62]/30": "hover:bg-[#14332B]"}`}
 onClick={() => setSelected(n.id)}>
 {KIND_ICON[n.kind]} {KIND_LABEL[n.kind]}节点
-<span className="block truncate text-slate-500">{n.data.text || n.data.prompt || n.data.imageName || n.data.audioName || ""}</span>
+<span className="block truncate text-[#6B8F81]">{n.data.text || n.data.prompt || n.data.imageName || n.data.audioName || ""}</span>
 </button>
 </li>
 ))}
 </ul>
 )}
 {panel === "square" && (
-hot.length === 0? <p className="text-xs text-slate-500">热门提示词加载中…</p>:
+hot.length === 0? <p className="text-xs text-[#6B8F81]">热门提示词加载中…</p>:
 <div>
-<p className="mb-2 text-[11px] leading-4 text-slate-500">来源 GitHub apimodels/muse-video-prompts（CC BY 4.0，署名 apimodels.app）；提示词归原作者，本站仅作演示索引，商用请核对原帖。</p>
+<p className="mb-2 text-[11px] leading-4 text-[#6B8F81]">来源 GitHub apimodels/muse-video-prompts（CC BY 4.0，署名 apimodels.app）；提示词归原作者，本站仅作演示索引，商用请核对原帖。</p>
 <ul className="space-y-1">
 {hot.slice(0, 20).map((h, i) => (
 <li key={i}>
-<button type="button" className="min-h-11 w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-800"
+<button type="button" className="min-h-11 w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-[#14332B]"
 onClick={() => { addNode("text", undefined, { text: h.prompt?? h.title?? ""}); setPanel(null);}}>
 <span className="font-medium">{h.title?? h.category?? "热门提示词"}</span>
-<span className="block truncate text-slate-500">{h.prompt?? ""}</span>
-<span className="block text-slate-500">作者 {h.author || "未知"}{h.sourceUrl ? <> · <a href={h.sourceUrl} target="_blank" rel="noreferrer" className="text-[#2563EB] hover:underline" onClick={(e) => e.stopPropagation()}>原帖 ↗</a></> : null}</span>
+<span className="block truncate text-[#6B8F81]">{h.prompt?? ""}</span>
+<span className="block text-[#6B8F81]">作者 {h.author || "未知"}{h.sourceUrl ? <> · <a href={h.sourceUrl} target="_blank" rel="noreferrer" className="text-[#007F62] hover:underline" onClick={(e) => e.stopPropagation()}>原帖 ↗</a></> : null}</span>
 </button>
 </li>
 ))}
@@ -936,17 +936,17 @@ onClick={() => { addNode("text", undefined, { text: h.prompt?? h.title?? ""}); s
 </div>
 )}
 {panel === "assets" && (
-history.length === 0? <p className="text-xs text-slate-500">暂无生成历史，去首页或画布生成一条吧</p>:
+history.length === 0? <p className="text-xs text-[#6B8F81]">暂无生成历史，去首页或画布生成一条吧</p>:
 <ul className="space-y-1">
 {history.slice(0, 20).map((h) => (
 <li key={h.id}>
-<button type="button" className="min-h-11 w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-800"
+<button type="button" className="min-h-11 w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-[#14332B]"
 onClick={() => {
 addNode("video", undefined, {...defaultData("video"), prompt: h.prompt, videoUrl: h.videoUrl?? undefined, status: h.videoUrl? "completed": undefined});
 setPanel(null);
 }}>
 ▶ {h.prompt || "未命名视频"}
-<span className="block text-slate-500">{h.createdAt?.slice(0, 10)}</span>
+<span className="block text-[#6B8F81]">{h.createdAt?.slice(0, 10)}</span>
 </button>
 </li>
 ))}
@@ -966,25 +966,25 @@ setPanel(null);
 )}
 {panel === "director" && (
 <div className="space-y-3">
-<p className="text-xs leading-5 text-slate-500">给每个视频节点定运镜、时长和画幅，改动直接写回节点，生成时生效。</p>
+<p className="text-xs leading-5 text-[#6B8F81]">给每个视频节点定运镜、时长和画幅，改动直接写回节点，生成时生效。</p>
 {nodes.filter((n) => n.kind === "video").length === 0 && (
 <button type="button" className={menuItem} onClick={() => addNode("video")}>＋ 新建视频节点</button>)}
 {nodes.filter((n) => n.kind === "video").map((n, i) => (
-<div key={n.id} className="rounded-xl bg-slate-900 p-3">
+<div key={n.id} className="rounded-xl bg-[#0E2A24] p-3">
 <button type="button" className="w-full text-left text-xs font-medium" onClick={() => setSelected(n.id)}>镜头 {i + 1} · {n.data.prompt || "未填提示词"}</button>
-<label className="mt-2 block text-[11px] text-slate-500">运镜
+<label className="mt-2 block text-[11px] text-[#6B8F81]">运镜
 <select value={n.data.camera ?? "不指定运镜"} onChange={(e) => updateNode(n.id, { camera: e.target.value })}
-className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100">
+className="mt-1 min-h-11 w-full rounded-lg bg-[#14332B] px-2 text-sm text-[#EAF6F0]">
 {CAMERA_MOTIONS.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
 </select></label>
 <div className="mt-2 grid grid-cols-2 gap-2">
-<label className="block text-[11px] text-slate-500">时长（秒）
+<label className="block text-[11px] text-[#6B8F81]">时长（秒）
 <input type="number" min={3} max={30} value={n.data.duration ?? 5}
 onChange={(e) => updateNode(n.id, { duration: Math.min(30, Math.max(3, Number(e.target.value) || 5)) }, "debounce")}
-className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100" /></label>
-<label className="block text-[11px] text-slate-500">画幅
+className="mt-1 min-h-11 w-full rounded-lg bg-[#14332B] px-2 text-sm text-[#EAF6F0]" /></label>
+<label className="block text-[11px] text-[#6B8F81]">画幅
 <select value={n.data.aspect ?? "9:16"} onChange={(e) => updateNode(n.id, { aspect: e.target.value })}
-className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100">
+className="mt-1 min-h-11 w-full rounded-lg bg-[#14332B] px-2 text-sm text-[#EAF6F0]">
 {["9:16", "16:9", "1:1", "3:4", "4:3", "21:9"].map((a) => <option key={a} value={a}>{a}</option>)}
 </select></label>
 </div>
@@ -993,31 +993,31 @@ className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-
 )}
 {panel === "editor" && (
 <div className="space-y-3">
-<p className="text-xs leading-5 text-slate-500">选一条已生成视频，设定起止秒和倍速预览片段，可下载原片或复制剪辑参数。</p>
+<p className="text-xs leading-5 text-[#6B8F81]">选一条已生成视频，设定起止秒和倍速预览片段，可下载原片或复制剪辑参数。</p>
 {nodes.filter((n) => n.kind === "video" && n.data.videoUrl).length === 0 && (
-<p className="text-xs text-slate-500">暂无已生成的视频节点，先在画布生成一条。</p>)}
+<p className="text-xs text-[#6B8F81]">暂无已生成的视频节点，先在画布生成一条。</p>)}
 {nodes.filter((n) => n.kind === "video" && n.data.videoUrl).map((n, i) => (
-<div key={n.id} className="rounded-xl bg-slate-900 p-3">
+<div key={n.id} className="rounded-xl bg-[#0E2A24] p-3">
 <p className="truncate text-xs font-medium">片段 {i + 1} · {n.data.prompt || "未命名视频"}</p>
 <video key={`${n.id}-${trimStart}-${trimEnd}`} src={`${n.data.videoUrl}#t=${trimStart},${Math.max(trimStart + 0.5, trimEnd)}`}
 controls playsInline className="mt-2 w-full rounded-lg bg-black"
 onLoadedMetadata={(e) => { e.currentTarget.playbackRate = playSpeed; }} />
 <div className="mt-2 grid grid-cols-3 gap-2">
-<label className="block text-[11px] text-slate-500">开始秒
+<label className="block text-[11px] text-[#6B8F81]">开始秒
 <input type="number" min={0} step={0.5} value={trimStart} onChange={(e) => setTrimStart(Math.max(0, Number(e.target.value) || 0))}
-className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100" /></label>
-<label className="block text-[11px] text-slate-500">结束秒
+className="mt-1 min-h-11 w-full rounded-lg bg-[#14332B] px-2 text-sm text-[#EAF6F0]" /></label>
+<label className="block text-[11px] text-[#6B8F81]">结束秒
 <input type="number" min={0.5} step={0.5} value={trimEnd} onChange={(e) => setTrimEnd(Math.max(0.5, Number(e.target.value) || 5))}
-className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100" /></label>
-<label className="block text-[11px] text-slate-500">倍速
+className="mt-1 min-h-11 w-full rounded-lg bg-[#14332B] px-2 text-sm text-[#EAF6F0]" /></label>
+<label className="block text-[11px] text-[#6B8F81]">倍速
 <select value={playSpeed} onChange={(e) => setPlaySpeed(Number(e.target.value))}
-className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-2 text-sm text-slate-100">
+className="mt-1 min-h-11 w-full rounded-lg bg-[#14332B] px-2 text-sm text-[#EAF6F0]">
 {[0.5, 0.75, 1, 1.25, 1.5, 2].map((v) => <option key={v} value={v}>{v}x</option>)}
 </select></label>
 </div>
 <div className="mt-2 flex gap-2">
 <a href={n.data.videoUrl} download className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 px-3 py-2 text-sm font-semibold text-white">下载原片</a>
-<button type="button" className="min-h-11 flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm"
+<button type="button" className="min-h-11 flex-1 rounded-lg bg-[#14332B] px-3 py-2 text-sm"
 onClick={async () => { if (await copyText(`ffmpeg -ss ${trimStart} -to ${trimEnd} -i input.mp4 -filter:v "setpts=${(1 / playSpeed).toFixed(3)}*PTS" -c:a aac output.mp4`)) setNotice("剪辑参数已复制"); }}>复制剪辑参数</button>
 </div>
 </div>))}
@@ -1066,22 +1066,22 @@ fill="none" stroke={pendingFrom === edge.from? "#818cf8": "#6366f1"} strokeWidth
 <section key={node.id} data-node={node.id}
 onPointerDown={(e) => e.stopPropagation()}
 onClick={() => setSelected(node.id)}
-className={`absolute rounded-2xl border-2 bg-slate-900 shadow-xl ${KIND_COLOR[node.kind]} ${selected === node.id? "ring-2 ring-indigo-400": ""}`}
+className={`absolute rounded-2xl border-2 bg-[#0E2A24] shadow-xl ${KIND_COLOR[node.kind]} ${selected === node.id? "ring-2 ring-[#83E3BF]": ""}`}
 style={{ left: node.x, top: node.y, width: NODE_W}}>
 <button type="button" aria-label="输入端" title="输入端"
 style={{ "--hit": `${44 / viewport.k}px` } as React.CSSProperties}
 onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "in");}}
-className="absolute -left-3.5 top-[14px] z-10 before:absolute before:left-1/2 before:top-1/2 before:size-[var(--hit)] before:-translate-x-1/2 before:-translate-y-1/2 h-7 w-7 rounded-full border-2 border-slate-950 bg-slate-300 hover:bg-indigo-300" />
+className="absolute -left-3.5 top-[14px] z-10 before:absolute before:left-1/2 before:top-1/2 before:size-[var(--hit)] before:-translate-x-1/2 before:-translate-y-1/2 h-7 w-7 rounded-full border-2 border-[#0A211C] bg-[#D5E1DE] hover:bg-[#83E3BF]" />
 <button type="button" aria-label="输出端" title="输出端"
 style={{ "--hit": `${44 / viewport.k}px` } as React.CSSProperties}
 onClick={(e) => { e.stopPropagation(); onPortClick(node.id, "out");}}
-className={`absolute -right-3.5 top-[14px] z-10 before:absolute before:left-1/2 before:top-1/2 before:size-[var(--hit)] before:-translate-x-1/2 before:-translate-y-1/2 h-7 w-7 rounded-full border-2 border-slate-950 hover:bg-indigo-300 ${pendingFrom === node.id? "bg-indigo-400": "bg-slate-300"}`} />
-<div className="flex cursor-move touch-none items-center justify-between rounded-t-2xl bg-slate-800 px-3 py-2"
+className={`absolute -right-3.5 top-[14px] z-10 before:absolute before:left-1/2 before:top-1/2 before:size-[var(--hit)] before:-translate-x-1/2 before:-translate-y-1/2 h-7 w-7 rounded-full border-2 border-[#0A211C] hover:bg-[#83E3BF] ${pendingFrom === node.id? "bg-[#5ED6AC]": "bg-[#D5E1DE]"}`} />
+<div className="flex cursor-move touch-none items-center justify-between rounded-t-2xl bg-[#14332B] px-3 py-2"
 onPointerDown={(e) => onNodeDragStart(e, node)}
 >
 <span className="text-sm font-semibold">{KIND_ICON[node.kind]} {KIND_LABEL[node.kind]}</span>
 <span className="flex gap-1" onPointerDown={(e) => e.stopPropagation()}>
-<button type="button" className="min-h-11 rounded-lg px-3 text-sm hover:bg-slate-700 active:scale-95" onClick={() => duplicateNode(node)}>复制</button>
+<button type="button" className="min-h-11 rounded-lg px-3 text-sm hover:bg-[#1E4439] active:scale-95" onClick={() => duplicateNode(node)}>复制</button>
 <button type="button" className="min-h-11 rounded-lg px-3 text-sm hover:bg-red-500/40 active:scale-95" onClick={() => deleteNode(node.id)}>删除</button>
 </span>
 </div>
@@ -1104,16 +1104,16 @@ onClick={() => updateNode(node.id, { text: t.text})}>{t.name}</button>
 <textarea value={node.data.text?? ""} rows={node.kind === "script"? 7: 5}
 onChange={(e) => updateNode(node.id, { text: e.target.value}, "debounce")}
 placeholder={node.kind === "script"? "写分镜脚本，连到图片/视频节点作为提示词": "输入文本/提示词，连到图片/视频节点"}
-className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none focus:border-indigo-400" />
+className="w-full resize-none rounded-xl border border-[#2A5246] bg-[#14332B] p-2.5 text-base outline-none focus:border-[#83E3BF]" />
 {node.kind === "text" && (
 <div className="space-y-1.5">
 {PROMPT_PRESETS.map((g) => (
 <div key={g.category} className="flex flex-wrap items-center gap-1.5">
-<span className="text-[11px] text-slate-500">{g.category}</span>
+<span className="text-[11px] text-[#6B8F81]">{g.category}</span>
 {g.presets.map((p) => (
 <button key={p.name} type="button" title={p.prompt}
 onClick={() => updateNode(node.id, { text: p.prompt})}
-className="inline-flex min-h-11 items-center rounded-full bg-slate-800 px-3 py-1 text-xs hover:bg-indigo-500 hover:text-white active:scale-95">{p.name}</button>
+className="inline-flex min-h-11 items-center rounded-full bg-[#14332B] px-3 py-1 text-xs hover:bg-[#007F62] hover:text-white active:scale-95">{p.name}</button>
 ))}
 </div>
 ))}
@@ -1124,13 +1124,13 @@ className="inline-flex min-h-11 items-center rounded-full bg-slate-800 px-3 py-1
 
 {node.kind === "image" && (
 <>
-<label className="flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-700 p-3 text-center hover:border-slate-500">
+<label className="flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#2A5246] p-3 text-center hover:border-[#5F8577]">
 {node.data.imageDataUrl? (
 // eslint-disable-next-line @next/next/no-img-element
 <img src={node.data.imageDataUrl} alt="图片节点预览" className="max-h-52 rounded-lg object-contain" />
 ): (
-<><span className="text-sm text-slate-300">点击上传图片</span>
-<span className="mt-1 text-xs text-slate-500">或在下方输入提示词生成</span></>
+<><span className="text-sm text-[#C4DCD2]">点击上传图片</span>
+<span className="mt-1 text-xs text-[#6B8F81]">或在下方输入提示词生成</span></>
 )}
 <input type="file" accept={IMAGE_ACCEPT} className="hidden"
 onChange={(e) => { void pickImage(node.id, e.target.files?.[0]); e.target.value = ""; }} />
@@ -1139,7 +1139,7 @@ onChange={(e) => { void pickImage(node.id, e.target.files?.[0]); e.target.value 
 <div className="grid grid-cols-4 gap-1.5">
 {node.data.images.map((src, i) => (
 <button key={i} type="button" onClick={() => updateNode(node.id, { imageDataUrl: src})}
-className={`overflow-hidden rounded-lg ${node.data.imageDataUrl === src? "ring-2 ring-indigo-400": ""}`}>
+className={`overflow-hidden rounded-lg ${node.data.imageDataUrl === src? "ring-2 ring-[#83E3BF]": ""}`}>
 {/* eslint-disable-next-line @next/next/no-img-element */}
 <img src={src} alt={`生成图 ${i + 1}`} className="aspect-[3/4] w-full object-cover" />
 </button>
@@ -1149,7 +1149,7 @@ className={`overflow-hidden rounded-lg ${node.data.imageDataUrl === src? "ring-2
 <textarea value={node.data.prompt?? ""} rows={2} maxLength={5000}
 onChange={(e) => updateNode(node.id, { prompt: e.target.value}, "debounce")}
 placeholder="出图提示词（或连文本节点）"
-className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none focus:border-indigo-400" />
+className="w-full resize-none rounded-xl border border-[#2A5246] bg-[#14332B] p-2.5 text-base outline-none focus:border-[#83E3BF]" />
 <div className="flex flex-wrap gap-1.5">
 {["9:16", "1:1", "16:9"].map((a) => (
 <button key={a} type="button" className={chip(node.data.aspect === a)}
@@ -1157,20 +1157,20 @@ onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
 ))}
 <select value={node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id} aria-label="生图模型"
 onChange={(e) => updateNode(node.id, { imageModel: e.target.value})}
-className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none">
+className="w-full rounded-xl border border-[#2A5246] bg-[#14332B] p-2.5 text-base outline-none">
 {EVA_IMAGE_PUBLIC.map((m) => (
 <option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "已开放"}</option>
 ))}
 </select>
-{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id) && <p className="text-xs text-sky-300">{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id)}</p>}
+{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id) && <p className="text-xs text-[#83E3BF]">{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id)}</p>}
 </div>
 <button type="button" disabled={node.data.status === "processing"}
 onClick={() => void submitNode(node, () => generateImage(node))}
-className="min-h-12 w-full rounded-xl bg-sky-500 py-2.5 text-[15px] font-semibold text-white hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-400">
+className="min-h-12 w-full rounded-xl bg-[#007F62] py-2.5 text-[15px] font-semibold text-white hover:bg-[#83E3BF] disabled:bg-[#1E4439] disabled:text-[#9DBFAF]">
 {node.data.status === "processing"? "出图中…": "生成图片 · 按所选模型扣费"}
 </button>
 {node.data.demo && node.data.images?.length? (
-<p className="text-xs text-blue-300">生图已开放，全部可用。</p>
+<p className="text-xs text-[#83E3BF]">生图已开放，全部可用。</p>
 ): null}
 </>
 )}
@@ -1183,17 +1183,17 @@ className="min-h-12 w-full rounded-xl bg-sky-500 py-2.5 text-[15px] font-semibol
 className="mx-auto max-h-72 w-full rounded-xl bg-black object-contain" />
 <a href={node.data.videoUrl} download={`图生视频-${(node.data.taskId?? node.id).slice(0, 8)}.mp4`}
 className="flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 py-2.5 text-center text-sm font-semibold text-white hover:bg-emerald-400">下载视频</a>
-{node.data.demo && <p className="text-xs text-blue-300">示例视频，非 AI 生成。</p>}
+{node.data.demo && <p className="text-xs text-[#83E3BF]">示例视频，非 AI 生成。</p>}
 </>
 ): (
-<p className="text-xs text-slate-400">连图片节点 + 文本/脚本节点，或直接填提示词生成。</p>
+<p className="text-xs text-[#9DBFAF]">连图片节点 + 文本/脚本节点，或直接填提示词生成。</p>
 )}
 <textarea value={node.data.prompt?? ""} rows={2} maxLength={5000}
 onChange={(e) => updateNode(node.id, { prompt: e.target.value}, "debounce")}
 placeholder="视频提示词（留空用连入的文本/脚本）"
-className="w-full resize-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none focus:border-indigo-400" />
+className="w-full resize-none rounded-xl border border-[#2A5246] bg-[#14332B] p-2.5 text-base outline-none focus:border-[#83E3BF]" />
 {(() => { const bm: BillingMode = node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id); return (
-<div className="flex rounded-full border border-slate-700 bg-slate-800 p-1" role="tablist" aria-label="视频计费方式">
+<div className="flex rounded-full border border-[#2A5246] bg-[#14332B] p-1" role="tablist" aria-label="视频计费方式">
 {(["second", "request"] as BillingMode[]).map((mode) => (
 <button key={mode} type="button" role="tab" aria-selected={bm === mode}
 onClick={() => { if (bm === mode) return;
@@ -1205,7 +1205,7 @@ updateNode(node.id, { billingMode: mode,
 model: target.id, resolution: defaultResolution(target.id),
 duration: Math.min(target.maxDurationSec, Math.max(target.minDuration, node.data.duration?? 5)),
 aspect: target.aspects.includes(node.data.aspect?? "9:16")? node.data.aspect: "9:16"});}}
-className={`min-h-11 flex-1 rounded-full px-3 py-2 text-sm ${bm === mode? "bg-[#2563EB] font-semibold text-white": "text-slate-300 hover:text-white"}`}>
+className={`min-h-11 flex-1 rounded-full px-3 py-2 text-sm ${bm === mode? "bg-[#007F62] font-semibold text-white": "text-[#C4DCD2] hover:text-white"}`}>
 {mode === "second"? `按秒生成 · ${modelsForBilling("second").length} 个`: `按次生成 · ${modelsForBilling("request").length} 个`}
 </button>))}
 </div>); })()}
@@ -1213,7 +1213,7 @@ className={`min-h-11 flex-1 rounded-full px-3 py-2 text-sm ${bm === mode? "bg-[#
 onChange={(e) => { const m = ALL_VIDEO_MODELS.find((x) => x.id === e.target.value); updateNode(node.id, { model: e.target.value, billingMode: billingModeOf(e.target.value), ...(billingModeOf(e.target.value) === "second"? { modelSecond: e.target.value}: { modelRequest: e.target.value}), resolution: defaultResolution(e.target.value),
 duration: Math.min(m?.maxDurationSec?? 5, Math.max(m?.minDuration?? 5, node.data.duration?? 5)),
 aspect: m && !m.aspects.includes(node.data.aspect?? "9:16")? "9:16": node.data.aspect});}}
-className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-base outline-none" aria-label="视频模型">
+className="w-full rounded-xl border border-[#2A5246] bg-[#14332B] p-2.5 text-base outline-none" aria-label="视频模型">
 {(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
 <optgroup label="HappyWan（按次）">
 {VIDEO_MODELS.map((m) => (
@@ -1234,11 +1234,11 @@ className="w-full rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-bas
 </optgroup>
 )}
 </select>
-{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id) && <p className="text-xs text-sky-300">{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id)}</p>}
+{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id) && <p className="text-xs text-[#83E3BF]">{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id)}</p>}
 <div className="flex flex-wrap items-center gap-1.5">
 {(() => { const m = ALL_VIDEO_MODELS.find((x) => x.id === (node.data.model?? VIDEO_MODELS[0].id)); return (<>
 {(m?.maxDurationSec?? 5) > 5 ? (<>
-<span className="text-sm text-slate-300">{node.data.duration?? 5} 秒</span>
+<span className="text-sm text-[#C4DCD2]">{node.data.duration?? 5} 秒</span>
 <input type="range" min={m?.minDuration?? 4} max={m?.maxDurationSec?? 30} step={1} value={node.data.duration?? 5} aria-label="视频时长（秒）"
 onChange={(e) => updateNode(node.id, { duration: Number(e.target.value)}, "debounce")} className="h-11 w-32 accent-indigo-500" />
 {DURATION_PRESETS.map((d) => (
@@ -1246,7 +1246,7 @@ onChange={(e) => updateNode(node.id, { duration: Number(e.target.value)}, "debou
 onClick={() => updateNode(node.id, { duration: d})}>{d} 秒</button>
 ))}
 </>) : <span className={chip(true)}>固定 5 秒</span>}
-<span className="text-sm text-slate-300">清晰度</span>
+<span className="text-sm text-[#C4DCD2]">清晰度</span>
 {resolutionOptions(node.data.model?? VIDEO_MODELS[0].id, node.data.duration?? 5).map((o) => (
 <button key={o.resolution} type="button" disabled={!o.enabled}
 title={o.enabled? `${o.resolution} · ${o.credits}积分`: `${o.resolution} 未接入/不支持`}
@@ -1260,15 +1260,15 @@ onClick={() => updateNode(node.id, { aspect: a})}>{a === "adaptive"? ASPECT_LABE
 </>); })()}
 <select value={node.data.camera?? CAMERA_MOTIONS[1].name}
 onChange={(e) => updateNode(node.id, { camera: e.target.value})}
-className="min-h-11 rounded-full bg-slate-800 px-3 py-1.5 text-sm outline-none" aria-label="运镜">
+className="min-h-11 rounded-full bg-[#14332B] px-3 py-1.5 text-sm outline-none" aria-label="运镜">
 {CAMERA_MOTIONS.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
 </select>
 </div>
 {(node.data.status === "queued" || node.data.status === "processing") && (
 <div>
-<p className="text-sm text-slate-300">生成中… {node.data.progress?? 0}%</p>
-<div className="mt-2 h-3 overflow-hidden rounded-full bg-slate-800">
-<div className="h-full bg-indigo-500 transition-all" style={{ width: `${node.data.progress?? 0}%`}} />
+<p className="text-sm text-[#C4DCD2]">生成中… {node.data.progress?? 0}%</p>
+<div className="mt-2 h-3 overflow-hidden rounded-full bg-[#14332B]">
+<div className="h-full bg-[#007F62] transition-all" style={{ width: `${node.data.progress?? 0}%`}} />
 </div>
 </div>
 )}
@@ -1280,12 +1280,12 @@ className="min-h-11 rounded-full bg-slate-800 px-3 py-1.5 text-sm outline-none" 
 {node.data.audioDataUrl? (
 <>
 <audio src={node.data.audioDataUrl} controls className="w-full" />
-<p className="truncate text-xs text-slate-400">{node.data.audioName}</p>
+<p className="truncate text-xs text-[#9DBFAF]">{node.data.audioName}</p>
 </>
 ): (
-<p className="text-xs text-slate-400">上传音频素材，最多 8MB，项目超过 1,900,000 字节无法云同步。</p>
+<p className="text-xs text-[#9DBFAF]">上传音频素材，最多 8MB，项目超过 1,900,000 字节无法云同步。</p>
 )}
-<label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-slate-800 py-2.5 text-center text-sm hover:bg-slate-700">
+<label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-[#14332B] py-2.5 text-center text-sm hover:bg-[#1E4439]">
 上传音频
 <input type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/ogg,audio/webm,.mp3,.wav,.m4a,.aac,.ogg" className="hidden"
 onChange={(e) => {
@@ -1305,11 +1305,11 @@ r.readAsDataURL(f);
 )}
 </div>
 {node.kind === "video" && (
-<footer className="border-t border-slate-700 p-3">
+<footer className="border-t border-[#2A5246] p-3">
 <button type="button"
 disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "暂不可用"}
 onClick={() => void submitNode(node, () => generateVideo(node))}
-className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semibold text-white hover:bg-indigo-400 disabled:bg-slate-700 disabled:text-slate-400">
+className="min-h-12 w-full rounded-xl bg-[#007F62] py-2.5 text-[15px] font-semibold text-white hover:bg-[#5ED6AC] disabled:bg-[#1E4439] disabled:text-[#9DBFAF]">
 {(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "暂不可用")? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
 </button>
 </footer>
@@ -1328,7 +1328,7 @@ className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semi
 {/* 空状态：四卡 + AI 输入条 */}
 {nodes.length === 0 && (
 <div data-ui className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-5 p-4 [&_button]:pointer-events-auto [&_form]:pointer-events-auto">
-<p className="text-center text-base font-semibold text-slate-200">点下方卡片或「＋ 添加」创建节点<span className="mt-1 block text-xs font-normal text-slate-500">单指拖动画布 · 双指缩放 · 双击空白处也可添加</span></p>
+<p className="text-center text-base font-semibold text-[#DDEEE5]">点下方卡片或「＋ 添加」创建节点<span className="mt-1 block text-xs font-normal text-[#6B8F81]">单指拖动画布 · 双指缩放 · 双击空白处也可添加</span></p>
 <div className="grid w-full max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">
 {[
 { label: "原创剧本", icon: "✎", kind: "script" as NodeKind},
@@ -1337,19 +1337,19 @@ className="min-h-12 w-full rounded-xl bg-indigo-500 py-2.5 text-[15px] font-semi
 { label: "上传音频", icon: "♪", kind: "audio" as NodeKind},
 ].map((c) => (
 <button key={c.label} type="button" onClick={() => addNode(c.kind)}
-className="flex h-24 flex-col items-center justify-center gap-2 rounded-2xl active:scale-[0.98] sm:h-28 border border-slate-700 bg-slate-800/80 text-sm hover:border-indigo-400 hover:bg-slate-800">
+className="flex h-24 flex-col items-center justify-center gap-2 rounded-2xl active:scale-[0.98] sm:h-28 border border-[#2A5246] bg-[#14332B]/80 text-sm hover:border-[#83E3BF] hover:bg-[#14332B]">
 <span className="text-2xl">{c.icon}</span>{c.label}
 </button>
 ))}
 </div>
-<form className="flex w-full max-w-xl items-center gap-2 rounded-full border border-slate-700 bg-slate-900 py-1.5 pl-4 pr-1.5"
+<form className="flex w-full max-w-xl items-center gap-2 rounded-full border border-[#2A5246] bg-[#0E2A24] py-1.5 pl-4 pr-1.5"
 onSubmit={(e) => { e.preventDefault(); aiCreate();}}>
-<span className="text-sky-400">✦</span>
+<span className="text-[#5ED6AC]">✦</span>
 <input value={aiInput} onChange={(e) => setAiInput(e.target.value)}
 placeholder="帮我做一个10秒的创意视频"
-className="min-h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-slate-500" />
+className="min-h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[#6B8F81]" />
 <button type="submit" aria-label="创建"
-className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2563EB] font-bold text-white hover:bg-[#3B82F6]">↑</button>
+className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#007F62] font-bold text-white hover:bg-[#009B78]">↑</button>
 </form>
 </div>
 )}
@@ -1357,9 +1357,9 @@ className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[
 {/* 手机单手：右下添加节点 */}
 <button type="button" data-ui aria-label="添加节点"
 onClick={() => { const c = centerWorld(); setMenu(menu? null: { sx: 12, sy: 60, wx: c.x, wy: c.y});}}
-className="absolute bottom-3 right-3 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#2563EB] text-2xl font-bold text-white shadow-2xl transition active:scale-95 md:hidden">＋</button>
+className="absolute bottom-3 right-3 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#007F62] text-2xl font-bold text-white shadow-2xl transition active:scale-95 md:hidden">＋</button>
 {/* 左下缩放（桌面在工具栏，移动端浮动） */}
-<div data-ui className="absolute bottom-3 left-3 z-30 flex items-center gap-1 rounded-full bg-slate-900/90 px-2 py-1 text-xs md:hidden">
+<div data-ui className="absolute bottom-3 left-3 z-30 flex items-center gap-1 rounded-full bg-[#0E2A24]/90 px-2 py-1 text-xs md:hidden">
 <button type="button" aria-label="缩小" className="flex h-11 w-11 items-center justify-center" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
 <button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center" onClick={() => zoomBy(1 / 0.8)}>＋</button>
@@ -1371,7 +1371,7 @@ className="absolute bottom-3 right-3 z-30 flex h-14 w-14 items-center justify-ce
 </div>
 
 {/* 移动端底部工具栏 */}
-<nav aria-label="画布工具" className="z-30 flex items-stretch gap-1 overflow-x-auto border-t border-slate-800 bg-slate-900 px-1 pb-1.5 pt-1.5 md:hidden">
+<nav aria-label="画布工具" className="z-30 flex items-stretch gap-1 overflow-x-auto border-t border-[#23473D] bg-[#0E2A24] px-1 pb-1.5 pt-1.5 md:hidden">
 {[
 { label: "节点", icon: "⧉", fn: () => setPanel(panel === "nodes"? null: "nodes")},
 { label: "素材", icon: "✦", fn: () => setPanel(panel === "square"? null: "square")},
@@ -1382,17 +1382,17 @@ className="absolute bottom-3 right-3 z-30 flex h-14 w-14 items-center justify-ce
 { label: "全部", icon: "☰", fn: () => setPanel(panel === "all"? null: "all")},
 ].map((b) => (
 <button key={b.label} type="button" onClick={b.fn}
-className="flex min-h-12 min-w-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-xs text-slate-300 hover:bg-slate-800 active:scale-95">
+className="flex min-h-12 min-w-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-xs text-[#C4DCD2] hover:bg-[#14332B] active:scale-95">
 <span className="text-base">{b.icon}</span>{b.label}
 </button>
 ))}
 </nav>
 
 {(notice || saveWarn || pendingFrom) && (
-<footer className="z-30 border-t border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-400">
-{pendingFrom && <span className="text-indigo-300">连线中：点目标节点左侧圆点完成。 </span>}
+<footer className="z-30 border-t border-[#23473D] bg-[#0E2A24] px-3 py-1.5 text-xs text-[#9DBFAF]">
+{pendingFrom && <span className="text-[#83E3BF]">连线中：点目标节点左侧圆点完成。 </span>}
 {notice && <span>{notice} </span>}
-{saveWarn && !synced && <span className="text-blue-300">画布保存失败，可能超出浏览器存储上限，刷新可能丢失。</span>}
+{saveWarn && !synced && <span className="text-[#83E3BF]">画布保存失败，可能超出浏览器存储上限，刷新可能丢失。</span>}
 </footer>
 )}
 </main>
