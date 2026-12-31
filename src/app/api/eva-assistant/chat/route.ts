@@ -12,6 +12,7 @@ import { sanitizeUpstreamDetail } from "@/lib/upstream-error.ts";
 import { refundCall } from "@/lib/eva-settlement";
 import { ceilDiv, yuanToMicro } from "@/lib/money.ts";
 import { ASTRA_ID, inputPad, lengthBillingEnabled, outputCap } from "@/lib/eva-llm-policy.ts";
+import { seedance26Preset } from "@/lib/seedance26-preset.ts";
 export const dynamic = "force-dynamic";
 async function handlePOST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -42,7 +43,12 @@ async function handlePOST(req: NextRequest) {
       ((m as { role?: unknown }).role === "user" || (m as { role?: unknown }).role === "assistant") &&
       typeof (m as { content?: unknown }).content === "string")
     .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
-  const sendMessages = normalizedMessages.length ? normalizedMessages : [{ role: "user", content: message }];
+  const preset = seedance26Preset(body.presetId);
+  if (body.presetId !== undefined && !preset)
+    return NextResponse.json({ error: "预设不存在，未扣积分" }, { status: 400 });
+  const baseMessages = normalizedMessages.length ? normalizedMessages : [{ role: "user", content: message }];
+  // Server-side system injection; client system roles are filtered out above.
+  const sendMessages = preset ? [{ role: "system", content: preset.system }, ...baseMessages] : baseMessages;
   const mod = moderatePrompt(sendMessages.map((m) => m.content).join("\n"));
   if (mod.blocked) {
     if (!checkOnly) await saveModerationLog(mod.category!, "eva-assistant-chat", message);
@@ -60,7 +66,7 @@ async function handlePOST(req: NextRequest) {
   if (!db || !user) return NextResponse.json({ error: "服务未就绪" }, { status: 503 });
   const idem = validIdempotencyKey(req.headers.get("Idempotency-Key"));
   if (!idem) return NextResponse.json({ error: "缺少有效请求编号", code: "IDEMPOTENCY_KEY_REQUIRED" }, { status: 400 });
-  const fingerprint = await requestFingerprint({ business: "llm", model, message, messages: rawHist });
+  const fingerprint = await requestFingerprint({ business: "llm", model, message, messages: rawHist, presetId: preset ? String(body.presetId) : null });
   const existing = await db.prepare("SELECT * FROM eva_calls WHERE user_id=? AND business='llm' AND idempotency_key=?")
     .bind(user.id, idem).first<Record<string, unknown>>().catch(() => null);
   if (existing) {
