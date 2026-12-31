@@ -348,6 +348,13 @@ export default function Home() {
   useEffect(() => {
     if (loadedOwner === draftUserId || (!authResolved && urlPrompt.current)) return;
     const initial = urlPrompt.current || readVideoPromptDraft(safeStorage, draftUserId);
+    // 语言页预设带参导入：只建草稿不自动生成，规格回显待用户选对应模型/补图
+    try { const q = new URLSearchParams(window.location.search);
+      const d = Number(q.get("duration")); if (d >= 4 && d <= 45) setDuration(d);
+      const a = q.get("aspect"); if (a) setAspect(a);
+      const r = q.get("resolution"); if (r) setResolution(r);
+      const pm = q.get("presetModel"); if (pm) setError(`已导入 ${pm} 提示词草稿（${d || ""}秒 ${a ?? ""} ${r ?? ""}），请选择对应视频模型并补参考图后生成，不会自动扣费`);
+    } catch {}
     urlPrompt.current = "";
     setPrompt(initial);
     setLoadedOwner(draftUserId);

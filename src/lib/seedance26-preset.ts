@@ -89,3 +89,31 @@ export function validateSeedance26(text: string): string[] {
   if (dur && (Number(dur[1]) < 4 || Number(dur[1]) > 45)) errors.push("时长超出4-45秒");
   return errors;
 }
+
+// V2.0 registry: single source for cards, spec form and per-model validation.
+export const PRESET_SPECS = {
+  "seedance26-general": { model: "Seedance 2.6", use: "参考绑定 · 分时节拍", min: 4, max: 30, defDur: 10, resolutions: ["720P", "1080P", "4K"], defRes: "720P",
+    template: "创意：\n参考素材（可选，如 @图片1 女主脸，≤30图/10视频/10音频）：\n声音（默认静音）：\n" },
+  "seedance26-lock15": { model: "Seedance 2.6 锁脸", use: "15秒固定 · 人物一致性", min: 15, max: 15, defDur: 15, resolutions: ["720P", "1080P", "4K"], defRes: "720P",
+    template: "创意：\n参考素材（必填，如 @图片1 女主脸）：\n声音（默认静音）：\n" },
+  "happywan-general": { model: "HappyWan", use: "首尾帧 · 连续过渡", min: 4, max: 45, defDur: 10, resolutions: ["480P", "720P", "1080P"], defRes: "720P",
+    template: "创意：\n首帧/尾帧（可选，写清各自职责）：\n运动幅度（小/中/大）：\n" },
+  "kling45-general": { model: "Kling 4.5", use: "动作物理 · 重心落点", min: 4, max: 45, defDur: 10, resolutions: ["480P", "1080P"], defRes: "1080P",
+    template: "创意：\n首帧/尾帧（可选）：\n动作类型与强度：\n" },
+} as const;
+export const PRESET_ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9"] as const;
+export function validatePreset(id: string, text: string): string[] {
+  const spec = PRESET_SPECS[id as keyof typeof PRESET_SPECS];
+  if (!spec) return validateSeedance26(text);
+  const errors = validateSeedance26(text).filter((e) => !e.startsWith("时长超出"));
+  const dur = text.match(/(\d+(?:\.\d+)?)\s*秒/);
+  if (!dur) errors.push("缺时长");
+  else if (Number(dur[1]) < spec.min || Number(dur[1]) > spec.max)
+    errors.push(`时长须${spec.min === spec.max ? spec.min : `${spec.min}-${spec.max}`}秒（${spec.model}）`);
+  const res = text.match(/(480P|720P|1080P|4K)/i);
+  if (res && !spec.resolutions.some((r) => r.toLowerCase() === res[1].toLowerCase()))
+    errors.push(`${spec.model}不支持${res[1].toUpperCase()}`);
+  if (text.length > 5000) errors.push("超出视频页5000字");
+  if (/【[^】]*】\s*$/.test(text.trim())) errors.push("有未填段落");
+  return errors;
+}
