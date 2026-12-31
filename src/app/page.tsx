@@ -689,7 +689,7 @@ export default function Home() {
           </div>
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:justify-between">
-          <span className={`hidden rounded-full px-3 py-1 text-xs font-medium xl:inline-flex ${!selectedEnabled ? "bg-[#007F62]/20 text-[#83E3BF]" : "bg-emerald-500/20 text-emerald-300"}`}>
+          <span className={`hidden rounded-full px-3 py-1 text-xs font-medium xl:inline-flex ${!selectedEnabled ? "bg-[#FCE8E8] text-[#9B2226]" : "bg-[#D9F2E4] text-[#0B5C46]"}`}>
             {selectedEnabled
               ? `真实模式 · ${displayName} · ${resolution} · ${priceLabel}`
               : <>{displayName} · {resolution} · {unavailableLabel} · {priceLabel}</>}
