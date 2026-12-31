@@ -1,0 +1,54 @@
+"use client";
+import { useState } from "react";
+const CAPS = [10, 30, 60];
+export default function AudioPage() {
+  const [prompt, setPrompt] = useState("");
+  const [cap, setCap] = useState(30);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [audioUrl, setAudioUrl] = useState("");
+  async function generate() {
+    if (!prompt.trim() || busy) return;
+    setBusy(true); setMsg("生成中…"); setAudioUrl("");
+    try {
+      const r = await fetch("/api/eva-audio/generate", {
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ prompt, capSeconds: cap }),
+      });
+      const d = await r.json();
+      if (!r.ok && r.status !== 202) { setMsg(d.error ?? "生成失败"); return; }
+      const id = d.id;
+      for (let i = 0; i < 60; i++) {
+        await new Promise((s) => setTimeout(s, 5000));
+        const sr = await fetch(`/api/eva-audio/status/${id}`, { cache: "no-store" });
+        const sd = await sr.json();
+        if (sd.status === "succeeded") { setAudioUrl(sd.audioUrl); setMsg(`完成，扣 ${sd.credits} 积分`); return; }
+        if (sd.status === "failed") { setMsg(sd.error ?? "生成失败，已退积分"); return; }
+      }
+      setMsg("仍在生成，请稍后重试查看");
+    } catch { setMsg("网络异常，请重试"); } finally { setBusy(false); }
+  }
+  return (
+    <main className="mx-auto max-w-2xl px-4 pb-24 pt-6 text-slate-900 md:pl-20">
+      <h1 className="text-xl font-bold">音频 · 配音+音效</h1>
+      <p className="mt-1 text-sm text-slate-500">Seed Audio 1.5 · 0.3 积分/秒，按实际时长结算，失败退积分</p>
+      <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={6} maxLength={10000}
+        placeholder="描述台词、音色、音效和氛围，例如：少女剑客冷声说「雪落神殿，剑鸣未止」，伴随风雪声与剑鸣"
+        className="mt-4 w-full rounded-2xl border border-slate-200 bg-white p-3 text-sm outline-none focus:border-[#2563EB]" />
+      <div className="mt-3 flex items-center gap-2">
+        {CAPS.map((c) => (
+          <button key={c} type="button" onClick={() => setCap(c)}
+            className={`min-h-11 rounded-xl px-4 text-sm ${cap === c ? "bg-[#2563EB] text-white" : "bg-slate-100 text-slate-700"}`}>
+            最长{c}秒 · 冻结{Math.round(0.3 * c * 10) / 10}积分
+          </button>
+        ))}
+      </div>
+      <button type="button" onClick={generate} disabled={busy || !prompt.trim()}
+        className="mt-4 min-h-11 w-full rounded-xl bg-[#2563EB] text-white disabled:opacity-50">
+        {busy ? "生成中…" : "生成音频"}
+      </button>
+      {msg && <p className="mt-3 text-sm text-slate-600" role="status">{msg}</p>}
+      {audioUrl && <audio controls src={audioUrl} className="mt-4 w-full" />}
+    </main>
+  );
+}
