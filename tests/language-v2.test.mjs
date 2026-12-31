@@ -35,6 +35,7 @@ test("页面V2结构与业务保留", () => {
     assert.ok(page.includes(s), s);
   // 快捷功能只填入不发送；无无效功能按钮
   assert.doesNotMatch(page, /setInput\(p\.text\)/); assert.doesNotMatch(page, /spec\.template/);
+  for (const gone of ["Seedance 2.6", "HappyWan", "Kling 4.5", "presetId", "PRESET_SPECS"]) assert.ok(!page.includes(gone), gone);
   for (const bad of ["附件上传", "联网搜索", "语音输入", "深度思考"]) assert.ok(!page.includes(bad), bad);
   // 旧大模型列表首屏已删除
   assert.ok(!page.includes("选择模型</h2>"));
