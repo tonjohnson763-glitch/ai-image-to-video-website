@@ -11,7 +11,7 @@ const PAUSED = ["eva-llm-gpt-5.6-sol", "eva-llm-gpt-5.6-terra", "eva-llm-gpt-6.1
 // 2026-12-30 patrol: real-test 503 model_not_found, credits refunded.
 // Paused like PR #94: entries kept, unselectable, submit 503 pre-hold.
 test("3 offline LLM models paused, other 36 stay open", () => {
-  assert.equal(llm.EVA_LLM_CATALOG.length, 39);
+  assert.equal(llm.EVA_LLM_CATALOG.length, 44);
   for (const m of llm.EVA_LLM_CATALOG) {
     assert.equal(llm.evaLlmUpstreamUnavailable(m.id), PAUSED.includes(m.id), m.id);
     assert.equal(llm.evaLlmVerified(m.id), !PAUSED.includes(m.id), m.id);
@@ -25,7 +25,7 @@ test("3 offline LLM models paused, other 36 stay open", () => {
 
 test("public models flag paused disabled, entries retained", () => {
   const pub = llm.evaLlmPublicModels();
-  assert.equal(pub.length, 39);
+  assert.equal(pub.length, 44);
   for (const m of pub) {
     assert.equal(m.upstreamUnavailable, PAUSED.includes(m.id), m.id);
     if (PAUSED.includes(m.id)) assert.equal(m.enabled, false, m.id);

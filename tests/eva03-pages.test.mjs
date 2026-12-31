@@ -11,8 +11,8 @@ const mode = read("../src/app/api/mode/route.ts");
 const lib = read("../src/lib/eva-llm.ts");
 const models = read("../src/lib/models.ts");
 
-test("EVA-03 public catalog: 39 llm + 27 image, sale credits only", () => {
-  assert.equal((pub.match(/eva-llm-/g) || []).length, 39);
+test("EVA-03 public catalog: 44 llm + 27 image, sale credits only", () => {
+  assert.equal((pub.match(/eva-llm-/g) || []).length, 44);
   assert.equal((pub.match(/eva-img-/g) || []).length, 27);
   assert.doesNotMatch(pub, /yuan|priceText|YuanPer/);
   for (const m of pub.matchAll(/creditsPerImage:([0-9.]+|null)/g))
