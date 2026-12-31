@@ -189,7 +189,7 @@ function OwnedLanguage({ user, setUser }: {
     // 护草稿：保留已填创意，切换只换专属模板
     const creative = input.match(/创意：([^\n]*)/)?.[1]?.trim() || (!input.includes("创意：") ? input.trim() : "");
     setPresetId(id); setSpecDur(spec.defDur); setSpecRes(spec.defRes);
-    setInput(spec.template.replace("创意：", `创意：${creative}`));
+    setInput(creative);
   }
   const runChat = useCallback(async (intent: Intent, checkOnly: boolean) => {
     if (resolved.current.has(intent) || intent.owner !== userId || (checkOnly ? checking.current : abortRef.current)) return;
@@ -439,7 +439,7 @@ function OwnedLanguage({ user, setUser }: {
           {busy
             ? <button type="button" onClick={() => abortRef.current?.abort()} aria-label="停止接收"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-400/90 text-sm font-bold text-white transition active:scale-95">■</button>
-            : <button type="button" onClick={() => void send()} disabled={!input.trim() || (!!presetId && !input.match(/创意：([^\n]+)/)?.[1]?.trim())} aria-label={presetId ? "生成提示词" : "发送"}
+            : <button type="button" onClick={() => void send()} disabled={!input.trim()} aria-label={presetId ? "生成提示词" : "发送"}
                 className={`flex h-11 shrink-0 items-center justify-center rounded-full bg-[#9FC7FF] font-bold text-[#0B1321] transition hover:brightness-110 active:scale-95 disabled:opacity-30 ${presetId ? "px-4 text-sm" : "w-11 text-lg"}`}>{presetId ? "生成提示词" : "↑"}</button>}
         </div>
       </div>
@@ -483,7 +483,7 @@ function OwnedLanguage({ user, setUser }: {
           </div>
           <div className="w-full max-w-[800px]">{composer}</div>
           <div className="mt-4 flex flex-wrap justify-center gap-2">{PRESETS.map((p) => (
-            <button key={p.label} type="button" onClick={() => { setInput(p.text); setPresetId(null); }}
+            <button key={p.label} type="button" onClick={() => { setPresetId(null); }}
               className="min-h-11 rounded-full border border-[#334764] bg-[#152237] px-4 text-sm transition hover:border-[#9FC7FF] active:scale-95">{p.label}</button>))}</div>
           {error && <p className="mt-4 max-w-[800px] rounded-xl bg-red-400/10 px-4 py-2 text-sm text-red-200">{error}</p>}
           {notice && <p className="mt-4 max-w-[800px] rounded-xl bg-[#9FC7FF]/10 px-4 py-2 text-sm">{notice}</p>}
