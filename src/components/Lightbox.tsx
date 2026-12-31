@@ -36,7 +36,7 @@ export default function Lightbox({ media, onClose }: { media: LightboxMedia; onC
           className="max-h-[92vh] max-w-full" />
       )}
       {media.kind === "image" && (
-        <p className="absolute bottom-4 left-1/2 -translate-x-1/2 text-xs text-slate-300">滚轮/双击/双指缩放 · 点空白或按 Esc 关闭</p>
+        <p className="absolute bottom-4 left-1/2 -translate-x-1/2 text-xs text-[#C4DCD2]">滚轮/双击/双指缩放 · 点空白或按 Esc 关闭</p>
       )}
     </div>
   );

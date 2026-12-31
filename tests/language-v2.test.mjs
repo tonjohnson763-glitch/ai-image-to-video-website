@@ -31,7 +31,7 @@ test("页面V2结构与业务保留", () => {
   for (const s of ["今天想创作什么？", "输入问题，或描述你想要的画面…", "提示词优化", "脚本创作", "分镜生成", "文案创作",
     "新建对话", "搜索历史对话", "回到底部", "重新生成", "发送到图片页", "发送到视频页", "购买积分",
     "Idempotency-Key", "text/event-stream", "isComposing", "maxLength={4000}", "userStorageKey(SESSIONS_KEY",
-    "可能再次扣除积分", "服务端可能已生成并计费", "#0B1321", "#0E192B", "#152237", "#334764", "max-w-[800px]"])
+    "可能再次扣除积分", "服务端可能已生成并计费", "#0A211C", "#0F2D26", "#173A31", "#2F5D4F", "max-w-[800px]"])
     assert.ok(page.includes(s), s);
   // 快捷功能只填入不发送；无无效功能按钮
   assert.doesNotMatch(page, /setInput\(p\.text\)/); assert.doesNotMatch(page, /spec\.template/);

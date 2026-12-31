@@ -296,81 +296,81 @@ function OwnedLanguage({ user, setUser }: {
   const isMobile = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
 
   const modelRow = (m: EvaLlmPublicModel) => (
-    <div key={m.id} className={`flex items-center gap-2 rounded-xl px-3 py-2 transition hover:bg-white/5 ${modelId === m.id ? "bg-[#9FC7FF]/10" : ""}`}>
+    <div key={m.id} className={`flex items-center gap-2 rounded-xl px-3 py-2 transition hover:bg-white/5 ${modelId === m.id ? "bg-[#83E3BF]/10" : ""}`}>
       <button type="button" onClick={() => pickModel(m.id)} disabled={!m.available} className="min-h-11 flex-1 text-left disabled:cursor-not-allowed disabled:opacity-50">
-        <span className="block text-sm font-medium text-[#EFF4FF]">{m.name} {m.available
+        <span className="block text-sm font-medium text-[#E6F4EE]">{m.name} {m.available
           ? <span className="text-xs text-emerald-300">可用</span>
-          : <span className="text-xs text-[#9FACBF]">暂不可用</span>}</span>
-        <span className="block text-xs text-[#9FACBF]">{m.family} · {m.creditsPerCall !== null ? "按次计费" : "按 Token 计费"} · {saleText(m)}</span>
-        {modelLimit(m.id) && <span className="block text-xs text-[#9FACBF]/80">{modelLimit(m.id)}</span>}
+          : <span className="text-xs text-[#A7C4B8]">暂不可用</span>}</span>
+        <span className="block text-xs text-[#A7C4B8]">{m.family} · {m.creditsPerCall !== null ? "按次计费" : "按 Token 计费"} · {saleText(m)}</span>
+        {modelLimit(m.id) && <span className="block text-xs text-[#A7C4B8]/80">{modelLimit(m.id)}</span>}
       </button>
       <button type="button" aria-label={favorites.includes(m.id) ? "取消收藏" : "收藏模型"}
         onClick={() => setFavorites((f) => f.includes(m.id) ? f.filter((x) => x !== m.id) : [m.id, ...f])}
-        className="flex min-h-11 min-w-11 items-center justify-center text-lg text-[#9FC7FF] active:scale-95">
+        className="flex min-h-11 min-w-11 items-center justify-center text-lg text-[#83E3BF] active:scale-95">
         {favorites.includes(m.id) ? "★" : "☆"}</button>
     </div>
   );
   const modelPanel = (
     <div className="flex max-h-[70dvh] flex-col overflow-y-auto">
       <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索模型" aria-label="搜索模型"
-        className="mb-2 min-h-11 w-full rounded-xl border border-[#334764] bg-[#0E192B] px-3 text-base text-[#EFF4FF] outline-none focus:border-[#9FC7FF]" />
+        className="mb-2 min-h-11 w-full rounded-xl border border-[#2F5D4F] bg-[#0F2D26] px-3 text-base text-[#E6F4EE] outline-none focus:border-[#83E3BF]" />
       <div className="mb-2 flex shrink-0 gap-1.5 overflow-x-auto py-1 md:flex-wrap">{families.map((f) => (
         <button key={f} type="button" aria-pressed={family === f} onClick={() => setFamily(f)}
-          className={`min-h-11 shrink-0 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#9FC7FF] text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{f}</button>))}</div>
-      <div className="flex min-h-11 shrink-0 items-center justify-between px-2 text-xs text-[#9FACBF]">
+          className={`min-h-11 shrink-0 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#83E3BF] text-[#0A211C]" : "bg-white/5 text-[#A7C4B8]"}`}>{f}</button>))}</div>
+      <div className="flex min-h-11 shrink-0 items-center justify-between px-2 text-xs text-[#A7C4B8]">
         <span role="status">匹配 {filtered.length} / 共 {EVA_LLM_PUBLIC.length} 个模型</span>
-        <button type="button" className="min-h-11 px-2 text-blue-300 disabled:text-slate-500"
+        <button type="button" className="min-h-11 px-2 text-[#83E3BF] disabled:text-[#6B8F81]"
           disabled={!query && family === "全部"} onClick={clearModelFilters}>清空筛选</button>
       </div>
       <div className="overflow-y-auto pr-1">
-        {!query.trim() && family === "全部" && favorites.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">收藏</p>
+        {!query.trim() && family === "全部" && favorites.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#A7C4B8]">收藏</p>
           {favorites.map(byId).filter(Boolean).map((m) => modelRow(m!))}</>}
-        {!query.trim() && family === "全部" && recent.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">最近使用</p>
+        {!query.trim() && family === "全部" && recent.length > 0 && <><p className="px-3 pb-1 pt-2 text-xs text-[#A7C4B8]">最近使用</p>
           {recent.map(byId).filter(Boolean).map((m) => modelRow(m!))}</>}
-        <p className="px-3 pb-1 pt-2 text-xs text-[#9FACBF]">{query.trim() || family !== "全部" ? "搜索结果" : "全部模型"}</p>
+        <p className="px-3 pb-1 pt-2 text-xs text-[#A7C4B8]">{query.trim() || family !== "全部" ? "搜索结果" : "全部模型"}</p>
         {filtered.map(modelRow)}
-        {filtered.length === 0 && <p className="px-3 py-4 text-sm text-[#9FACBF]">没有匹配的模型</p>}
+        {filtered.length === 0 && <p className="px-3 py-4 text-sm text-[#A7C4B8]">没有匹配的模型</p>}
       </div>
     </div>
   );
   const sidebar = (
-    <div className="flex h-full flex-col bg-[#0E192B]">
+    <div className="flex h-full flex-col bg-[#0F2D26]">
       <div className="p-3">
         <button type="button" onClick={createChat}
-          className="min-h-11 w-full rounded-xl bg-[#9FC7FF] font-semibold text-[#0B1321] transition hover:brightness-110 active:scale-[0.98]">＋ 新建对话</button>
+          className="min-h-11 w-full rounded-xl bg-[#83E3BF] font-semibold text-[#0A211C] transition hover:brightness-110 active:scale-[0.98]">＋ 新建对话</button>
         <input value={histQuery} onChange={(e) => setHistQuery(e.target.value)} placeholder="搜索历史对话" aria-label="搜索历史对话"
-          className="mt-2 min-h-11 w-full rounded-xl border border-[#334764] bg-[#0B1321] px-3 text-base text-[#EFF4FF] outline-none focus:border-[#9FC7FF]" />
+          className="mt-2 min-h-11 w-full rounded-xl border border-[#2F5D4F] bg-[#0A211C] px-3 text-base text-[#E6F4EE] outline-none focus:border-[#83E3BF]" />
       </div>
       <div className="flex-1 overflow-y-auto px-2 pb-3">
         {groupSessions(histFiltered).map(({ group, items }) => (
           <div key={group}>
-            <p className="px-2 pb-1 pt-3 text-xs text-[#9FACBF]">{group}</p>
+            <p className="px-2 pb-1 pt-3 text-xs text-[#A7C4B8]">{group}</p>
             {items.map((s) => (
-              <div key={s.id} className={`group flex items-center gap-1 rounded-xl px-2 transition hover:bg-white/5 ${s.id === activeId ? "bg-[#9FC7FF]/10" : ""}`}>
+              <div key={s.id} className={`group flex items-center gap-1 rounded-xl px-2 transition hover:bg-white/5 ${s.id === activeId ? "bg-[#83E3BF]/10" : ""}`}>
                 <button type="button" onClick={() => { setActiveId(s.id); setSidebarOpen(false); stickBottom.current = true; }}
-                  className="min-h-11 flex-1 truncate text-left text-sm text-[#EFF4FF]">{s.pinned ? "📌 " : ""}{s.title}</button>
+                  className="min-h-11 flex-1 truncate text-left text-sm text-[#E6F4EE]">{s.pinned ? "📌 " : ""}{s.title}</button>
                 <button type="button" aria-label="置顶" onClick={() => patchSession(s.id, (x) => ({ ...x, pinned: !x.pinned }))}
-                  className="flex min-h-11 min-w-11 items-center justify-center text-xs text-[#9FACBF] hover:text-[#EFF4FF]">{s.pinned ? "取消置顶" : "置顶"}</button>
+                  className="flex min-h-11 min-w-11 items-center justify-center text-xs text-[#A7C4B8] hover:text-[#E6F4EE]">{s.pinned ? "取消置顶" : "置顶"}</button>
                 <button type="button" aria-label="重命名" onClick={() => renameChat(s.id, s.title)}
-                  className="flex min-h-11 min-w-11 items-center justify-center text-xs text-[#9FACBF] hover:text-[#EFF4FF]">改名</button>
+                  className="flex min-h-11 min-w-11 items-center justify-center text-xs text-[#A7C4B8] hover:text-[#E6F4EE]">改名</button>
                 <button type="button" aria-label="删除对话" onClick={() => deleteChat(s.id)}
                   className="flex min-h-11 min-w-11 items-center justify-center text-xs text-red-300/80 hover:text-red-300">删除</button>
               </div>))}
           </div>))}
-        {histFiltered.length === 0 && <p className="px-2 py-4 text-sm text-[#9FACBF]">暂无历史对话</p>}
+        {histFiltered.length === 0 && <p className="px-2 py-4 text-sm text-[#A7C4B8]">暂无历史对话</p>}
       </div>
     </div>
   );
   const composer = (
     <div className="relative w-full">
-      {modelMenu && <div className={`language-picker lang-menu fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border border-[#334764] bg-[#0E192B] p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl md:w-[420px] md:max-w-full md:rounded-2xl md:pb-3 ${msgs.length
+      {modelMenu && <div className={`language-picker lang-menu fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border border-[#2F5D4F] bg-[#0F2D26] p-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-2xl md:w-[420px] md:max-w-full md:rounded-2xl md:pb-3 ${msgs.length
         ? "md:absolute md:inset-x-auto md:bottom-full md:left-0 md:mb-2"
         : "md:mx-auto md:bottom-auto md:top-1/2 md:-translate-y-1/2"}`}>
         {modelPanel}</div>}
-      {original && (!busy || error === uncertain) && <p role="status" className="mb-2 text-sm text-[#9FC7FF]">
+      {original && (!busy || error === uncertain) && <p role="status" className="mb-2 text-sm text-[#83E3BF]">
         {error !== uncertain && uncertain + "。"}<button type="button" className="underline" onClick={() => void runChat(original, true)}>核查原请求</button>
       </p>}
-      <div className="rounded-[24px] border border-[#334764] bg-[#152237] p-2 shadow-lg transition focus-within:border-[#9FC7FF]">
+      <div className="rounded-[24px] border border-[#2F5D4F] bg-[#173A31] p-2 shadow-lg transition focus-within:border-[#83E3BF]">
         <textarea ref={inputRef} value={input} maxLength={4000} rows={1}
           onChange={(e) => setInput(e.target.value)}
           placeholder="输入问题，或描述你想要的画面…"
@@ -380,45 +380,45 @@ function OwnedLanguage({ user, setUser }: {
               e.preventDefault(); void send();
             }
           }}
-          className="max-h-[216px] w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-base leading-[1.7] text-[#EFF4FF] outline-none placeholder:text-[#9FACBF]" />
+          className="max-h-[216px] w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-base leading-[1.7] text-[#E6F4EE] outline-none placeholder:text-[#A7C4B8]" />
         <div className="flex items-center gap-2 px-1 pb-1">
           <button type="button" onClick={() => modelMenu ? closeModelMenu() : setModelMenu(true)} aria-label="切换模型" aria-expanded={modelMenu}
-            className="flex min-h-11 min-w-0 max-w-[55%] shrink items-center gap-1 rounded-full border border-[#334764] bg-[#0E192B] px-3 text-sm font-medium text-[#EFF4FF] transition hover:border-[#9FC7FF] active:scale-[0.98]">
+            className="flex min-h-11 min-w-0 max-w-[55%] shrink items-center gap-1 rounded-full border border-[#2F5D4F] bg-[#0F2D26] px-3 text-sm font-medium text-[#E6F4EE] transition hover:border-[#83E3BF] active:scale-[0.98]">
             <span className="truncate">{model?.name ?? "选择模型"}</span>
-            <span className="shrink-0 text-xs text-[#9FACBF]">▾</span></button>
-          <span className="min-w-0 flex-1 truncate text-xs text-[#9FACBF]">
+            <span className="shrink-0 text-xs text-[#A7C4B8]">▾</span></button>
+          <span className="min-w-0 flex-1 truncate text-xs text-[#A7C4B8]">
             {model ? saleText(model) : ""}{user ? ` · 余额 ${user.credits} ⚡` : ""}
             {salesOpen === false && <span className="block">{CLOSED_NOTICE}</span>}
             {input.length > 3500 ? ` · ${input.length}/4000` : ""}
           </span>
-          <a href={CREDIT_SHOP_URL} className="inline-flex min-h-11 min-w-11 shrink-0 items-center text-xs text-[#9FC7FF] hover:underline">{salesOpen ? "购买积分" : "积分与兑换"}</a>
+          <a href={CREDIT_SHOP_URL} className="inline-flex min-h-11 min-w-11 shrink-0 items-center text-xs text-[#83E3BF] hover:underline">{salesOpen ? "购买积分" : "积分与兑换"}</a>
           {busy
             ? <button type="button" onClick={() => abortRef.current?.abort()} aria-label="停止接收"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-400/90 text-sm font-bold text-white transition active:scale-95">■</button>
             : <button type="button" onClick={() => void send()} disabled={!input.trim()} aria-label="发送"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#9FC7FF] text-lg font-bold text-[#0B1321] transition hover:brightness-110 active:scale-95 disabled:opacity-30">↑</button>}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#83E3BF] text-lg font-bold text-[#0A211C] transition hover:brightness-110 active:scale-95 disabled:opacity-30">↑</button>}
         </div>
       </div>
-      {model && modelLimit(model.id) && <p className="mt-1 px-2 text-xs text-[#9FACBF]/80">模型限制：{modelLimit(model.id)}</p>}
+      {model && modelLimit(model.id) && <p className="mt-1 px-2 text-xs text-[#A7C4B8]/80">模型限制：{modelLimit(model.id)}</p>}
     </div>
   );
 
-  return <main className="language-page flex h-[100dvh] bg-[#FFFFFF] text-slate-900 md:pl-16">
+  return <main className="language-page flex h-[100dvh] bg-[#F3F9F6] text-[#132F2B] md:pl-16">
     <style>{`@keyframes lang-fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
       @keyframes lang-breathe{0%,100%{opacity:.35}50%{opacity:1}}
       .lang-msg{animation:lang-fade .2s ease both}.lang-breathe{animation:lang-breathe 1.2s ease-in-out infinite}
       .lang-menu{animation:lang-fade .18s ease both}`}</style>
     {/* Desktop sidebar */}
-    {!sidebarCollapsed && <aside className="hidden w-64 shrink-0 border-r border-[#334764]/60 transition-all duration-200 md:block">{sidebar}</aside>}
+    {!sidebarCollapsed && <aside className="hidden w-64 shrink-0 border-r border-[#2F5D4F]/60 transition-all duration-200 md:block">{sidebar}</aside>}
     {/* Mobile drawer */}
     {sidebarOpen && <div className="fixed inset-0 z-40 md:hidden">
       <button type="button" aria-label="关闭历史" className="absolute inset-0 bg-black/60" onClick={() => setSidebarOpen(false)} />
-      <aside className="lang-menu absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-[#334764]">{sidebar}</aside>
+      <aside className="lang-menu absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-[#2F5D4F]">{sidebar}</aside>
     </div>}
     <section className="language-content relative flex min-w-0 flex-1 flex-col pb-[calc(60px+env(safe-area-inset-bottom))] md:pb-0">
-      <header className="relative z-20 flex flex-wrap items-center gap-2 border-b border-[#334764]/60 px-3 py-2">
+      <header className="relative z-20 flex flex-wrap items-center gap-2 border-b border-[#2F5D4F]/60 px-3 py-2">
         <button type="button" aria-label="历史对话" onClick={() => { if (window.innerWidth < 768) setSidebarOpen(true); else setSidebarCollapsed((v) => !v); }}
-          className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-lg text-[#9FACBF] transition hover:bg-white/5 active:scale-95">☰</button>
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-lg text-[#A7C4B8] transition hover:bg-white/5 active:scale-95">☰</button>
         <span className="text-sm font-semibold">语言创作</span>
         <div className="ml-auto"><AuthBar compact onSalesChange={setSalesOpen} user={user} onAuthChange={setUser} /></div>
       </header>
@@ -431,9 +431,9 @@ function OwnedLanguage({ user, setUser }: {
           <div className="w-full max-w-[800px]">{composer}</div>
           <div className="mt-4 flex flex-wrap justify-center gap-2">{PRESETS.map((p) => (
             <button key={p.label} type="button" onClick={() => inputRef.current?.focus()}
-              className="min-h-11 rounded-full border border-[#334764] bg-[#152237] px-4 text-sm transition hover:border-[#9FC7FF] active:scale-95">{p.label}</button>))}</div>
+              className="min-h-11 rounded-full border border-[#2F5D4F] bg-[#173A31] px-4 text-sm transition hover:border-[#83E3BF] active:scale-95">{p.label}</button>))}</div>
           {error && <p className="mt-4 max-w-[800px] rounded-xl bg-red-400/10 px-4 py-2 text-sm text-red-200">{error}</p>}
-          {notice && <p className="mt-4 max-w-[800px] rounded-xl bg-[#9FC7FF]/10 px-4 py-2 text-sm">{notice}</p>}
+          {notice && <p className="mt-4 max-w-[800px] rounded-xl bg-[#83E3BF]/10 px-4 py-2 text-sm">{notice}</p>}
           </div>
         </div>
       ) : (<>
@@ -447,46 +447,46 @@ function OwnedLanguage({ user, setUser }: {
                 {editingMsg === i ? (
                   <div className="w-full max-w-[85%]">
                     <textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={3} maxLength={4000}
-                      className="w-full rounded-2xl border border-[#334764] bg-[#152237] p-3 text-base outline-none focus:border-[#9FC7FF]" />
+                      className="w-full rounded-2xl border border-[#2F5D4F] bg-[#173A31] p-3 text-base outline-none focus:border-[#83E3BF]" />
                     <div className="mt-2 flex justify-end gap-2">
                       <button type="button" onClick={() => setEditingMsg(null)} className="min-h-11 rounded-full bg-white/5 px-4 text-sm">取消</button>
                       <button type="button" onClick={resendEdited} disabled={!editText.trim() || busy}
-                        className="min-h-11 rounded-full bg-[#9FC7FF] px-4 text-sm font-semibold text-[#0B1321] disabled:opacity-30">重新发送</button>
+                        className="min-h-11 rounded-full bg-[#83E3BF] px-4 text-sm font-semibold text-[#0A211C] disabled:opacity-30">重新发送</button>
                     </div>
                   </div>
                 ) : (<>
-                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-[#1D2F4D] px-4 py-3 text-base leading-[1.7]">{m.content}</div>
+                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-[#1E4439] px-4 py-3 text-base leading-[1.7]">{m.content}</div>
                   <div className="mt-1 flex gap-1">
                     <button type="button" onClick={() => void copyMessage(m.content, `u${i}`)}
-                      className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `u${i}` ? "已复制" : "复制"}</button>
+                      className="min-h-11 rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">{copiedAt === `u${i}` ? "已复制" : "复制"}</button>
                     <button type="button" onClick={() => { setEditingMsg(i); setEditText(m.content); }}
-                      className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">编辑</button>
+                      className="min-h-11 rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">编辑</button>
                   </div></>)}
               </div>
             ) : (
               <div key={i} className="lang-msg mb-6">
-                <p className="mb-1 text-xs text-[#9FACBF]">{m.model ?? "助手"}</p>
+                <p className="mb-1 text-xs text-[#A7C4B8]">{m.model ?? "助手"}</p>
                 <Markdown text={m.content} />
                 <div className="mt-2 flex flex-wrap gap-1">
                   <button type="button" onClick={() => void copyMessage(m.content, `a${i}`)}
-                    className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `a${i}` ? "已复制" : "复制回复"}</button>
+                    className="min-h-11 rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">{copiedAt === `a${i}` ? "已复制" : "复制回复"}</button>
                   <button type="button" onClick={regenerate} disabled={busy}
-                    className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5 disabled:opacity-40">重新生成</button>
+                    className="min-h-11 rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5 disabled:opacity-40">重新生成</button>
                   <a href={`/image?prompt=${encodeURIComponent(m.content.slice(0, 5000))}`}
-                    className="flex min-h-11 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到图片页</a>
+                    className="flex min-h-11 items-center rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">发送到图片页</a>
                   <a href={`/?prompt=${encodeURIComponent(m.content.slice(0, 5000))}`}
-                    className="flex min-h-11 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到视频页</a>
+                    className="flex min-h-11 items-center rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">发送到视频页</a>
                 </div>
               </div>
             ))}
-            {busy && <p className="lang-breathe mb-4 text-sm text-[#9FACBF]">正在生成…（停止接收后服务端可能仍计费）</p>}
+            {busy && <p className="lang-breathe mb-4 text-sm text-[#A7C4B8]">正在生成…（停止接收后服务端可能仍计费）</p>}
             {error && <p className="mb-4 rounded-xl bg-red-400/10 px-4 py-2 text-sm text-red-200">{error}</p>}
-            {notice && <p className="mb-4 rounded-xl bg-[#9FC7FF]/10 px-4 py-2 text-sm">{notice}</p>}
+            {notice && <p className="mb-4 rounded-xl bg-[#83E3BF]/10 px-4 py-2 text-sm">{notice}</p>}
           </div>
         </div>
         {showBottom && <button type="button" aria-label="回到底部"
           onClick={() => { stickBottom.current = true; const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; setShowBottom(false); }}
-          className="lang-menu absolute bottom-36 left-1/2 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full border border-[#334764] bg-[#152237] shadow-lg transition active:scale-95">↓</button>}
+          className="lang-menu absolute bottom-36 left-1/2 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full border border-[#2F5D4F] bg-[#173A31] shadow-lg transition active:scale-95">↓</button>}
         <div className="px-4 pb-3 pt-1"><div className="mx-auto w-full max-w-[800px]">{composer}</div></div>
       </>)}
     </section>

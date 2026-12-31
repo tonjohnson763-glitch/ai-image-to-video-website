@@ -100,27 +100,27 @@ export default function BuyPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#FFFFFF] text-[#16324F]">
+    <main className="min-h-screen bg-[#F3F9F6] text-[#132F2B]">
       <div className="mx-auto w-full min-w-0 max-w-2xl px-3 py-6 [overflow-wrap:anywhere] sm:px-5 sm:py-10">
-        <Link href="/" className="inline-flex min-h-11 min-w-11 items-center text-sm text-blue-500 hover:underline">← 返回首页</Link>
+        <Link href="/" className="inline-flex min-h-11 min-w-11 items-center text-sm text-[#007F62] hover:underline">← 返回首页</Link>
         <h1 className="mt-4 text-2xl font-bold">购买积分</h1>
-        <p className="mt-2 text-sm text-[#5B7A9D]">1 元 = 10 积分，积分用于视频、图片、语言生成，长期有效。</p>
+        <p className="mt-2 text-sm text-[#5F8577]">1 元 = 10 积分，积分用于视频、图片、语言生成，长期有效。</p>
 
         {salesOpen === undefined && !msg && <p role="status" className="mt-4">正在确认购买状态…</p>}
-        {salesOpen === false && <p role="status" className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800">
+        {salesOpen === false && <p role="status" className="mt-4 rounded-xl bg-[#E6F4EE] px-4 py-3 text-sm text-[#007F62]">
           积分购买暂未开放，请勿付款。已有订单仍可登录后提交核实或兑换积分。
           已有兑换码？请<Link className="inline-flex min-h-11 items-center underline" href="/">返回首页</Link>，登录后点击「兑换」输入兑换码。
         </p>}
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
           {TIERS.map((t) => (
-            <div key={t.packageId} className="rounded-2xl border border-[#D8E6F5] bg-white p-5 text-center shadow-sm">
-              <div className="text-xl font-bold text-blue-600">{t.credits} 积分</div>
-              <div className="mt-1 text-sm text-[#5B7A9D]">{salesOpen === undefined ? "—" : t.price}</div>
-              <div className="mt-1 text-xs text-[#5B7A9D]">{salesOpen === undefined ? "—" : salesOpen ? t.note : "暂不接受新订单"}</div>
+            <div key={t.packageId} className="rounded-2xl border border-[#DDEEE5] bg-white p-5 text-center shadow-sm">
+              <div className="text-xl font-bold text-[#007F62]">{t.credits} 积分</div>
+              <div className="mt-1 text-sm text-[#5F8577]">{salesOpen === undefined ? "—" : t.price}</div>
+              <div className="mt-1 text-xs text-[#5F8577]">{salesOpen === undefined ? "—" : salesOpen ? t.note : "暂不接受新订单"}</div>
               <button
                 disabled={!salesOpen || !t.open || busy || !user || !user.emailVerified}
                 onClick={() => void buy(t.packageId)}
-                className="mt-3 min-h-11 w-full rounded-xl bg-blue-500 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
+                className="mt-3 min-h-11 w-full rounded-xl bg-[#007F62] px-4 py-2 text-sm font-medium text-white hover:bg-[#007F62] disabled:cursor-not-allowed disabled:bg-[#D5E1DE]"
               >
                 {salesOpen === undefined ? "—" : salesOpen && t.open ? "选择购买" : "暂未开放"}
               </button>
@@ -129,20 +129,20 @@ export default function BuyPage() {
         </div>
 
         {salesOpen && !user && (
-          <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">
+          <p className="mt-4 rounded-xl bg-[#E6F4EE] px-4 py-3 text-sm text-[#007F62]">
             请先回首页登录并验证邮箱，再购买积分。
           </p>
         )}
         {salesOpen && user && !user.emailVerified && (
-          <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">
+          <p className="mt-4 rounded-xl bg-[#E6F4EE] px-4 py-3 text-sm text-[#007F62]">
             邮箱尚未验证，验证后才能购买。
           </p>
         )}
-        {msg && <p className="mt-4 text-sm text-blue-600">{msg}</p>}
+        {msg && <p className="mt-4 text-sm text-[#007F62]">{msg}</p>}
 
-        {salesOpen && <div className="mt-6 rounded-2xl border border-[#D8E6F5] bg-white p-5 shadow-sm">
+        {salesOpen && <div className="mt-6 rounded-2xl border border-[#DDEEE5] bg-white p-5 shadow-sm">
           <p className="font-medium">收款码待上线，请联系管理员确认收款方式</p>
-          <p className="mt-2 text-sm leading-6 text-[#5B7A9D]">
+          <p className="mt-2 text-sm leading-6 text-[#5F8577]">
             下单后按管理员确认的方式付款，付款时备注订单号；付完在本页点「我已付款，提交核实」填交易流水尾号。
             管理员核对官方账单到账后发码，积分在本页一键兑换到账。付款后凭兑换码也可回首页兑换。
           </p>
@@ -152,14 +152,14 @@ export default function BuyPage() {
           <div className="mt-6 space-y-3">
             <h2 className="font-bold">我的订单</h2>
             {orders.map((o) => (
-              <div key={o.id} className="rounded-2xl border border-[#D8E6F5] bg-white p-4 text-sm shadow-sm">
+              <div key={o.id} className="rounded-2xl border border-[#DDEEE5] bg-white p-4 text-sm shadow-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{o.credits} 积分 · ¥{o.amountYuan}</span>
-                  <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-600">
+                  <span className="rounded-full bg-[#E6F4EE] px-2 py-0.5 text-xs text-[#007F62]">
                     {STATUS_LABEL[o.status] ?? o.status}
                   </span>
                 </div>
-                <div className="mt-1 break-all text-xs text-[#5B7A9D]">订单号 {o.id}</div>
+                <div className="mt-1 break-all text-xs text-[#5F8577]">订单号 {o.id}</div>
                 {["pending_payment", "expired", "pending_review"].includes(o.status) && (
                   <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                     <input
@@ -167,12 +167,12 @@ export default function BuyPage() {
                       onChange={(e) => setTails({ ...tails, [o.id]: e.target.value })}
                       aria-label="交易流水尾号"
                       placeholder="交易流水尾号（最后4位以上）"
-                      className="min-h-11 min-w-0 w-full rounded-xl sm:flex-1 border border-[#D8E6F5] px-3 py-2 text-base"
+                      className="min-h-11 min-w-0 w-full rounded-xl sm:flex-1 border border-[#DDEEE5] px-3 py-2 text-base"
                     />
                     <button
                       disabled={busy}
                       onClick={() => void post(`/api/buy/orders/${o.id}/claim`, { tail: (tails[o.id] ?? "").trim() })}
-                      className="min-h-11 rounded-xl bg-blue-500 px-4 py-2 font-medium text-white hover:bg-blue-600 disabled:bg-slate-300"
+                      className="min-h-11 rounded-xl bg-[#007F62] px-4 py-2 font-medium text-white hover:bg-[#007F62] disabled:bg-[#D5E1DE]"
                     >
                       我已付款，提交核实
                     </button>
@@ -185,7 +185,7 @@ export default function BuyPage() {
                       const data = await post(`/api/buy/orders/${o.id}/redeem`, {});
                       if (data) setMsg(`${data.amount} 积分已到账。`);
                     }}
-                    className="mt-3 min-h-11 rounded-xl bg-green-500 px-4 py-2 font-medium text-white hover:bg-green-600 disabled:bg-slate-300"
+                    className="mt-3 min-h-11 rounded-xl bg-green-500 px-4 py-2 font-medium text-white hover:bg-green-600 disabled:bg-[#D5E1DE]"
                   >
                     一键兑换 {o.credits} 积分
                   </button>

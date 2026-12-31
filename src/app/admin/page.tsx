@@ -124,7 +124,7 @@ export default function AdminPage() {
     }
   };
 
-  if (state.kind === "loading") return <main className="p-6 text-slate-300">加载中…</main>;
+  if (state.kind === "loading") return <main className="p-6 text-[#C4DCD2]">加载中…</main>;
   if (state.kind === "error") return <main className="p-6">
     <p role="alert">{state.message}</p>
     <button className="min-h-11" onClick={() => void load()}>重新加载</button>
@@ -134,9 +134,9 @@ export default function AdminPage() {
     return (
       <main className="mx-auto max-w-lg px-4 py-6 md:px-6">
         <h1 className="text-xl font-bold">keylife 后台未配置</h1>
-        <p className="mt-3 text-sm leading-6 text-slate-300">
+        <p className="mt-3 text-sm leading-6 text-[#C4DCD2]">
           请在 Cloudflare 后台 → Workers → ai-image-to-video-website → Settings →
-          Variables and Secrets，添加 Secret：名称 <code className="text-blue-300">ADMIN_SECRET</code>，
+          Variables and Secrets，添加 Secret：名称 <code className="text-[#83E3BF]">ADMIN_SECRET</code>，
           值填你自己定的管理员口令，保存后重新部署。口令不要发到聊天里。
         </p>
       </main>
@@ -148,8 +148,8 @@ export default function AdminPage() {
       <main className="mx-auto max-w-sm px-4 py-6 md:px-6">
         <h1 className="text-xl font-bold">keylife 后台登录</h1>
         <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)}
-          placeholder="管理员口令" className="mt-4 min-h-11 w-full rounded-lg bg-slate-800 p-3 text-base" />
-        <button disabled={!secret} onClick={() => void authenticate("login")} className="mt-3 min-h-11 w-full rounded-lg bg-blue-600 p-3 font-bold">登录</button>
+          placeholder="管理员口令" className="mt-4 min-h-11 w-full rounded-lg bg-[#14332B] p-3 text-base" />
+        <button disabled={!secret} onClick={() => void authenticate("login")} className="mt-3 min-h-11 w-full rounded-lg bg-[#007F62] p-3 font-bold">登录</button>
         {state.message && <p role="alert" className="mt-2 text-sm text-red-400">{state.message}</p>}
       </main>
     );
@@ -161,25 +161,25 @@ export default function AdminPage() {
   const tabs = ["概览", "待办", "更新日志", "用户", "购买订单", "生成任务", "图片任务", "热门提示词", "审核拦截", "邮件队列", "积分兑换码"];
   const table = (rows: Row[], cols: string[]) => (
     <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[640px] text-left text-sm">
-      <thead><tr>{cols.map((c) => <th key={c} className="border-b border-slate-700 p-2">{c}</th>)}</tr></thead>
+      <thead><tr>{cols.map((c) => <th key={c} className="border-b border-[#2A5246] p-2">{c}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => (
-        <tr key={i}>{cols.map((c) => <td key={c} className="max-w-56 truncate border-b border-slate-800 p-2">{s(r[c])}</td>)}</tr>
-      ))}</tbody></table>{rows.length === 0 && <p className="p-3 text-slate-400">暂无数据</p>}</div>
+        <tr key={i}>{cols.map((c) => <td key={c} className="max-w-56 truncate border-b border-[#23473D] p-2">{s(r[c])}</td>)}</tr>
+      ))}</tbody></table>{rows.length === 0 && <p className="p-3 text-[#9DBFAF]">暂无数据</p>}</div>
   );
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-4 pb-24 md:px-6 lg:px-8">
       <h1 className="text-xl font-bold">keylife 后台</h1>
-      {isMobile && <p className="mt-2 rounded-lg bg-blue-500/15 px-3 py-2 text-sm text-blue-200">手机端以查看为主，调积分、删除、生成兑换码等操作会二次确认，建议用电脑管理。</p>}
+      {isMobile && <p className="mt-2 rounded-lg bg-[#007F62]/15 px-3 py-2 text-sm text-[#83E3BF]">手机端以查看为主，调积分、删除、生成兑换码等操作会二次确认，建议用电脑管理。</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {tabs.map((t) => (
           <button key={t} onClick={() => setTab(t)}
-            className={`min-h-11 rounded-full px-4 py-2 text-sm ${tab === t ? "bg-blue-600" : "bg-slate-800"}`}>{t}</button>
+            className={`min-h-11 rounded-full px-4 py-2 text-sm ${tab === t ? "bg-[#007F62]" : "bg-[#14332B]"}`}>{t}</button>
         ))}
-        <button onClick={() => void load()} className="min-h-11 rounded-full bg-slate-800 px-4 py-2 text-sm">刷新</button>
-        <button className="min-h-11 rounded-full bg-slate-800 px-4 text-sm" onClick={() => void authenticate("logout")}>退出登录</button>
+        <button onClick={() => void load()} className="min-h-11 rounded-full bg-[#14332B] px-4 py-2 text-sm">刷新</button>
+        <button className="min-h-11 rounded-full bg-[#14332B] px-4 text-sm" onClick={() => void authenticate("logout")}>退出登录</button>
       </div>
-      {msg && <p className="mt-2 text-sm text-blue-300">{msg}</p>}
+      {msg && <p className="mt-2 text-sm text-[#83E3BF]">{msg}</p>}
       {o.databaseUpgradePending && (
         <p role="alert" className="mt-2 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-200">
           数据库升级待完成：审计表尚未就绪，高影响管理员操作已暂停（503），普通用户功能不受影响。
@@ -188,19 +188,19 @@ export default function AdminPage() {
 
       {tab === "概览" && (
         <div className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
-          <div className="rounded-xl bg-slate-900 p-4">模式<br /><b>{o.label ?? (o.mode === "mock" ? "演示模式" : o.mode)}</b>{o.xpivotStatusLabel ? <><br />玄枢：{o.xpivotStatusLabel}</> : null}</div>
-          <div className="rounded-xl bg-slate-900 p-4">数据库<br /><b>{o.database ?? "未连接"}</b></div>
+          <div className="rounded-xl bg-[#0E2A24] p-4">模式<br /><b>{o.label ?? (o.mode === "mock" ? "演示模式" : o.mode)}</b>{o.xpivotStatusLabel ? <><br />玄枢：{o.xpivotStatusLabel}</> : null}</div>
+          <div className="rounded-xl bg-[#0E2A24] p-4">数据库<br /><b>{o.database ?? "未连接"}</b></div>
           {Object.entries(o.counts).map(([k, v]) => (
-            <div key={k} className="rounded-xl bg-slate-900 p-4">{k}<br /><b>{v ?? "—"}</b></div>
+            <div key={k} className="rounded-xl bg-[#0E2A24] p-4">{k}<br /><b>{v ?? "—"}</b></div>
           ))}
-          <div className="rounded-xl bg-slate-900 p-4">待办·待处理<br /><b>{o.ops?.pending ?? "—"}</b></div>
-          <div className="rounded-xl bg-slate-900 p-4">待办·进行中<br /><b>{o.ops?.doing ?? "—"}</b></div>
-          <div className="rounded-xl bg-slate-900 p-4">待办·已阻塞<br /><b>{o.ops?.blocked ?? "—"}</b></div>
-          <div className="rounded-xl bg-slate-900 p-4">待办·已完成<br /><b>{o.ops?.done ?? "—"}</b>{o.ops && o.ops.mode === "off" ? <><br /><span className="text-xs text-slate-500">OPS_MODE 未开启</span></> : null}</div>
-          <div className="col-span-2 rounded-xl bg-slate-900 p-4 md:col-span-4">
+          <div className="rounded-xl bg-[#0E2A24] p-4">待办·待处理<br /><b>{o.ops?.pending ?? "—"}</b></div>
+          <div className="rounded-xl bg-[#0E2A24] p-4">待办·进行中<br /><b>{o.ops?.doing ?? "—"}</b></div>
+          <div className="rounded-xl bg-[#0E2A24] p-4">待办·已阻塞<br /><b>{o.ops?.blocked ?? "—"}</b></div>
+          <div className="rounded-xl bg-[#0E2A24] p-4">待办·已完成<br /><b>{o.ops?.done ?? "—"}</b>{o.ops && o.ops.mode === "off" ? <><br /><span className="text-xs text-[#6B8F81]">OPS_MODE 未开启</span></> : null}</div>
+          <div className="col-span-2 rounded-xl bg-[#0E2A24] p-4 md:col-span-4">
             Providers：{Object.entries(o.providers).map(([k, v]) => `${k} ${v ? "✅" : "❌"}`).join("　")}
           </div>
-          <div className="col-span-2 rounded-xl bg-slate-900 p-4 md:col-span-4">
+          <div className="col-span-2 rounded-xl bg-[#0E2A24] p-4 md:col-span-4">
             发信 Resend：{o.mail?.configured ? "✅ 已配置" : "❌ 待填 RESEND_API_KEY（验证/重置邮件待发）"}
             {"　"}待发 {o.mail?.pending ?? 0} · 失败 {o.mail?.failed ?? 0} · 已发 {o.mail?.sent ?? 0}
             {"　"}Turnstile：{o.turnstileConfigured ? "✅ 已启用" : "未配置（不阻断登录）"}
@@ -214,35 +214,35 @@ export default function AdminPage() {
       {tab === "用户" && (
         <div className="mt-4">
           {(data.users ?? []).map((u) => (
-            <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-slate-900 p-3 text-sm">
+            <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-[#0E2A24] p-3 text-sm">
               <span className="min-w-0 break-all sm:min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
-              <span className="text-slate-500">{s(u.created_at).slice(0, 10)} · {u.email_verified_at ? "已验证" : "未验证"}</span>
-              <button className="min-h-11 rounded bg-slate-700 px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), userId: u.id, delta: 100 }); }}>+100</button>
-              <button className="min-h-11 rounded bg-slate-700 px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), userId: u.id, delta: -100 }); }}>-100</button>
+              <span className="text-[#6B8F81]">{s(u.created_at).slice(0, 10)} · {u.email_verified_at ? "已验证" : "未验证"}</span>
+              <button className="min-h-11 rounded bg-[#1E4439] px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), userId: u.id, delta: 100 }); }}>+100</button>
+              <button className="min-h-11 rounded bg-[#1E4439] px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), userId: u.id, delta: -100 }); }}>-100</button>
             </div>
           ))}
-          {(data.users ?? []).length === 0 && <p className="text-slate-400">暂无注册用户</p>}
+          {(data.users ?? []).length === 0 && <p className="text-[#9DBFAF]">暂无注册用户</p>}
         </div>
       )}
 
       {tab === "购买订单" && (
         <div className="mt-4">
-          <p className="mb-2 text-xs text-slate-500">
+          <p className="mb-2 text-xs text-[#6B8F81]">
             人工收款订单：待核实排最前。确认到账必须以官方账单真实交易为准（截图不算），录入渠道+完整流水号，流水不可重复关联。
             发码生成绑定购买账号的一次性兑换码，重复点击不重复发。退款先原路退现金，再登记退款作废/扣回积分。
           </p>
           {(data.purchaseOrders ?? []).map((o) => (
-            <div key={s(o.id)} className="mb-2 rounded-xl bg-slate-900 p-3 text-sm">
+            <div key={s(o.id)} className="mb-2 rounded-xl bg-[#0E2A24] p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <b>{s(o.credits)} 积分 · ¥{Number(o.amount_fen) / 100}</b>
-                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs">{s(o.status)}</span>
-                <span className="break-all text-slate-400">{s(o.email)}</span>
-                {o.transaction_tail ? <span className="text-slate-500">流水尾号 {s(o.transaction_tail)}</span> : null}
+                <span className="rounded-full bg-[#14332B] px-2 py-0.5 text-xs">{s(o.status)}</span>
+                <span className="break-all text-[#9DBFAF]">{s(o.email)}</span>
+                {o.transaction_tail ? <span className="text-[#6B8F81]">流水尾号 {s(o.transaction_tail)}</span> : null}
               </div>
-              <div className="mt-1 break-all text-xs text-slate-500">订单号 {s(o.id)}</div>
+              <div className="mt-1 break-all text-xs text-[#6B8F81]">订单号 {s(o.id)}</div>
               <div className="mt-2 flex flex-wrap gap-2">
                 {["pending_payment", "pending_review", "expired", "disputed"].includes(s(o.status)) && (
-                  <button className="min-h-11 rounded bg-blue-600 px-3 py-2" onClick={() => {
+                  <button className="min-h-11 rounded bg-[#007F62] px-3 py-2" onClick={() => {
                     if (!guard("确认到账")) return;
                     const channel = window.prompt("支付渠道（如 微信/支付宝）");
                     const transactionId = channel && window.prompt("官方账单完整交易流水号");
@@ -263,7 +263,7 @@ export default function AdminPage() {
               </div>
             </div>
           ))}
-          {(data.purchaseOrders ?? []).length === 0 && <p className="text-slate-400">暂无购买订单</p>}
+          {(data.purchaseOrders ?? []).length === 0 && <p className="text-[#9DBFAF]">暂无购买订单</p>}
         </div>
       )}
 
@@ -286,23 +286,23 @@ export default function AdminPage() {
 
       {tab === "热门提示词" && (
         <div className="mt-4">
-          <div className="grid gap-2 rounded-xl bg-slate-900 p-4 text-sm md:grid-cols-3">
-            <input placeholder="排名" value={form.rank} onChange={(e) => setForm({ ...form, rank: e.target.value })} className="min-h-11 rounded bg-slate-800 p-2 text-base" />
-            <input placeholder="标题" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="min-h-11 rounded bg-slate-800 p-2 text-base" />
-            <input placeholder="分类" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="min-h-11 rounded bg-slate-800 p-2 text-base" />
-            <textarea placeholder="提示词" value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} className="min-h-11 rounded bg-slate-800 p-2 text-base md:col-span-3" />
+          <div className="grid gap-2 rounded-xl bg-[#0E2A24] p-4 text-sm md:grid-cols-3">
+            <input placeholder="排名" value={form.rank} onChange={(e) => setForm({ ...form, rank: e.target.value })} className="min-h-11 rounded bg-[#14332B] p-2 text-base" />
+            <input placeholder="标题" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="min-h-11 rounded bg-[#14332B] p-2 text-base" />
+            <input placeholder="分类" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="min-h-11 rounded bg-[#14332B] p-2 text-base" />
+            <textarea placeholder="提示词" value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} className="min-h-11 rounded bg-[#14332B] p-2 text-base md:col-span-3" />
             <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />启用</label>
-            <button className="min-h-11 rounded bg-blue-600 p-2 font-bold" onClick={async () => {
+            <button className="min-h-11 rounded bg-[#007F62] p-2 font-bold" onClick={async () => {
               if (!guard(form.id ? "保存热门提示词" : "新增热门提示词")) return;
               const ok = await act({ action: form.id ? "hot-update" : "hot-create", ...form, rank: Number(form.rank), duration: Number(form.duration) });
               if (ok) setForm({ ...form, id: "", title: "", prompt: "" });
             }}>{form.id ? "保存修改" : "新增"}</button>
-            {form.id && <button className="min-h-11 rounded bg-slate-700 p-2" onClick={() => setForm({ ...form, id: "", title: "", prompt: "" })}>取消编辑</button>}
+            {form.id && <button className="min-h-11 rounded bg-[#1E4439] p-2" onClick={() => setForm({ ...form, id: "", title: "", prompt: "" })}>取消编辑</button>}
           </div>
           {(data.hotPrompts ?? []).map((h) => (
-            <div key={s(h.id)} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-slate-900 p-3 text-sm">
-              <span>#{s(h.rank)} {s(h.title)}</span><span className="text-slate-500">{s(h.category)} · {Number(h.enabled) ? "启用" : "停用"}</span>
-              <button className="min-h-11 rounded bg-slate-700 px-3 py-2" onClick={() => setForm({
+            <div key={s(h.id)} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-[#0E2A24] p-3 text-sm">
+              <span>#{s(h.rank)} {s(h.title)}</span><span className="text-[#6B8F81]">{s(h.category)} · {Number(h.enabled) ? "启用" : "停用"}</span>
+              <button className="min-h-11 rounded bg-[#1E4439] px-3 py-2" onClick={() => setForm({
                 id: s(h.id), rank: s(h.rank), title: s(h.title), category: s(h.category),
                 prompt: s(h.prompt), tag: s(h.tag), modelId: s(h.model_id) || "seedance-2.5",
                 duration: s(h.duration) || "10", aspect: s(h.aspect) || "9:16", enabled: Number(h.enabled) === 1,
@@ -315,15 +315,15 @@ export default function AdminPage() {
 
       {tab === "审核拦截" && (
         <div className="mt-4">
-          <p className="mb-2 text-xs text-slate-500">生成内容审核拦截记录（最近 50 条）：只存类别/入口/时间与脱敏截断预览，不存完整提示词。图片内容识别尚未接入，目前只有类型/大小基础校验。</p>
+          <p className="mb-2 text-xs text-[#6B8F81]">生成内容审核拦截记录（最近 50 条）：只存类别/入口/时间与脱敏截断预览，不存完整提示词。图片内容识别尚未接入，目前只有类型/大小基础校验。</p>
           {table(data.moderationLogs ?? [], ["created_at", "category", "entry", "prompt_preview", "prompt_length"])}
         </div>
       )}
 
       {tab === "邮件队列" && (
         <div className="mt-4">
-          <p className="mb-2 text-xs text-slate-500">邮箱验证/找回密码发信队列（最近 50 条，只显示元数据不显示正文 token）。未填 RESEND_API_KEY 时任务待发，填好密钥并验证发信域名后点重试发送。</p>
-          <button className="mb-3 min-h-11 rounded bg-blue-600 px-4 py-2 text-sm font-bold"
+          <p className="mb-2 text-xs text-[#6B8F81]">邮箱验证/找回密码发信队列（最近 50 条，只显示元数据不显示正文 token）。未填 RESEND_API_KEY 时任务待发，填好密钥并验证发信域名后点重试发送。</p>
+          <button className="mb-3 min-h-11 rounded bg-[#007F62] px-4 py-2 text-sm font-bold"
             onClick={() => { if (guard("重试发送邮件")) void act({ action: "mail-retry" }); }}>
             重试发送待发邮件
           </button>
@@ -339,18 +339,18 @@ export default function AdminPage() {
       }}>异常任务退款</button>}
       {tab === "积分兑换码" && (
         <div className="mt-4">
-          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-900 p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#0E2A24] p-4 text-sm">
             <span>生成兑换码，积分</span>
-            <select value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="min-h-11 w-24 rounded bg-slate-800 p-2 text-base">{[75,90,150,300,750].map(v=><option key={v}>{v}</option>)}</select>
-            <button className="min-h-11 rounded bg-blue-600 px-4 py-2 font-bold" onClick={async () => {
+            <select value={codeCredits} onChange={(e) => setCodeCredits(e.target.value)} className="min-h-11 w-24 rounded bg-[#14332B] p-2 text-base">{[75,90,150,300,750].map(v=><option key={v}>{v}</option>)}</select>
+            <button className="min-h-11 rounded bg-[#007F62] px-4 py-2 font-bold" onClick={async () => {
               if (!guard("生成兑换码")) return;
               const r = await act({ action: "code-create", credits: Number(codeCredits) });
               if (r?.code) setNewCode(r.code);
             }}>生成</button>
-            {newCode && <span className="text-blue-300">新码（只显示一次）：{newCode}</span>}
+            {newCode && <span className="text-[#83E3BF]">新码（只显示一次）：{newCode}</span>}
           </div>
           <div className="mt-3">{table(data.codes ?? [], ["created_at", "tail", "credits", "used_by", "used_at"])}</div>
-          <p className="mt-2 text-xs text-slate-500">兑换码库里只存哈希；启用积分服务后，已验证用户可在首页兑换。</p>
+          <p className="mt-2 text-xs text-[#6B8F81]">兑换码库里只存哈希；启用积分服务后，已验证用户可在首页兑换。</p>
         </div>
       )}
     </main>

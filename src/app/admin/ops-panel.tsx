@@ -110,53 +110,53 @@ export function OpsTodosPanel() {
 
   return (
     <div className="mt-4">
-      {msg && <p className="mb-2 text-sm text-blue-300">{msg}</p>}
+      {msg && <p className="mb-2 text-sm text-[#83E3BF]">{msg}</p>}
       <div className="flex flex-wrap gap-2 text-sm">
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-          className="min-h-11 rounded bg-slate-800 p-2">
+          className="min-h-11 rounded bg-[#14332B] p-2">
           <option value="">全部状态</option>
           {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}
-          className="min-h-11 rounded bg-slate-800 p-2">
+          className="min-h-11 rounded bg-[#14332B] p-2">
           <option value="">全部优先级</option>
           {["P0", "P1", "P2", "P3"].map((p) => <option key={p}>{p}</option>)}
         </select>
       </div>
-      <div className="mt-3 grid gap-2 rounded-xl bg-slate-900 p-4 text-sm md:grid-cols-4">
+      <div className="mt-3 grid gap-2 rounded-xl bg-[#0E2A24] p-4 text-sm md:grid-cols-4">
         <input placeholder="新待办标题" value={form.title}
           onChange={(e) => setForm({ ...form, title: e.target.value })}
-          className="min-h-11 rounded bg-slate-800 p-2 text-base md:col-span-2" />
+          className="min-h-11 rounded bg-[#14332B] p-2 text-base md:col-span-2" />
         <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}
-          className="min-h-11 rounded bg-slate-800 p-2">
+          className="min-h-11 rounded bg-[#14332B] p-2">
           {["P0", "P1", "P2", "P3"].map((p) => <option key={p}>{p}</option>)}
         </select>
-        <button className="min-h-11 rounded bg-blue-600 p-2 font-bold" onClick={async () => {
+        <button className="min-h-11 rounded bg-[#007F62] p-2 font-bold" onClick={async () => {
           if (await act("/api/admin/todos", form)) setForm({ title: "", priority: "P2", description: "" });
         }}>新增待办</button>
         <input placeholder="说明（可选）" value={form.description}
           onChange={(e) => setForm({ ...form, description: e.target.value })}
-          className="min-h-11 rounded bg-slate-800 p-2 text-base md:col-span-4" />
+          className="min-h-11 rounded bg-[#14332B] p-2 text-base md:col-span-4" />
       </div>
 
       <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_360px]">
         <div>
           {todos.map((t) => (
-            <div key={s(t.id)} className="mb-2 rounded-xl bg-slate-900 p-3 text-sm">
+            <div key={s(t.id)} className="mb-2 rounded-xl bg-[#0E2A24] p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <b>{s(t.title)}</b>
-                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs">{s(t.priority)}</span>
-                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs">
+                <span className="rounded-full bg-[#14332B] px-2 py-0.5 text-xs">{s(t.priority)}</span>
+                <span className="rounded-full bg-[#14332B] px-2 py-0.5 text-xs">
                   {STATUS_LABEL[s(t.status)] ?? s(t.status)}
                 </span>
-                <span className="text-xs text-slate-500">{s(t.code)}</span>
+                <span className="text-xs text-[#6B8F81]">{s(t.code)}</span>
               </div>
               {s(t.blocked_reason) && <p className="mt-1 text-xs text-red-300">阻塞：{s(t.blocked_reason)}</p>}
               <div className="mt-2 flex flex-wrap gap-2">
-                <button className="min-h-11 rounded bg-slate-700 px-3 py-2"
+                <button className="min-h-11 rounded bg-[#1E4439] px-3 py-2"
                   onClick={() => void openDetail(s(t.id))}>详情</button>
                 {(NEXT[s(t.status)] ?? []).map((to) => (
-                  <button key={to} className="min-h-11 rounded bg-slate-700 px-3 py-2"
+                  <button key={to} className="min-h-11 rounded bg-[#1E4439] px-3 py-2"
                     onClick={() => transition(t, to)}>→{STATUS_LABEL[to]}</button>
                 ))}
                 {s(t.status) === "ready" && (
@@ -166,13 +166,13 @@ export function OpsTodosPanel() {
               </div>
             </div>
           ))}
-          {todos.length === 0 && <p className="text-slate-400">暂无待办</p>}
+          {todos.length === 0 && <p className="text-[#9DBFAF]">暂无待办</p>}
         </div>
 
         {detail && (
-          <aside className="h-fit rounded-xl bg-slate-900 p-4 text-sm">
+          <aside className="h-fit rounded-xl bg-[#0E2A24] p-4 text-sm">
             <b>{s(detail.todo.title)}</b>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-[#9DBFAF]">
               {s(detail.todo.code)} · {s(detail.todo.priority)} ·
               {STATUS_LABEL[s(detail.todo.status)] ?? s(detail.todo.status)} · v{s(detail.todo.version)}
             </p>
@@ -185,11 +185,11 @@ export function OpsTodosPanel() {
             ))}
             <h3 className="mt-3 font-bold">事件</h3>
             {detail.events.slice(0, 10).map((e) => (
-              <p key={s(e.id)} className="mt-1 text-xs text-slate-400">
+              <p key={s(e.id)} className="mt-1 text-xs text-[#9DBFAF]">
                 {s(e.created_at).slice(0, 16).replace("T", " ")} {s(e.kind)} {s(e.detail)}
               </p>
             ))}
-            <button className="mt-3 min-h-11 rounded bg-slate-700 px-3 py-2"
+            <button className="mt-3 min-h-11 rounded bg-[#1E4439] px-3 py-2"
               onClick={() => setDetail(null)}>关闭详情</button>
           </aside>
         )}
@@ -216,32 +216,32 @@ export function OpsChangelogPanel() {
 
   return (
     <div className="mt-4">
-      {msg && <p className="mb-2 text-sm text-blue-300">{msg}</p>}
-      <div className="grid gap-2 rounded-xl bg-slate-900 p-4 text-sm md:grid-cols-4">
+      {msg && <p className="mb-2 text-sm text-[#83E3BF]">{msg}</p>}
+      <div className="grid gap-2 rounded-xl bg-[#0E2A24] p-4 text-sm md:grid-cols-4">
         <input placeholder="日志标题" value={form.title}
           onChange={(e) => setForm({ ...form, title: e.target.value })}
-          className="min-h-11 rounded bg-slate-800 p-2 text-base md:col-span-3" />
-        <button className="min-h-11 rounded bg-blue-600 p-2 font-bold" onClick={async () => {
+          className="min-h-11 rounded bg-[#14332B] p-2 text-base md:col-span-3" />
+        <button className="min-h-11 rounded bg-[#007F62] p-2 font-bold" onClick={async () => {
           const { json } = await api("/api/admin/changelog", { ...form, kind: "note" });
           if (json?.ok) { setForm({ title: "", body: "" }); await load(); }
           else setMsg(json?.error ?? "写入失败");
         }}>追加日志</button>
         <input placeholder="正文（可选）" value={form.body}
           onChange={(e) => setForm({ ...form, body: e.target.value })}
-          className="min-h-11 rounded bg-slate-800 p-2 text-base md:col-span-4" />
+          className="min-h-11 rounded bg-[#14332B] p-2 text-base md:col-span-4" />
       </div>
       {entries.map((e) => (
-        <div key={s(e.id)} className="mt-2 rounded-xl bg-slate-900 p-3 text-sm">
+        <div key={s(e.id)} className="mt-2 rounded-xl bg-[#0E2A24] p-3 text-sm">
           <div className="flex flex-wrap gap-2">
             <b>{s(e.title)}</b>
-            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs">{s(e.kind)}</span>
-            {s(e.todo_code) && <span className="text-xs text-slate-500">{s(e.todo_code)}</span>}
-            <span className="text-xs text-slate-500">
+            <span className="rounded-full bg-[#14332B] px-2 py-0.5 text-xs">{s(e.kind)}</span>
+            {s(e.todo_code) && <span className="text-xs text-[#6B8F81]">{s(e.todo_code)}</span>}
+            <span className="text-xs text-[#6B8F81]">
               {s(e.created_at).slice(0, 16).replace("T", " ")}
             </span>
           </div>
-          {s(e.body) && <p className="mt-1 text-slate-300">{s(e.body)}</p>}
-          <button className="mt-2 min-h-11 rounded bg-slate-700 px-3 py-2" onClick={async () => {
+          {s(e.body) && <p className="mt-1 text-[#C4DCD2]">{s(e.body)}</p>}
+          <button className="mt-2 min-h-11 rounded bg-[#1E4439] px-3 py-2" onClick={async () => {
             const title = window.prompt("更正标题");
             if (!title) return;
             const body = window.prompt("更正正文") ?? "";
@@ -251,8 +251,8 @@ export function OpsChangelogPanel() {
           }}>更正</button>
         </div>
       ))}
-      {entries.length === 0 && !msg && <p className="mt-3 text-slate-400">暂无更新日志</p>}
-      <p className="mt-3 text-xs text-slate-500">历史永久保留：不删除，只归档/停止/更正。公开 /changelog 不开放。</p>
+      {entries.length === 0 && !msg && <p className="mt-3 text-[#9DBFAF]">暂无更新日志</p>}
+      <p className="mt-3 text-xs text-[#6B8F81]">历史永久保留：不删除，只归档/停止/更正。公开 /changelog 不开放。</p>
     </div>
   );
 }

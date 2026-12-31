@@ -29,25 +29,25 @@ export default function AudioPage() {
     } catch { setMsg("网络异常，请重试"); } finally { setBusy(false); }
   }
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-24 pt-6 text-slate-900 md:pl-20">
-      <h1 className="text-xl font-bold">音频 · 配音+音效</h1>
-      <p className="mt-1 text-sm text-slate-500">Seed Audio 1.5 · 0.3 积分/秒，按实际时长结算，失败退积分</p>
+    <main className="mx-auto max-w-2xl px-4 pb-24 pt-6 text-[#132F2B] md:pl-20">
+      <div className="flex items-center gap-2.5"><span aria-label="Keylife" className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#007F62] to-[#0B3D32] shadow-md shadow-[#007F62]/25 ring-1 ring-[#83E3BF]/50 text-lg font-black tracking-tight text-white"><span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#FFB348]" />K</span><h1 className="text-xl font-bold tracking-tight sm:text-2xl"><span className="text-[#007F62]">Keylife</span> 音频 · 配音+音效</h1></div>
+      <p className="mt-1 text-sm text-[#6B8F81]">Seed Audio 1.5 · 0.3 积分/秒，按实际时长结算，失败退积分</p>
       <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={6} maxLength={10000}
         placeholder="描述台词、音色、音效和氛围，例如：少女剑客冷声说「雪落神殿，剑鸣未止」，伴随风雪声与剑鸣"
-        className="mt-4 w-full rounded-2xl border border-slate-200 bg-white p-3 text-sm outline-none focus:border-[#2563EB]" />
+        className="mt-4 w-full rounded-2xl border border-[#D5E1DE] bg-white p-3 text-sm outline-none focus:border-[#007F62]" />
       <div className="mt-3 flex items-center gap-2">
         {CAPS.map((c) => (
           <button key={c} type="button" onClick={() => setCap(c)}
-            className={`min-h-11 rounded-xl px-4 text-sm ${cap === c ? "bg-[#2563EB] text-white" : "bg-slate-100 text-slate-700"}`}>
+            className={`min-h-11 rounded-xl px-4 text-sm ${cap === c ? "bg-[#007F62] text-white" : "bg-[#E6F4EE] text-[#33544A]"}`}>
             最长{c}秒 · 冻结{Math.round(0.3 * c * 10) / 10}积分
           </button>
         ))}
       </div>
       <button type="button" onClick={generate} disabled={busy || !prompt.trim()}
-        className="mt-4 min-h-11 w-full rounded-xl bg-[#2563EB] text-white disabled:opacity-50">
+        className="mt-4 min-h-11 w-full rounded-xl bg-[#007F62] text-white disabled:opacity-50">
         {busy ? "生成中…" : "生成音频"}
       </button>
-      {msg && <p className="mt-3 text-sm text-slate-600" role="status">{msg}</p>}
+      {msg && <p className="mt-3 text-sm text-[#4E6E62]" role="status">{msg}</p>}
       {audioUrl && <audio controls src={audioUrl} className="mt-4 w-full" />}
     </main>
   );
