@@ -471,7 +471,7 @@ export default function ImagePage() {
     edit();
   }
   return (
-    <main className="min-h-[calc(100dvh-60px)] bg-[#0A1222] text-slate-100 md:min-h-screen">
+    <main className="min-h-[calc(100dvh-60px)] bg-[#FFFFFF] text-slate-900 md:min-h-screen">
       <div className="mx-auto max-w-7xl px-3 pb-8 sm:px-6 lg:px-8">
         <header className="flex flex-wrap items-center justify-between gap-2 py-3 sm:py-5">
           <h1 className="text-xl font-bold sm:text-2xl">图片创作</h1>

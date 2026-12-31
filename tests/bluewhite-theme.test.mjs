@@ -7,7 +7,7 @@ const files=walk("src").filter(p=>/\.(tsx|css)$/.test(p)&&!p.includes("posters")
 const all=files.map(p=>readFileSync(p,"utf8")).join("\n");
 test("blue-white theme tokens present",()=>{
   const css=readFileSync("src/app/globals.css","utf8");
-  assert.match(css,/#080D18/); assert.match(css,/#2563EB/); assert.match(css,/#F5F8FF/);
+  assert.match(css,/#FFFFFF/); assert.match(css,/#2563EB/); assert.match(css,/#0F172A/);
 });
 test("no legacy orange/amber/neutral brand colors",()=>{
   assert.doesNotMatch(all,/#FFAA0A|#ffb52e|\bamber-\d|\bneutral-\d/);

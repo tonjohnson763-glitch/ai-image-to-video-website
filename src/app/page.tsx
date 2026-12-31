@@ -678,9 +678,9 @@ export default function Home() {
     (!modelQuery.trim() || m.name.toLowerCase().includes(modelQuery.trim().toLowerCase())));
 
   return (
-    <main className="min-h-screen bg-[#080D18] text-slate-100">
+    <main className="min-h-screen bg-[#FFFFFF] text-slate-900">
       {/* 顶栏：项目名 / 模式 / 额度 / 账号（LibTV 式：左项目、右积分与头像） */}
-      <header className="relative z-40 flex flex-wrap min-h-14 items-center justify-between gap-2 border-b border-[#22304D] bg-[#080D18] px-3 py-2 md:min-h-16 md:px-6 lg:px-8">
+      <header className="relative z-40 flex flex-wrap min-h-14 items-center justify-between gap-2 border-b border-[#E2E8F0] bg-[#FFFFFF] px-3 py-2 md:min-h-16 md:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-lg font-black text-white">K</span>
           <div>
