@@ -6,6 +6,7 @@ import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generati
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC, type EvaLlmPublicModel } from "@/lib/eva-public-catalog";
 import { modelLimit } from "@/lib/model-limits";
+import { validateSeedance26 } from "@/lib/seedance26-preset";
 import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Markdown from "@/components/Markdown";
@@ -18,7 +19,7 @@ import {
 
 // 语言页 V2.0：ChatGPT 式多模型对话工作台。业务逻辑不变（原 API、
 // 积分冻结结算、Idempotency-Key、SSE/JSON 兼容、账号隔离）。
-type Intent = { owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string };
+type Intent = { owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string; presetId?: string };
 const uncertain = "回复可能不完整，服务端可能已生成并计费，结果待核对，请勿重复发送";
 const PRESETS = [
   { label: "提示词优化", text: "把下面这段视频提示词优化成首尾帧描述，保留主体、服装、场景和运镜：\n" },
@@ -61,6 +62,7 @@ function OwnedLanguage({ user, setUser }: {
   const [editText, setEditText] = useState("");
   const [showBottom, setShowBottom] = useState(false);
   const [copiedAt, setCopiedAt] = useState<string | null>(null);
+  const [presetId, setPresetId] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, Intent>>({});
   const resolved = useRef(new WeakSet<Intent>());
   const checking = useRef(false);
@@ -178,7 +180,7 @@ function OwnedLanguage({ user, setUser }: {
 
   const runChat = useCallback(async (intent: Intent, checkOnly: boolean) => {
     if (resolved.current.has(intent) || intent.owner !== userId || (checkOnly ? checking.current : abortRef.current)) return;
-    const { key, model, text, messages, sessionId } = intent;
+    const { key, model, text, messages, sessionId, presetId: intentPreset } = intent;
     const storageKey = userStorageKey("language-pending-" + sessionId, userId);
     const ac = new AbortController();
     if (checkOnly) checking.current = true;
@@ -207,7 +209,7 @@ function OwnedLanguage({ user, setUser }: {
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({
           model, messages, owner: intent.owner, checkOnly, stream: !checkOnly && supportsFetchStream(),
-          ...(checkOnly ? { lookupMessage: text } : { message: text }),
+          ...(checkOnly ? { lookupMessage: text } : { message: text }), ...(intentPreset ? { presetId: intentPreset } : {}),
         }),
       });
       // readChat handles text/event-stream and JSON replays of completed requests.
@@ -262,7 +264,7 @@ function OwnedLanguage({ user, setUser }: {
     if (original) return runChat(original, true);
     try { requirePaymentCrypto(); } catch { setError(upgradeMessage); return; }
     const messages = [...(baseMsgs ?? msgs), { role: "user" as const, content: text, ts: Date.now() }];
-    const intent = { owner: userId, key: secureUUID(), text, model: modelId, sessionId: active.id, messages };
+    const intent = { owner: userId, key: secureUUID(), text, model: modelId, sessionId: active.id, messages, ...(presetId ? { presetId } : {}) };
     patchSession(active.id, s => ({ ...s, msgs: messages, updatedAt: Date.now(),
       title: s.msgs.length === 0 ? titleFromText(text) : s.title }));
     if (rawText === undefined) setInput("");
@@ -369,6 +371,8 @@ function OwnedLanguage({ user, setUser }: {
       {original && (!busy || error === uncertain) && <p role="status" className="mb-2 text-sm text-[#9FC7FF]">
         {error !== uncertain && uncertain + "。"}<button type="button" className="underline" onClick={() => void runChat(original, true)}>核查原请求</button>
       </p>}
+      {presetId && msgs.length > 0 && <p className="mb-2 flex items-center gap-2 text-xs text-[#9FC7FF]">预设：{presetId === "seedance26-lock15" ? "Seedance 2.6 15秒锁脸" : "Seedance 2.6 通用七段式"}
+        <button type="button" onClick={() => setPresetId(null)} className="min-h-11 px-2 underline">取消</button></p>}
       <div className="rounded-[24px] border border-[#334764] bg-[#152237] p-2 shadow-lg transition focus-within:border-[#9FC7FF]">
         <textarea ref={inputRef} value={input} maxLength={4000} rows={1}
           onChange={(e) => setInput(e.target.value)}
@@ -428,8 +432,18 @@ function OwnedLanguage({ user, setUser }: {
           <h1 className="lang-msg mb-6 text-center text-3xl font-bold">今天想创作什么？</h1>
           <div className="w-full max-w-[800px]">{composer}</div>
           <div className="mt-4 flex flex-wrap justify-center gap-2">{PRESETS.map((p) => (
-            <button key={p.label} type="button" onClick={() => { setInput(p.text); inputRef.current?.focus(); }}
-              className="min-h-11 rounded-full border border-[#334764] bg-[#152237] px-4 text-sm transition hover:border-[#9FC7FF] active:scale-95">{p.label}</button>))}</div>
+            <button key={p.label} type="button" onClick={() => { setInput(p.text); setPresetId(null); inputRef.current?.focus(); }}
+              className="min-h-11 rounded-full border border-[#334764] bg-[#152237] px-4 text-sm transition hover:border-[#9FC7FF] active:scale-95">{p.label}</button>))}
+            <button type="button" aria-pressed={!!presetId}
+              onClick={() => { setPresetId("seedance26-general"); setInput("创意：\n时长/画幅（默认10秒 9:16）：\n参考素材（可选，如 @图片1 女主脸）：\n"); inputRef.current?.focus(); }}
+              className={`min-h-11 rounded-full border px-4 text-sm transition active:scale-95 ${presetId ? "border-[#9FC7FF] bg-[#9FC7FF]/15" : "border-[#334764] bg-[#152237] hover:border-[#9FC7FF]"}`}>Seedance 2.6 提示词</button></div>
+          {presetId && <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-sm">
+            {[["seedance26-general", "通用七段式"], ["seedance26-lock15", "15秒锁脸"]].map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={presetId === id} onClick={() => setPresetId(id)}
+                className={`min-h-11 rounded-full px-4 transition active:scale-95 ${presetId === id ? "bg-[#9FC7FF] font-semibold text-[#0B1321]" : "bg-white/5 text-[#9FACBF]"}`}>{label}</button>))}
+            <button type="button" onClick={() => setPresetId(null)} className="min-h-11 px-2 text-[#9FACBF]">取消预设</button>
+            <span className="w-full text-center text-xs text-[#9FACBF]">产出适配 Seedance 2.6（4–30秒）；仅生成提示词，锁脸效果取决于参考素材与视频模型；套用预设免费，发送按所选语言模型计费。</span>
+          </div>}
           {error && <p className="mt-4 max-w-[800px] rounded-xl bg-red-400/10 px-4 py-2 text-sm text-red-200">{error}</p>}
           {notice && <p className="mt-4 max-w-[800px] rounded-xl bg-[#9FC7FF]/10 px-4 py-2 text-sm">{notice}</p>}
         </div>
@@ -464,6 +478,9 @@ function OwnedLanguage({ user, setUser }: {
               <div key={i} className="lang-msg mb-6">
                 <p className="mb-1 text-xs text-[#9FACBF]">{m.model ?? "助手"}</p>
                 <Markdown text={m.content} />
+                {presetId && (validateSeedance26(m.content).length === 0
+                  ? <p className="mt-1 text-xs text-emerald-300">七段格式校验通过 · 适配 Seedance 2.6</p>
+                  : <p className="mt-1 text-xs text-[#FFD166]">格式待修正：{validateSeedance26(m.content).join("、")}（不会自动重生成，避免重复扣费）</p>)}
                 <div className="mt-2 flex flex-wrap gap-1">
                   <button type="button" onClick={() => void copyMessage(m.content, `a${i}`)}
                     className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `a${i}` ? "已复制" : "复制回复"}</button>
