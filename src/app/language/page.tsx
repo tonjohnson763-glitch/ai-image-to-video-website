@@ -6,7 +6,6 @@ import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generati
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EVA_LLM_PUBLIC, type EvaLlmPublicModel } from "@/lib/eva-public-catalog";
 import { modelLimit } from "@/lib/model-limits";
-import { validatePreset, PRESET_SPECS, PRESET_ASPECTS } from "@/lib/seedance26-preset";
 import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Markdown from "@/components/Markdown";
@@ -19,8 +18,7 @@ import {
 
 // 语言页 V2.0：ChatGPT 式多模型对话工作台。业务逻辑不变（原 API、
 // 积分冻结结算、Idempotency-Key、SSE/JSON 兼容、账号隔离）。
-const PRESET_LABELS: Record<string,string> = {"seedance26-general":"Seedance 2.6 通用七段式","seedance26-lock15":"Seedance 2.6 15秒锁脸","happywan-general":"HappyWan 通用提示词","kling45-general":"Kling 4.5 通用提示词"};
-type Intent = { owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string; presetId?: string };
+type Intent = { owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string };
 const uncertain = "回复可能不完整，服务端可能已生成并计费，结果待核对，请勿重复发送";
 const PRESETS = [
   { label: "提示词优化", text: "把下面这段视频提示词优化成首尾帧描述，保留主体、服装、场景和运镜：\n" },
@@ -63,11 +61,6 @@ function OwnedLanguage({ user, setUser }: {
   const [editText, setEditText] = useState("");
   const [showBottom, setShowBottom] = useState(false);
   const [copiedAt, setCopiedAt] = useState<string | null>(null);
-  const [presetId, setPresetId] = useState<string | null>(null);
-  const [specDur, setSpecDur] = useState(10);
-  const [specAspect, setSpecAspect] = useState("9:16");
-  const [specRes, setSpecRes] = useState("720P");
-  const [msgPreset, setMsgPreset] = useState<Record<number,string>>({});
   const [pending, setPending] = useState<Record<string, Intent>>({});
   const resolved = useRef(new WeakSet<Intent>());
   const checking = useRef(false);
@@ -183,17 +176,9 @@ function OwnedLanguage({ user, setUser }: {
     if (await copyText(text)) { setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); }
   }
 
-  function pickPreset(id: string | null) {
-    if (!id) { setPresetId(null); return; }
-    const spec = PRESET_SPECS[id as keyof typeof PRESET_SPECS];
-    // 护草稿：保留已填创意，切换只换专属模板
-    const creative = input.match(/创意：([^\n]*)/)?.[1]?.trim() || (!input.includes("创意：") ? input.trim() : "");
-    setPresetId(id); setSpecDur(spec.defDur); setSpecRes(spec.defRes);
-    setInput(creative);
-  }
   const runChat = useCallback(async (intent: Intent, checkOnly: boolean) => {
     if (resolved.current.has(intent) || intent.owner !== userId || (checkOnly ? checking.current : abortRef.current)) return;
-    const { key, model, text, messages, sessionId, presetId: intentPreset } = intent;
+    const { key, model, text, messages, sessionId } = intent;
     const storageKey = userStorageKey("language-pending-" + sessionId, userId);
     const ac = new AbortController();
     if (checkOnly) checking.current = true;
@@ -222,7 +207,7 @@ function OwnedLanguage({ user, setUser }: {
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({
           model, messages, owner: intent.owner, checkOnly, stream: !checkOnly && supportsFetchStream(),
-          ...(checkOnly ? { lookupMessage: text } : { message: text }), ...(intentPreset ? { presetId: intentPreset } : {}),
+          ...(checkOnly ? { lookupMessage: text } : { message: text }),
         }),
       });
       // readChat handles text/event-stream and JSON replays of completed requests.
@@ -277,9 +262,8 @@ function OwnedLanguage({ user, setUser }: {
     if (original) return runChat(original, true);
     try { requirePaymentCrypto(); } catch { setError(upgradeMessage); return; }
     const messages = [...(baseMsgs ?? msgs), { role: "user" as const, content: text, ts: Date.now() }];
-    const sendText = presetId ? `目标视频模型：${PRESET_SPECS[presetId as keyof typeof PRESET_SPECS].model}；规格：${specDur}秒、${specAspect}、${specRes}。\n${text}` : text;
-    const intent = { owner: userId, key: secureUUID(), text: sendText, model: modelId, sessionId: active.id, messages, ...(presetId ? { presetId } : {}) };
-    if (presetId) setMsgPreset((prev) => ({ ...prev, [messages.length]: presetId }));
+    const sendText = text;
+    const intent = { owner: userId, key: secureUUID(), text: sendText, model: modelId, sessionId: active.id, messages };
     patchSession(active.id, s => ({ ...s, msgs: messages, updatedAt: Date.now(),
       title: s.msgs.length === 0 ? titleFromText(text) : s.title }));
     if (rawText === undefined) setInput("");
@@ -386,34 +370,6 @@ function OwnedLanguage({ user, setUser }: {
       {original && (!busy || error === uncertain) && <p role="status" className="mb-2 text-sm text-[#9FC7FF]">
         {error !== uncertain && uncertain + "。"}<button type="button" className="underline" onClick={() => void runChat(original, true)}>核查原请求</button>
       </p>}
-      {presetId && (() => { const spec = PRESET_SPECS[presetId as keyof typeof PRESET_SPECS]; return (
-      <div className="mb-2 rounded-2xl border border-[#334764] bg-[#101D31] p-3" role="group" aria-label="视频模型规格">
-        <p className="text-sm font-semibold text-[#9FC7FF]">✓ {spec.model} · {specDur}秒 · {specAspect} · {specRes}</p>
-        <p className="mt-1 text-xs text-[#B4C4DC]">填创意后点「生成提示词」，产出适配 {spec.model} 的七段提示词。套用免费，生成按语言模型计费。</p>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-          {[["seedance26-general","SD2.6通用"],["seedance26-lock15","SD2.6锁脸"],["happywan-general","HappyWan"],["kling45-general","Kling 4.5"]].map(([id,label])=>(
-            <button key={id} type="button" aria-pressed={presetId===id} onClick={()=>pickPreset(id)}
-              className={`min-h-11 rounded-full px-3 transition active:scale-95 ${presetId===id?"bg-[#9FC7FF] font-semibold text-[#0B1321]":"bg-white/5 text-[#9FACBF]"}`}>{label}</button>))}
-          <button type="button" onClick={()=>pickPreset(null)} className="min-h-11 px-2 text-[#9FACBF] underline">退出预设</button>
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-[#9FACBF]">时长</span>
-          {[5,10,15,30].filter(d=>d>=spec.min&&d<=spec.max).map(d=>(
-            <button key={d} type="button" aria-pressed={specDur===d} onClick={()=>setSpecDur(d)}
-              className={`min-h-11 rounded-full px-3 ${specDur===d?"bg-[#9FC7FF] font-semibold text-[#0B1321]":"bg-white/5 text-[#9FACBF]"}`}>{d}秒</button>))}
-          <input type="number" aria-label="时长秒" min={spec.min} max={spec.max} value={specDur} disabled={spec.min===spec.max}
-            onChange={(e)=>setSpecDur(Math.min(spec.max,Math.max(spec.min,Number(e.target.value)||spec.defDur)))}
-            className="min-h-11 w-20 rounded-full border border-[#334764] bg-[#0B1526] px-3 text-base text-[#EFF4FF]" />
-          <span className="text-[#9FACBF]">画幅</span>
-          {PRESET_ASPECTS.map(a=>(
-            <button key={a} type="button" aria-pressed={specAspect===a} onClick={()=>setSpecAspect(a)}
-              className={`min-h-11 rounded-full px-3 ${specAspect===a?"bg-[#9FC7FF] font-semibold text-[#0B1321]":"bg-white/5 text-[#9FACBF]"}`}>{a}</button>))}
-          <span className="text-[#9FACBF]">分辨率</span>
-          {spec.resolutions.map(r=>(
-            <button key={r} type="button" aria-pressed={specRes===r} onClick={()=>setSpecRes(r)}
-              className={`min-h-11 rounded-full px-3 ${specRes===r?"bg-[#9FC7FF] font-semibold text-[#0B1321]":"bg-white/5 text-[#9FACBF]"}`}>{r}</button>))}
-        </div>
-      </div>); })()}
       <div className="rounded-[24px] border border-[#334764] bg-[#152237] p-2 shadow-lg transition focus-within:border-[#9FC7FF]">
         <textarea ref={inputRef} value={input} maxLength={4000} rows={1}
           onChange={(e) => setInput(e.target.value)}
@@ -439,8 +395,8 @@ function OwnedLanguage({ user, setUser }: {
           {busy
             ? <button type="button" onClick={() => abortRef.current?.abort()} aria-label="停止接收"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-400/90 text-sm font-bold text-white transition active:scale-95">■</button>
-            : <button type="button" onClick={() => void send()} disabled={!input.trim()} aria-label={presetId ? "生成提示词" : "发送"}
-                className={`flex h-11 shrink-0 items-center justify-center rounded-full bg-[#9FC7FF] font-bold text-[#0B1321] transition hover:brightness-110 active:scale-95 disabled:opacity-30 ${presetId ? "px-4 text-sm" : "w-11 text-lg"}`}>{presetId ? "生成提示词" : "↑"}</button>}
+            : <button type="button" onClick={() => void send()} disabled={!input.trim()} aria-label="发送"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#9FC7FF] text-lg font-bold text-[#0B1321] transition hover:brightness-110 active:scale-95 disabled:opacity-30">↑</button>}
         </div>
       </div>
       {model && modelLimit(model.id) && <p className="mt-1 px-2 text-xs text-[#9FACBF]/80">模型限制：{modelLimit(model.id)}</p>}
@@ -472,18 +428,9 @@ function OwnedLanguage({ user, setUser }: {
         <div className="language-empty flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-4">
           <div className="my-auto flex w-full flex-col items-center">
           <h1 className="lang-msg mb-6 text-center text-3xl font-bold">今天想创作什么？</h1>
-          <div className="mb-4 grid w-full max-w-[800px] grid-cols-1 gap-3 sm:grid-cols-3" role="radiogroup" aria-label="视频模型预设">
-            {(["seedance26-general","happywan-general","kling45-general"] as const).map((id)=>{ const spec=PRESET_SPECS[id]; const on=presetId===id||(id==="seedance26-general"&&presetId==="seedance26-lock15"); return (
-            <button key={id} type="button" role="radio" aria-checked={on} onClick={()=>pickPreset(id)}
-              className={`min-h-[88px] rounded-[14px] border p-3 text-left transition active:scale-[0.98] ${on?"border-[#9FC7FF] bg-[#183459]":"border-[#6984A8]/60 bg-[#152237] hover:bg-[#1C304B]"}`}>
-              <span className="block text-base font-semibold">{on?"✓ ":""}{spec.model} 提示词</span>
-              <span className="mt-1 block text-[13px] text-[#B4C4DC]">{spec.use}</span>
-              <span className="mt-1 block text-[13px] text-[#9FACBF]">{spec.min}–{spec.max}秒 · {spec.resolutions.join("/")}</span>
-            </button>); })}
-          </div>
           <div className="w-full max-w-[800px]">{composer}</div>
           <div className="mt-4 flex flex-wrap justify-center gap-2">{PRESETS.map((p) => (
-            <button key={p.label} type="button" onClick={() => { setPresetId(null); }}
+            <button key={p.label} type="button" onClick={() => inputRef.current?.focus()}
               className="min-h-11 rounded-full border border-[#334764] bg-[#152237] px-4 text-sm transition hover:border-[#9FC7FF] active:scale-95">{p.label}</button>))}</div>
           {error && <p className="mt-4 max-w-[800px] rounded-xl bg-red-400/10 px-4 py-2 text-sm text-red-200">{error}</p>}
           {notice && <p className="mt-4 max-w-[800px] rounded-xl bg-[#9FC7FF]/10 px-4 py-2 text-sm">{notice}</p>}
@@ -520,10 +467,6 @@ function OwnedLanguage({ user, setUser }: {
               <div key={i} className="lang-msg mb-6">
                 <p className="mb-1 text-xs text-[#9FACBF]">{m.model ?? "助手"}</p>
                 <Markdown text={m.content} />
-                {(msgPreset[i] ?? presetId) && (() => { const pid = (msgPreset[i] ?? presetId)!; const errs = validatePreset(pid, m.content);
-                  return errs.length === 0
-                  ? <p className="mt-1 text-xs text-emerald-300">✓ 校验通过 · 适配 {PRESET_SPECS[pid as keyof typeof PRESET_SPECS].model}</p>
-                  : <p className="mt-1 text-xs text-[#FFD166]">格式待修正：{errs.join("、")}（可编辑后免费重校验，不会自动重生成）</p>; })()}
                 <div className="mt-2 flex flex-wrap gap-1">
                   <button type="button" onClick={() => void copyMessage(m.content, `a${i}`)}
                     className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">{copiedAt === `a${i}` ? "已复制" : "复制回复"}</button>
@@ -531,7 +474,7 @@ function OwnedLanguage({ user, setUser }: {
                     className="min-h-11 rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5 disabled:opacity-40">重新生成</button>
                   <a href={`/image?prompt=${encodeURIComponent(m.content.slice(0, 5000))}`}
                     className="flex min-h-11 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到图片页</a>
-                  <a href={`/?prompt=${encodeURIComponent(m.content.slice(0, 5000))}${(msgPreset[i] ?? presetId) ? `&presetModel=${encodeURIComponent(PRESET_SPECS[(msgPreset[i] ?? presetId) as keyof typeof PRESET_SPECS].model)}&duration=${specDur}&aspect=${encodeURIComponent(specAspect)}&resolution=${specRes}` : ""}`}
+                  <a href={`/?prompt=${encodeURIComponent(m.content.slice(0, 5000))}`}
                     className="flex min-h-11 items-center rounded-full px-3 text-xs text-[#9FACBF] hover:bg-white/5">发送到视频页</a>
                 </div>
               </div>
