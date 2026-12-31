@@ -1,7 +1,7 @@
 // Public EVA language/image catalog: sale credits only (cost x1.8,
 // 10 credits per unit, ceil to 0.1 credit, min 0.1). No purchase
 // price, margin or secret state. Regenerated 2026-12-28 after EVA
-// price recheck: all 39 language + 27 image models price-known.
+// price recheck: all 44 language + 27 image models price-known (5 added 2026-12-31).
 export interface EvaLlmPublicModel{id:string;name:string;family:string;priceKnown:boolean;inputCreditsPerM:number|null;outputCreditsPerM:number|null;creditsPerCall:number|null;available?:boolean}
 export interface EvaImagePublicModel{id:string;name:string;family:string;priceKnown:boolean;creditsPerImage:number|null;available?:boolean}
 export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
@@ -44,6 +44,11 @@ export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
  {id:"eva-llm-gpt-6.1-sol-ultrafast",name:"gpt-6.1-sol-ultrafast",family:"gpt",priceKnown:true,inputCreditsPerM:10.1,outputCreditsPerM:50.4,creditsPerCall:null,available:true},
  {id:"eva-llm-gpt-6.2-astra-ultrafast",name:"gpt-6.2-astra-ultrafast",family:"gpt",priceKnown:true,inputCreditsPerM:40.4,outputCreditsPerM:201.6,creditsPerCall:null,available:true},
  {id:"eva-llm-doubao-seed-2-1-lite-260915",name:"doubao-seed-2-1-lite-260915",family:"doubao",priceKnown:true,inputCreditsPerM:9.8,outputCreditsPerM:32.9,creditsPerCall:null,available:true},
+ {id:"eva-llm-deepseek-v4.1-flash",name:"DeepSeek V4.1 Flash",family:"deepseek",priceKnown:true,inputCreditsPerM:11.6,outputCreditsPerM:45.8,creditsPerCall:null,available:true},
+ {id:"eva-llm-deepseek-v4.1-flash-1214",name:"DeepSeek V4.1 Flash · 1214",family:"deepseek",priceKnown:true,inputCreditsPerM:11.6,outputCreditsPerM:45.8,creditsPerCall:null,available:true},
+ {id:"eva-llm-glm-5.4",name:"GLM-5.4",family:"glm",priceKnown:true,inputCreditsPerM:45.8,outputCreditsPerM:160.1,creditsPerCall:null,available:true},
+ {id:"eva-llm-kimi-k3.2-flash",name:"Kimi K3.2 Flash",family:"kimi",priceKnown:true,inputCreditsPerM:11.6,outputCreditsPerM:45.8,creditsPerCall:null,available:true},
+ {id:"eva-llm-minimax-m4",name:"MiniMax M4",family:"minimax",priceKnown:true,inputCreditsPerM:28.7,outputCreditsPerM:114.3,creditsPerCall:null,available:true},
 ];
 export const EVA_IMAGE_PUBLIC: EvaImagePublicModel[] = [
  {id:"eva-img-seedream-5.0-pro",name:"seedream-5.0-pro",family:"seedream",priceKnown:true,creditsPerImage:0.3,available:true},

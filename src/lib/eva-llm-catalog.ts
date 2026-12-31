@@ -1,4 +1,8 @@
-// EVA 语言大模型(39)+生图(27)目录，2026-12-28 重查 EVA 官网
+// EVA 语言大模型(44)+生图(27)目录，2026-12-28 重查 EVA 官网；
+// 2026-12-31 新增 5 条语言模型(Jordan 批准)：deepseek-v4.1-flash、
+// deepseek-v4.1-flash-1214、glm-5.4、kimi-k3.2-flash、minimax-m4，
+// billing_expr 系数×7.3 核价(与同系旧版及 EVA 后台真测扣费吻合)；
+// deepseek 两条忙时双倍，按 stable 先例以忙时价 0.64/2.54 定价。
 // 定价接口(www.eveapis.com/api/pricing)补齐全部价格：billing_expr
 // 系数×7.3=人民币价（与官网页面标注一致，如 gpt-6.3-astra 输入
 // ¥1.68/输出 ¥8.4 每百万）。售价=进货×1.8，单次最低 0.1 积分。
@@ -44,6 +48,11 @@ export const EVA_LLM_CATALOG: EvaLlmModel[] = [
  {id:"eva-llm-gpt-6.1-sol-ultrafast",upstream:"gpt-6.1-sol-ultrafast",name:"gpt-6.1-sol-ultrafast",family:"gpt",priceText:"输入¥0.56/百万·输出¥2.8/百万",inputYuanPerM:0.56,outputYuanPerM:2.8,yuanPerCall:null},
  {id:"eva-llm-gpt-6.2-astra-ultrafast",upstream:"gpt-6.2-astra-ultrafast",name:"gpt-6.2-astra-ultrafast",family:"gpt",priceText:"输入¥2.24/百万·输出¥11.2/百万",inputYuanPerM:2.24,outputYuanPerM:11.2,yuanPerCall:null},
  {id:"eva-llm-doubao-seed-2-1-lite-260915",upstream:"doubao-seed-2-1-lite-260915",name:"doubao-seed-2-1-lite-260915",family:"doubao",priceText:"输入¥0.54/百万·输出¥1.8225/百万",inputYuanPerM:0.54,outputYuanPerM:1.8225,yuanPerCall:null},
+ {id:"eva-llm-deepseek-v4.1-flash",upstream:"deepseek-v4.1-flash",name:"DeepSeek V4.1 Flash",family:"deepseek",priceText:"输入¥0.64/百万·输出¥2.54/百万",inputYuanPerM:0.64,outputYuanPerM:2.54,yuanPerCall:null},
+ {id:"eva-llm-deepseek-v4.1-flash-1214",upstream:"deepseek-v4.1-flash-1214",name:"DeepSeek V4.1 Flash · 1214",family:"deepseek",priceText:"输入¥0.64/百万·输出¥2.54/百万",inputYuanPerM:0.64,outputYuanPerM:2.54,yuanPerCall:null},
+ {id:"eva-llm-glm-5.4",upstream:"glm-5.4",name:"GLM-5.4",family:"glm",priceText:"输入¥2.54/百万·输出¥8.89/百万",inputYuanPerM:2.54,outputYuanPerM:8.89,yuanPerCall:null},
+ {id:"eva-llm-kimi-k3.2-flash",upstream:"kimi-k3.2-flash",name:"Kimi K3.2 Flash",family:"kimi",priceText:"输入¥0.64/百万·输出¥2.54/百万",inputYuanPerM:0.64,outputYuanPerM:2.54,yuanPerCall:null},
+ {id:"eva-llm-minimax-m4",upstream:"minimax-m4",name:"MiniMax M4",family:"minimax",priceText:"输入¥1.59/百万·输出¥6.35/百万",inputYuanPerM:1.59,outputYuanPerM:6.35,yuanPerCall:null},
 ];
 export const EVA_IMAGE_CATALOG: EvaImageModel[] = [
  {id:"eva-img-seedream-5.0-pro",upstream:"seedream-5.0-pro",name:"seedream-5.0-pro",family:"seedream",priceText:"¥0.0154/张起",yuanPerImage:0.0154},
