@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
         { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
         // 按源隔离 agent cluster，防同站子域与本站共享进程。
         { key: "Origin-Agent-Cluster", value: "?1" },
+        // 基础 CSP：只锁嵌入/base/插件，不限制脚本/样式/媒体，避免误伤 Turnstile 与媒体 CDN。
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
       ],
     }];
   },
