@@ -32,7 +32,7 @@ const ALIASES: [RegExp, string][] = [
 export function cleanDisplayName(name: string): string {
   let out = name;
   for (const [re, rep] of ALIASES) out = out.replace(re, rep);
-  return out.replace(/\s{2,}/g, " ").replace(/档位(\s*档位)+/g, "档位").trim();
+  return out.replace(/\s{2,}/g, " ").replace(/档位(?:\s*(?:·\s*)?档位)+/g, "档位").trim();
 }
 export function cleanDesc(desc: string): string {
   return desc
