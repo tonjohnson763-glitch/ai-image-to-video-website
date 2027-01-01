@@ -54,19 +54,28 @@ async function ensureSyncTable(db: NonNullable<Awaited<ReturnType<typeof getDb>>
   }
 }
 
-export async function syncHotPromptsIfStale(force = false): Promise<HotSyncResult> {
+export async function syncHotPromptsIfStale(
+  force = false,
+  defer?: (task: () => Promise<void>) => void,
+): Promise<HotSyncResult> {
   const result: HotSyncResult = { synced: false, total: 0, added: 0, blocked: 0, lastSyncAt: null };
   try {
     const db = await getDb();
     if (!db) return result;
-    await ensureSyncTable(db);
+    if (!defer) await ensureSyncTable(db);
     const state = await db
       .prepare("SELECT last_sync_at, total FROM hot_prompts_sync WHERE id = 1")
-      .first<{ last_sync_at: string | null; total: number }>();
+      .first<{ last_sync_at: string | null; total: number }>().catch(() => null);
     result.lastSyncAt = state?.last_sync_at ?? null;
     result.total = state?.total ?? 0;
     const last = state?.last_sync_at ? Date.parse(state.last_sync_at) : 0;
     if (!force && last && Date.now() - last < SYNC_INTERVAL_MS) return result;
+
+    if (defer) {
+      // Recheck freshness in case another request already finished syncing.
+      defer(async () => { await syncHotPromptsIfStale(); });
+      return result;
+    }
 
     const res = await fetch(SOURCE_URL, {
       headers: { "user-agent": "keylife.cyou hot-prompts sync" },
