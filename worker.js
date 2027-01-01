@@ -6,6 +6,7 @@ import { processJob, timeout } from "./src/lib/paid";
 import { reconcileCalls } from "./src/lib/eva-settlement";
 import { processEvaImageJob, recoverImages } from "./src/lib/eva-image-job";
 import { storageFromEnv } from "./src/lib/storage";
+import { adminOriginAllowed } from "./src/lib/admin-origin";
 // B2 default store; bound R2 VIDEOS overrides when present.
 function withStorage(env) {
   const VIDEOS = storageFromEnv(env);
@@ -20,7 +21,7 @@ const worker = {
     if (
       url.pathname === "/api/admin" &&
       request.method === "POST" &&
-      request.headers.get("origin") !== url.origin
+      !adminOriginAllowed(url.host, request.headers.get("origin"))
     )
       return Response.json(
         { error: "来源校验失败" },
