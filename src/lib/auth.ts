@@ -248,6 +248,21 @@ async function rateClear(key: string): Promise<void> {
   await db.prepare("DELETE FROM auth_rate_limits WHERE key=?").bind(key).run().catch(() => {});
 }
 
+export const LOGIN_TURNSTILE_AFTER_FAILURES = 3;
+
+/** Recent failed logins for this ip+email pair (15-min window). */
+export async function loginFailureCount(ip: string, email: string): Promise<number> {
+  const db = await getDb();
+  if (!db) return 0;
+  await ensureAuthSchema();
+  const { pair } = await loginKeys(ip, email);
+  const row = await db.prepare(
+    "SELECT fail_count,window_start,blocked_until FROM auth_rate_limits WHERE key=?",
+  ).bind(pair).first<RateRow>().catch(() => null);
+  if (!row || Date.now() - Date.parse(row.window_start) >= 15 * 60_000) return 0;
+  return row.fail_count;
+}
+
 const LOGIN_THRESHOLDS = [
   { count: 5, blockSec: 30 },
   { count: 8, blockSec: 5 * 60 },

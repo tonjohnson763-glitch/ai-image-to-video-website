@@ -14,6 +14,9 @@ try {
     [360, 800],
     [390, 844],
     [430, 932],
+    [768, 1024],
+    [1024, 768],
+    [1180, 820],
   ]) {
     const page = await browser.newPage({
       viewport: { width, height },

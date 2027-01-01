@@ -3,6 +3,7 @@ import { privateApi } from "@/lib/private-api";
 import { NextRequest, NextResponse } from "next/server";
 import {
   clientIp, createSession, isValidEmail, loginUser, normalizeEmail,
+  LOGIN_TURNSTILE_AFTER_FAILURES, loginFailureCount,
   sessionCookieHeader, verifyTurnstile,
 } from "@/lib/auth";
 
@@ -16,12 +17,19 @@ async function handlePOST(req: NextRequest) {
     if (!isValidEmail(email) || !password) {
       return NextResponse.json({ error: "邮箱或密码错误" }, { status: 401 });
     }
-    if (!(await verifyTurnstile(req, body.turnstileToken))) {
-      return NextResponse.json({ error: "人机验证未通过，请重试" }, { status: 400 });
+    // 无感优先：正常登录不验，失败多次后才要求人机验证（注册仍必验）。
+    const ip = clientIp(req);
+    if (await loginFailureCount(ip, email) >= LOGIN_TURNSTILE_AFTER_FAILURES
+      && !(await verifyTurnstile(req, body.turnstileToken))) {
+      return NextResponse.json(
+        { error: "人机验证未通过，请重试", turnstileRequired: true }, { status: 400 });
     }
-    const result = await loginUser(email, password, clientIp(req));
+    const result = await loginUser(email, password, ip);
     if ("error" in result) {
-      const res = NextResponse.json({ error: result.error }, { status: result.status });
+      const turnstileRequired =
+        await loginFailureCount(ip, email) >= LOGIN_TURNSTILE_AFTER_FAILURES;
+      const res = NextResponse.json(
+        { error: result.error, turnstileRequired }, { status: result.status });
       if (result.retryAfterSec) res.headers.set("Retry-After", String(result.retryAfterSec));
       return res;
     }

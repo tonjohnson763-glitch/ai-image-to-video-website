@@ -38,3 +38,27 @@ test("审核归一化防全角/零宽/分隔符绕过", () => {
   assert.match(mod, /normalize\("NFKC"\)/);
   assert.match(mod, /\\u200b-\\u200d\\ufeff/);
 });
+
+test("Turnstile tablet: flexible size, auto-retry with error code, centered host", () => {
+  const bar = read("src/components/AuthBar.tsx");
+  assert.match(bar, /size: compact \? "compact" : "flexible"/);
+  assert.match(bar, /autoRetries < 2/);
+  assert.match(bar, /错误码/);
+  assert.match(bar, /min-h-\[65px\][^"]*justify-center/);
+  const inspect = read("tests/inspect-browser.mjs");
+  assert.match(inspect, /\[768, 1024\]/);
+  assert.match(inspect, /\[1024, 768\]/);
+  assert.match(inspect, /\[1180, 820\]/);
+});
+
+test("Turnstile mode: register always, login only after repeated failures", () => {
+  const login = read("src/app/api/auth/login/route.ts");
+  assert.match(login, /loginFailureCount\(ip, email\) >= LOGIN_TURNSTILE_AFTER_FAILURES/);
+  assert.match(login, /turnstileRequired/);
+  const auth = read("src/lib/auth.ts");
+  assert.match(auth, /LOGIN_TURNSTILE_AFTER_FAILURES = 3/);
+  const bar = read("src/components/AuthBar.tsx");
+  assert.match(bar, /needVerification = tab !== "login" \|\| loginChallenge/);
+  assert.match(bar, /appearance: "interaction-only"/);
+  assert.match(read("src/app/api/auth/register/route.ts"), /verifyTurnstile/);
+});

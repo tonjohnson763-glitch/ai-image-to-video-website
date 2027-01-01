@@ -54,6 +54,7 @@ export default function AuthBar({
   const [siteKey, setSiteKey] = useState<string | null>();
   const [verificationError, setVerificationError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [loginChallenge, setLoginChallenge] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<HTMLDivElement>(null);
   const authRevision = useRef(0);
@@ -123,11 +124,15 @@ export default function AuthBar({
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [open, siteKey, attempt]);
 
+  const needVerification = tab !== "login" || loginChallenge;
+
   useEffect(() => {
-    if (!open || !siteKey || !turnstileRef.current) return;
+    if (!open || !needVerification || !siteKey || !turnstileRef.current) return;
     const host = turnstileRef.current;
     let active = true;
     let generation = 0;
+    let autoRetries = 0;
+    let retryTimer: number | undefined;
     let compact = host.clientWidth < 300;
     const destroy = () => {
       generation++;
@@ -150,13 +155,31 @@ export default function AuthBar({
         if (!window.turnstile) throw Error("script");
         widgetId.current = window.turnstile.render(host, {
           sitekey: siteKey,
-          size: compact ? "compact" : "normal",
+          size: compact ? "compact" : "flexible",
+          appearance: "interaction-only",
           callback: (t: string) => {
             if (current === generation) { setVerificationError(""); setTurnstileToken(t); }
           },
           "expired-callback": () => fail("验证已过期"),
           "timeout-callback": () => fail("验证超时"),
-          "error-callback": () => fail(verificationFailure),
+          "error-callback": (code?: string) => {
+            if (current !== generation) return;
+            // Tablet / in-app browsers often fail the first challenge load
+            // (network to challenges.cloudflare.com). Retry twice before
+            // giving up, and surface the error code for diagnosis.
+            if (autoRetries < 2) {
+              autoRetries++;
+              setTurnstileToken("");
+              setVerificationError("安全验证加载失败，正在自动重试…");
+              retryTimer = window.setTimeout(() => {
+                if (!active) return;
+                destroy();
+                render();
+              }, 1500);
+              return;
+            }
+            fail(code ? verificationFailure + "（错误码 " + code + "）" : verificationFailure);
+          },
         });
       } catch { fail(verificationFailure); }
     };
@@ -203,14 +226,16 @@ export default function AuthBar({
     }
     return () => {
       active = false;
+      clearTimeout(retryTimer);
       detach();
       observer.disconnect();
       destroy();
       setVerificationError("");
     };
-  }, [open, siteKey, attempt]);
+  }, [open, needVerification, siteKey, attempt]);
 
-  const waitingForVerification = siteKey === undefined || Boolean(siteKey && !turnstileToken);
+  const waitingForVerification = needVerification &&
+    (siteKey === undefined || Boolean(siteKey && !turnstileToken));
 
   async function post(path: string, body: Record<string, unknown>) {
     const res = await fetch(path, {
@@ -219,7 +244,7 @@ export default function AuthBar({
       body: JSON.stringify({ ...body, turnstileToken }),
     });
     const data = (await res.json().catch(() => ({}))) as {
-      user?: AuthUserInfo; error?: string; message?: string;
+      user?: AuthUserInfo; error?: string; message?: string; turnstileRequired?: boolean;
     };
     return { res, data };
   }
@@ -241,7 +266,10 @@ export default function AuthBar({
         return;
       }
       const { res, data } = await post("/api/auth/login", { email: email.trim(), password });
-      if (!res.ok || !data.user) { setError(data.error ?? "操作失败，请重试"); return; }
+      if (!res.ok || !data.user) {
+        if (data.turnstileRequired) setLoginChallenge(true);
+        setError(data.error ?? "操作失败，请重试"); return;
+      }
       authRevision.current++;
       setSession("ready");
       onAuthChange(data.user);
@@ -394,7 +422,7 @@ export default function AuthBar({
                   className="mt-1 min-h-11 w-full rounded-xl border border-[#2A5246] bg-[#14332B] p-3 text-base text-[#EAF6F0] outline-none focus:border-[#83E3BF]" />
               </label>
             )}
-            {siteKey && <div ref={turnstileRef} className="mb-4" />}
+            {needVerification && siteKey && <div ref={turnstileRef} className="mb-4 flex min-h-[65px] w-full items-center justify-center overflow-hidden [&_iframe]:max-w-full" />}
             {waitingForVerification && <p role="status" className="mb-2 text-sm text-[#C4DCD2]">
               {verificationError || (siteKey ? "请完成人机验证" : "正在加载验证配置…")}
               <button type="button" className="ml-2 min-h-11 text-[#83E3BF]" onClick={() => {
