@@ -6,7 +6,7 @@ export interface VideoModel {
   credits5s: number; resolutions?: string[]; creditsPerSecond?: number;
   billing?: "second" | "request"; creditsByResolution?: Record<string, number>;
   resolution?: string; creditsPerSecondByResolution?: Record<string, number>;
-  maxDuration: string; audio: boolean; supportsFirstLastFrame?: boolean;
+  maxDuration: string; audio: boolean; supportsFirstLastFrame?: boolean; referenceLimit?: number;
   minDuration: number; maxDurationSec: number; aspects: string[];
   unavailable?: boolean; enabled?: boolean; limit?: string; note?: string;
   demoLabel?: string;

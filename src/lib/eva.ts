@@ -1,4 +1,5 @@
 import { upstreamHttpError } from "./upstream-error";
+import { referenceError } from "./video-references.ts";
 import { firstLastFrameError } from "./first-last-frame.ts";
 // EVA API (api.eveapis.com) adapter — Jordan's key is in the
 // "视频按秒" group (54 models, see eva-catalog.ts). Real calls OFF by
@@ -180,7 +181,7 @@ export function evaDownloadUrl(raw: string): URL {
 export function evaVideoBody(input: { prompt: string; imageBase64: string;
   imageMime: string; imageUrl?: string; lastImageBase64?: string;
   lastImageMime?: string; lastImageUrl?: string; resolution: string;
-  duration: number; aspect?: string }, upstream: string) {
+  duration: number; aspect?: string; extraImageUrls?: readonly string[] }, upstream: string) {
   const image = input.imageUrl
     || `data:${input.imageMime || "image/png"};base64,${input.imageBase64}`;
   const aspect = input.aspect ?? "9:16";
@@ -211,6 +212,19 @@ export function evaVideoBody(input: { prompt: string; imageBase64: string;
     body.first_frame = image;
   }
   if (!/^veo/i.test(upstream)) body.seconds = input.duration;
+  // Offline assembly only until route-specific fields and charges are verified.
+  if (input.extraImageUrls?.length) {
+    const urls = [image, ...input.extraImageUrls];
+    const error = referenceError(upstream, urls.length, Boolean(input.lastImageBase64 || input.lastImageUrl));
+    if (error) throw Error(error);
+    delete body.first_frame;
+    delete body.first_frame_image;
+    if (body.reference_assets) {
+      body.reference_assets = urls.map(url => ({ media_type: "image", url, role: "reference" }));
+    } else {
+      body.reference_images = urls;
+    }
+  }
   // 真首尾帧：双图走 first_frame/last_frame 公网 URL，与参考素材
   // 互斥（上游规则），故移除一切参考图字段只留双帧。
   const last = input.lastImageUrl

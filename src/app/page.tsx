@@ -13,6 +13,8 @@ import { prepareImage, uploadError } from "@/lib/image-upload";
 import { formatLocalTime, IMAGE_ACCEPT, copyText, safeStorage } from "@/lib/browser-compat";
 
 import { VideoFrameGate } from "@/lib/video-frame-gate";
+import { ReferenceImages } from "./ReferenceImages";
+import { trimExtras } from "@/lib/reference-draft";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CAMERA_MOTIONS,
@@ -48,8 +50,6 @@ const TEMPLATE_CARDS = [
 ];
 const REFERENCE_MODES = [
   { name: "全能参考", beta: false, suffix: "", desc: "以参考图主体为准自由生成" },
-  { name: "首尾帧", desc: "以参考图为首帧，结尾稳定收束", beta: false, suffix: "，以参考图为首帧自然过渡，结尾画面稳定收束" },
-  { name: "智能多帧", desc: "多动作节点连贯衔接", beta: false, suffix: "，多个关键动作节点连贯衔接，动作过渡自然不跳帧" },
   { name: "智能编辑", desc: "保持主体构图，只调动作氛围", beta: true, suffix: "，保持主体与构图不变，只按描述调整动作与氛围" },
   { name: "超长视频", desc: "长镜头连贯叙事", beta: true, suffix: "，长镜头连贯叙事，节奏舒缓，画面持续推进" },
   { name: "视频复刻", desc: "复刻动作节奏与运镜", beta: true, suffix: "，复刻参考的动作节奏与运镜方式，主体保持一致" },
@@ -112,6 +112,8 @@ function readHistory(): HistoryItem[] {
 
 export default function Home() {
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [extras, setExtras] = useState<File[]>([]);
+  const [referenceNotice, setReferenceNotice] = useState("");
   const [lastImageFile, setLastImageFile] = useState<File | null>(null);
   const [lastPreview, setLastPreview] = useState<string | null>(null);
   const lastInputRef = useRef<HTMLInputElement>(null);
@@ -153,6 +155,11 @@ export default function Home() {
     return options.find(videoMode.canSubmit) ?? options.find(m => m.billing) ?? options[0];
   }
   function pickModel(m: VideoModel) {
+    const kept = trimExtras(extras, m.referenceLimit ?? 1);
+    if (kept.length < extras.length) {
+      setReferenceNotice("切换模型后已按新上限移除最后 " + (extras.length - kept.length) + " 张参考图");
+      setExtras(kept);
+    }
     setModelId(m.id);
     setResolution(defaultResolution(catalog, m.id));
     setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d)));
@@ -221,7 +228,7 @@ export default function Home() {
   }, [restored, modelId, billingMode, selectedModel, videoMode.snapshot]);
 
   const ready = restored && authResolved && videoMode.snapshot !== undefined;
-  const priced = ready && !!selectedModel && available(selectedModel) && !!videoMode.row(modelId);
+  const priced = extras.length === 0 && ready && !!selectedModel && available(selectedModel) && !!videoMode.row(modelId);
   const unavailableLabel = ready ? videoMode.status(selectedModel) : "配置加载中";
   const selectedEnabled = videoMode.canSubmit(selectedModel);
   const flSupported = Boolean(selectedModel?.supportsFirstLastFrame);
@@ -324,7 +331,7 @@ export default function Home() {
       setBatchLabel("");
       if (userRef.current) {
         frames.current.cancel("first"); frames.current.cancel("last");
-        setImageFile(null); setLastImageFile(null);
+        setExtras([]); setReferenceNotice(""); setImageFile(null); setLastImageFile(null);
         setPreview(null); setLastPreview(null); setPreparing(false);
       }
       setHistory([]);
@@ -561,6 +568,10 @@ export default function Home() {
 
   async function handleGenerate() {
     if (generating || submitting.current || frames.current.busy) return;
+    if (extras.length) {
+      setError("多图收费待确认，请删除额外参考图后提交，未扣积分");
+      return;
+    }
     const paidMode = Boolean(selectedModel) && selectedEnabled;
     if (!paidMode) {
       if (!user) { openAuth("login"); return; }
@@ -663,7 +674,7 @@ export default function Home() {
     : status === "completed" ? "生成完成"
     : status === "unknown" ? "提交异常待核账，积分仍冻结，请勿重复提交"
     : status === "failed" ? "生成失败，确认后积分自动退回；参数已保留，可换模型重试，仍失败请到客服页申诉"
-    : !imageFile ? "请先上传图片" : "已就绪，点生成开始";
+    : extras.length ? "多图仅预览，收费待确认" : !imageFile ? "请先上传图片" : "已就绪，点生成开始";
 
   const batchCost = batchPrice(quote(modelId, duration, resolution), count);
   const totalQuote = priced ? batchCost.total : "—";
@@ -753,6 +764,12 @@ export default function Home() {
           </div>
           {limitText(selectedModel) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#7FA393]">模型限制：{limitText(selectedModel, flSupported)}</p>}
           {selectedModel?.note && <p className="mt-1 text-xs text-[#83E3BF]">{selectedModel.note}</p>}
+          {referenceNotice && <p role="status" className="text-xs text-[#83E3BF]">{referenceNotice}</p>}
+          {imageFile && (selectedModel?.referenceLimit ?? 1) > 1 && (
+            <ReferenceImages files={extras} limit={selectedModel!.referenceLimit!}
+              blocked={Boolean(lastImageFile) || preparing} change={setExtras} notice={setReferenceNotice} />
+          )}
+          {!flSupported && <p className="text-xs text-[#B7D3C7]">当前线路不支持首尾帧。智能多帧暂不支持。</p>}
           {!flSupported && lastImageFile && (
             <div className="flex items-center gap-3 text-xs text-[#83E3BF]" role="status">
               当前不提交尾帧，切回支持的模型会恢复。
@@ -763,7 +780,7 @@ export default function Home() {
             <div className="mt-2 flex flex-wrap items-center gap-2 sm:pl-[68px] text-xs text-[#B7D3C7]">
               <span className="rounded-full bg-emerald-500/15 px-2 py-1 text-emerald-300">支持首尾帧双图输入</span>
               <span>参考图为首帧，再上传尾帧图（与参考素材互斥）</span>
-              <button type="button" onClick={() => lastInputRef.current?.click()} aria-label="上传尾帧图片"
+              <button type="button" disabled={extras.length > 0} onClick={() => lastInputRef.current?.click()} aria-label="上传尾帧图片"
                 className="flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-xl border border-dashed border-[#2A5246] bg-white/5 px-3 py-1.5 text-[#DDEEE5] hover:bg-white/10">
                 {lastPreview ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -783,7 +800,7 @@ export default function Home() {
           {imageFile && (
             <p className="mt-1 pl-[68px] text-xs text-[#B7D3C7]">
               已选参考图：{imageFile.name}{imageDims ? ` · ${imageDims.w}×${imageDims.h}` : ""}{uploadNote ? ` · ${uploadNote}` : ""}
-              <button type="button" onClick={() => { frames.current.cancel("first"); clearTail(); setImageFile(null); setPreview(null); setImageDims(null); setUploadNote(""); if (inputRef.current) inputRef.current.value = ""; }} className="ml-2 min-h-11 text-red-300 hover:underline">{lastImageFile ? "删除参考图及尾帧" : "删除参考图"}</button>
+              <button type="button" onClick={() => { frames.current.cancel("first"); clearTail(); setExtras([]); setReferenceNotice(""); setImageFile(null); setPreview(null); setImageDims(null); setUploadNote(""); if (inputRef.current) inputRef.current.value = ""; }} className="ml-2 min-h-11 text-red-300 hover:underline">{extras.length ? "删除全部参考图" : lastImageFile ? "删除参考图及尾帧" : "删除参考图"}</button>
               {imageDims && ((aspect === "9:16" && imageDims.w > imageDims.h) || (aspect === "16:9" && imageDims.h > imageDims.w)) ? (
                 <span className="text-[#83E3BF]"> · 提醒：图片方向与所选比例不一致，可能裁切</span>
               ) : null}
@@ -1029,7 +1046,7 @@ export default function Home() {
               disabled={generating || preparing || !priced}
               title={selectedEnabled ? "生成视频" : unavailableLabel}
               className={`flex min-h-12 flex-1 shrink-0 items-center justify-center gap-1 rounded-full px-5 text-[15px] font-semibold transition active:scale-[0.98] sm:flex-none ${status === "completed" ? "kl-success" : status === "failed" ? "kl-error" : ""} ${generating ? "cursor-not-allowed bg-[#1E4439] text-[#B7D3C7]" : "bg-[#007F62] text-white hover:bg-[#009B78]"}`}>
-              {preparing ? "处理图片…" : generating ? "生成中…" : selectedEnabled ? `生成视频 · ${totalQuote} 积分${priced ? `（约 ¥${(Number(totalQuote)/10).toFixed(2)}）` : ""}` : `${unavailableLabel} · ${totalQuote} 积分`}
+              {extras.length ? "多图收费待确认，移除额外图片后可生成" : preparing ? "处理图片…" : generating ? "生成中…" : selectedEnabled ? `生成视频 · ${totalQuote} 积分${priced ? `（约 ¥${(Number(totalQuote)/10).toFixed(2)}）` : ""}` : `${unavailableLabel} · ${totalQuote} 积分`}
             </button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#7FA393]">
@@ -1245,7 +1262,7 @@ export default function Home() {
           onClick={() => document.getElementById("prompt-input")?.scrollIntoView({ block: "center" })}>编辑</button>
         <button type="button" onClick={handleGenerate} disabled={generating || preparing || !priced} aria-busy={generating || preparing}
           className={`min-h-12 shrink-0 rounded-xl px-3 text-sm font-semibold ${generating ? "cursor-not-allowed bg-[#1E4439] text-[#B7D3C7]" : "bg-[#007F62] text-white active:scale-[0.98]"}`}>
-          {preparing ? "处理图片…" : generating ? batchLabel || "生成中…" : (
+          {extras.length ? "多图仅预览" : preparing ? "处理图片…" : generating ? batchLabel || "生成中…" : (
             <>{!selectedEnabled ? unavailableLabel : count > 1 ? "生成 " + count + " 条" : "生成"}<span className="block text-xs">共 {totalQuote} 积分</span></>
           )}
         </button>

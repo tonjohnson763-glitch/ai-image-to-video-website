@@ -1,6 +1,7 @@
 import { EVA_CATALOG } from "./eva-catalog";
 import { EVA_REQUEST_CATALOG } from "./eva-request-catalog";
 import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "./eva-llm-catalog";
+import { referenceLimit } from "./video-references.ts";
 import { supportsFirstLastFrame } from "./first-last-frame.ts";
 import { cleanDisplayName } from "./public-model.ts";
 export { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG };
@@ -12,7 +13,7 @@ export interface VideoModel {
   family?: string; resolutions?: string[]; creditsPerSecond?: number;
   billing?: "second" | "request"; creditsByResolution?: Record<string, number>;
   resolution?: string; creditsPerSecondByResolution?: Record<string, number>;
-  maxDuration: string; audio: boolean; supportsFirstLastFrame?: boolean;
+  maxDuration: string; audio: boolean; supportsFirstLastFrame?: boolean; referenceLimit?: number;
   minDuration: number; maxDurationSec: number; aspects: string[]; unavailable?: boolean;
 }
 // Seedance 2.5 (per-request): any whole second 4-30, price per request
@@ -107,6 +108,7 @@ export const EVA_MODELS: VideoModel[] = EVA_CATALOG.map((m) => {
   return {
     id: m.id, name: cleanDisplayName(m.name), family: m.family, provider: "eva" as const, billing: "second" as const,
     desc: `按秒计费 · ${Object.keys(m.rates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""}`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
+    referenceLimit: referenceLimit(m.upstream),
     credits5s: Math.max(0.1, Math.ceil(perSec * 50 - 1e-9) / 10), creditsPerSecond: perSec,
     resolution: res, creditsPerSecondByResolution: byRes,
     resolutions: Object.keys(m.rates),
@@ -123,6 +125,7 @@ export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
   return {
     id: m.id, name: cleanDisplayName(m.name), family: m.family, provider: "eva" as const, billing: "request" as const,
     desc: `按次计费 · ${Object.keys(m.prices).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按条计费时长不加价${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""}`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
+    referenceLimit: referenceLimit(m.upstream),
     credits5s: byRes[res], creditsByResolution: byRes,
     resolution: res, resolutions: Object.keys(m.prices),
     maxDuration: `${m.minDuration}–${m.maxDurationSec} 秒`, audio: false,
