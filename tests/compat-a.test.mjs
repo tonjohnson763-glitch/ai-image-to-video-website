@@ -299,3 +299,54 @@ test("language partial answer survives disconnect and late lookup cannot overwri
   assert.ok(view.nodes.some(p => typeof p.children === "string" && p.children.includes("待核对")));
   assert.equal(calls.filter(c => !c.checkOnly).length,2);
 });
+
+test("language pictures resize, preview, clear on model switch and stay out of persisted requests",async t=>{
+  const disk=new Map(), calls=[];
+  browser(t,{addEventListener(){},removeEventListener(){},localStorage:{
+    getItem:k=>disk.get(k)??null,setItem:(k,v)=>disk.set(k,v),removeItem:k=>disk.delete(k),
+  }});
+  const data="data:image/jpeg;base64,AAAA";
+  const canvas={getContext:()=>({fillRect(){},drawImage(){}}),toDataURL:()=>data};
+  globalThis.Image=class {naturalWidth=4096;naturalHeight=1024;async decode(){}};
+  globalThis.document={visibilityState:"hidden",querySelector:()=>null,createElement:()=>canvas,addEventListener(){},removeEventListener(){}};
+  t.after(()=>{delete globalThis.Image; delete globalThis.document;});
+  const llmModels=["llm-grok-4.7","llm-grok-4.6-test"].map(id=>({id,name:id,available:true,family:"grok"}));
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    if(url.startsWith("/api/mode")) return Response.json({llmModels});
+    if(url==="/api/auth/me") return Response.json({});
+    calls.push(JSON.parse(init.body));
+    return Response.json({text:"ok"});
+  });
+  const render=languageRenderer();
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  render().auth({id:"A"}); render(); await flush();
+  const find=label=>render().nodes.find(p=>p["aria-label"]===label);
+  const file=()=>render().nodes.find(p=>p.type==="file");
+  const choose=async()=>{
+    file().onChange({target:{files:[new File(["x"],"x.png",{type:"image/png"})]}});
+    for(let i=0;i<50 && !find("删除第1张图片");i++) await flush();
+    assert.ok(find("删除第1张图片"));
+  };
+  await choose();
+  assert.deepEqual([canvas.width,canvas.height],[2048,512]);
+  find("删除第1张图片").onClick();
+  assert.ok(!find("删除第1张图片"));
+  await choose();
+  const pick=id=>{
+    find("切换模型").onClick();
+    render().nodes.find(p=>p.children?.[0]?.props?.children?.[0]===id).onClick();
+  };
+  pick(llmModels[1].id);
+  assert.ok(!file());
+  pick(llmModels[0].id);
+  assert.ok(!find("删除第1张图片"));
+  await choose();
+  render().input.onChange({target:{value:"描述图片"}});
+  find("发送").onClick();
+  assert.equal(file().disabled,true);
+  assert.deepEqual(calls[0].images,[data]);
+  assert.ok(![...disk.values()].join("").includes(data));
+  await flush(); render();
+  assert.ok(!find("删除第1张图片"));
+  assert.equal(JSON.parse(disk.get("language-sessions-v2:A"))[0].msgs[0].imageCount,1);
+});

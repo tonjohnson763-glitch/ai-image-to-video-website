@@ -4,11 +4,13 @@
 // image/png and must not be rejected (2026-12-28 MiniMax retest).
 export async function frameMime(file: File): Promise<string | null> {
   if (!file.size || file.size > 10 * 1024 * 1024) return null;
-  const bytes = new Uint8Array(await file.arrayBuffer()),
-    view = new DataView(bytes.buffer);
+  return sniffFrame(new Uint8Array(await file.arrayBuffer()), (w,h) =>
+    w >= 240 && h >= 240 && w <= 8000 && h <= 8000 && w * h <= 32000000);
+}
+
+export function sniffFrame(bytes: Uint8Array, valid: (w: number, h: number) => boolean) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tag = (i: number, n: number) => String.fromCharCode(...bytes.subarray(i, i + n));
-  const valid = (w: number, h: number) =>
-    w >= 240 && h >= 240 && w <= 8000 && h <= 8000 && w * h <= 32000000;
   if (bytes.length < 30) return null;
   if (
     tag(0, 8) === "\x89PNG\r\n\x1a\n" &&

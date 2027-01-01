@@ -1,3 +1,4 @@
+import { validateImages, withImages } from "@/lib/chat-vision.ts";
 import {touchActivity} from '@/lib/activity';
 import { privateApi } from "@/lib/private-api";
 import { NextRequest, NextResponse } from "next/server";
@@ -18,7 +19,10 @@ export const dynamic = "force-dynamic";
 async function handlePOST(req: NextRequest) {
   const user = await getCurrentUser(req).catch(() => null);
     if(!user && /(?:^|;\s*)i2v-session=/.test(req.headers.get('cookie')??''))return Response.json({error:'请重新登录'},{status:401});
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (Number(req.headers.get("content-length")) > 30 * 1024 * 1024)
+    return NextResponse.json({ error: "请求过大" }, { status: 413 });
+  const body = (await req.json().catch(() => null)) as Record<string, unknown>;
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "请求无效" }, { status: 400 });
   let model = String(body.model ?? "");
   // Older servers require "message". A lookup must fail closed during a rollback.
   const checkOnly = body.checkOnly === true;
@@ -41,6 +45,8 @@ async function handlePOST(req: NextRequest) {
   if (body.owner !== undefined && body.owner !== user?.id)
     return NextResponse.json({ error: "账号已切换，请重新登录" }, { status: 401 });
   const rawHist0 = Array.isArray(body.messages) ? body.messages : [];
+  if (rawHist0.some(m => Array.isArray(m?.content)))
+    return NextResponse.json({ error: "历史消息仅支持文字" }, { status: 400 });
   const normalizedMessages = rawHist0.slice(-20)
     .filter((m): m is { role: string; content: string } =>
       !!m && typeof m === "object" &&
@@ -51,6 +57,11 @@ async function handlePOST(req: NextRequest) {
   if (body.presetId !== undefined && !preset)
     return NextResponse.json({ error: "预设不存在，未扣积分" }, { status: 400 });
   const baseMessages = normalizedMessages.length ? normalizedMessages : [{ role: "user", content: message }];
+  const images = await validateImages(model, checkOnly ? body.imageHashes : body.images, checkOnly).catch(() => null);
+  const last = baseMessages.at(-1);
+  if (!images || (checkOnly ? body.images : body.imageHashes) !== undefined ||
+      (images.hashes.length && (last?.role !== "user" || last.content !== message || def.yuanPerCall !== null)))
+    return NextResponse.json({ error: "模型不支持图片或图片参数无效" }, { status: 400 });
   // Server-side system injection; client system roles are filtered out above.
   const sendMessages = preset ? [{ role: "system", content: preset.system }, ...baseMessages] : baseMessages;
   const mod = moderatePrompt(sendMessages.map((m) => m.content).join("\n"));
@@ -61,7 +72,8 @@ async function handlePOST(req: NextRequest) {
   // Only freeze a ceiling. UTF-8 bytes plus chat framing give headroom
   // for multilingual tokenization. Never debit above the authorized hold.
   const rawHist = normalizedMessages;
-  const estIn = new TextEncoder().encode(JSON.stringify(sendMessages)).length + 16 * sendMessages.length + inputPad(model);
+  const estIn = new TextEncoder().encode(JSON.stringify(sendMessages)).length + 16 * sendMessages.length + inputPad(model)
+    + images.urls.length * 16384; // Conservative per-image allowance, pending metering verification.
   const estMicro = def.yuanPerCall !== null
     ? yuanToMicro(def.yuanPerCall)
     : ceilDiv(yuanToMicro(def.inputYuanPerM!) * estIn + yuanToMicro(def.outputYuanPerM!) * outputCap(model), 1_000_000);
@@ -70,7 +82,7 @@ async function handlePOST(req: NextRequest) {
   if (!db || !user) return NextResponse.json({ error: "服务未就绪" }, { status: 503 });
   const idem = validIdempotencyKey(req.headers.get("Idempotency-Key"));
   if (!idem) return NextResponse.json({ error: "缺少有效请求编号", code: "IDEMPOTENCY_KEY_REQUIRED" }, { status: 400 });
-  const fingerprint = await requestFingerprint({ business: "llm", model, message, messages: rawHist, presetId: preset ? String(body.presetId) : null });
+  const fingerprint = await requestFingerprint({ business: "llm", model, message, messages: rawHist, ...(images.hashes.length ? { imageHashes: images.hashes } : {}), presetId: preset ? String(body.presetId) : null });
   const existing = await db.prepare("SELECT * FROM eva_calls WHERE user_id=? AND business='llm' AND idempotency_key=?")
     .bind(user.id, idem).first<Record<string, unknown>>().catch(() => null);
   if (existing) {
@@ -127,11 +139,14 @@ async function handlePOST(req: NextRequest) {
     if (def.yuanPerCall === null && !valid) return pending("usage_missing", text);
     const micro = def.yuanPerCall !== null ? estMicro : ceilDiv(
       yuanToMicro(def.inputYuanPerM!) * input! + yuanToMicro(def.outputYuanPerM!) * output!, 1_000_000);
-    const billed = saleCreditsFromMicro(micro);
+    const actual = saleCreditsFromMicro(micro);
+    // The settlement trigger prohibits debits above the hold. Absorb rare image overruns.
+    const billed = images.urls.length ? Math.min(actual, credits) : actual;
     if (billed > credits) return pending("usage_over_hold", text);
     if (finishReason === "length" && model === ASTRA_ID && !lengthBillingEnabled())
       return pending("length_billing_disabled", text);
-    const payload = { text, usage, credits: billed, billedCredits: billed, heldCredits: credits,
+    const payload = { text, usage: valid ? { prompt_tokens: input, completion_tokens: output, total_tokens: input + output } : null,
+      ...(actual > billed ? { capped: true } : {}), credits: billed, billedCredits: billed, heldCredits: credits,
       releasedCredits: Math.round((credits-billed)*10)/10, finishReason,
       delivery: finishReason === "length" ? "truncated" : "complete", settlement: "succeeded", balanceRefresh: true };
     try {
@@ -150,7 +165,7 @@ async function handlePOST(req: NextRequest) {
     return pending("record_write_failed", text);
   };
   const failed = async (e?: unknown) => {
-    const detail = sanitizeUpstreamDetail(e instanceof Error ? e.message : String(e ?? ""));
+    const detail = images.urls.length ? "" : sanitizeUpstreamDetail(e instanceof Error ? e.message : String(e ?? ""));
     const refunded = await refundCall(db, ref, detail ? `upstream_failed:${detail}`.slice(0, 280) : "upstream_failed");
     return { error: refunded ? "生成失败，已退积分" : "生成失败，退款待核对",
       code: refunded ? "MODEL_FAILED" : "REFUND_PENDING" };
@@ -169,7 +184,7 @@ async function handlePOST(req: NextRequest) {
         let usage: Usage | null = null;
         let finishReason: string | null = null;
         try {
-          for await (const ev of evaChatStream(model, sendMessages)) {
+          for await (const ev of evaChatStream(model, withImages(sendMessages, images.urls))) {
             if (ev.delta) { text += ev.delta; send({ delta: ev.delta }); }
             if (ev.usage) usage = ev.usage;
             if ("finishReason" in ev && ev.finishReason) finishReason = ev.finishReason;
@@ -188,7 +203,7 @@ async function handlePOST(req: NextRequest) {
       "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no" } });
   }
   try {
-    const r = await evaChat(model, sendMessages);
+    const r = await evaChat(model, withImages(sendMessages, images.urls));
     if (!r.text.trim()) throw Error("empty_result");
     const result = await settle(r.text, r.usage, r.finishReason);
     return NextResponse.json(result, { status: "error" in result ? 409 : 200 });

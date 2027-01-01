@@ -11,7 +11,12 @@ example.com {
         reverse_proxy web:3000
         encode gzip
     }
-    request_body {
+    @vision path /api/gen/chat
+    request_body @vision {
+        max_size 30MB
+    }
+    @other not path /api/gen/chat
+    request_body @other {
         max_size 20MB
     }
 }
