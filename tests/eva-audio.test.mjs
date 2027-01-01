@@ -27,3 +27,13 @@ test("audio page and nav visible", () => {
   assert.match(nav, /\/audio/);
   assert.match(mig, /eva-audio-seed-1\.5/);
 });
+
+test("upstream scenario and task shape", () => {
+  assert.match(lib, /scenario: "omni-dubbing"/);
+  assert.doesNotMatch(lib, /scene: "omni-dubbing"/);
+  assert.doesNotMatch(lib, /duration: seconds/);
+  assert.match(lib, /first\?\.task_id/);
+  assert.match(lib, /result.*audios|audios/);
+  assert.match(lib, /firstAudio\?\.url/);
+  assert.match(gen, /console\.error\("audio_submit_failed"/);
+});

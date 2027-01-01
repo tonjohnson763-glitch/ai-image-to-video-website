@@ -38,9 +38,11 @@ async function call(path: string, init?: RequestInit) {
 export async function evaAudioCreate(prompt: string, seconds = 4): Promise<string> {
   const j = await call("/audio/generations", {
     method: "POST",
-    body: JSON.stringify({ model: EVA_AUDIO_UPSTREAM, scene: "omni-dubbing", prompt: `${prompt}\n目标时长约${seconds}秒。`, duration: seconds }),
+    body: JSON.stringify({ model: EVA_AUDIO_UPSTREAM, scenario: "omni-dubbing", prompt: `${prompt}\n目标时长约${seconds}秒。` }),
   });
-  const id = String(j.id ?? j.task_id ?? (j.data as Record<string,unknown>)?.id ?? "");
+  const data = j.data as Record<string,unknown> | Record<string,unknown>[] | undefined;
+  const first = Array.isArray(data) ? data[0] : data;
+  const id = String(j.id ?? j.task_id ?? first?.task_id ?? first?.id ?? "");
   if (!id) throw new Error("upstream no task id");
   return id;
 }
@@ -48,12 +50,15 @@ export interface EvaAudioResult { state: "processing"|"succeeded"|"failed"; audi
 export function parseEvaAudioTask(j: Record<string, unknown>): EvaAudioResult {
   const d = (j.data && typeof j.data === "object" ? j.data : j) as Record<string, unknown>;
   const status = String(d.status ?? d.state ?? "").toLowerCase();
-  const url = String(d.audio_url ?? d.url ?? d.output_url ?? (Array.isArray(d.output) ? d.output[0] : "") ?? "");
-  const dur = Number(d.duration ?? d.duration_seconds ?? d.audio_duration ?? 0);
+  const audios = (d.result as Record<string,unknown> | undefined)?.audios;
+  const firstAudio = (Array.isArray(audios) ? audios[0] : undefined) as Record<string,unknown> | undefined;
+  const usage = d.usage as Record<string,unknown> | undefined;
+  const url = String(firstAudio?.url ?? d.audio_url ?? d.url ?? d.output_url ?? (Array.isArray(d.output) ? d.output[0] : "") ?? "");
+  const dur = Number(firstAudio?.duration ?? usage?.billing_seconds ?? usage?.output_audio_duration ?? d.duration ?? d.duration_seconds ?? d.audio_duration ?? 0);
   if (["succeeded","success","completed","done"].includes(status) || (url && status !== "failed"))
     return { state: "succeeded", audioUrl: url || undefined, durationSec: dur > 0 ? dur : undefined };
   if (["failed","error","cancelled","canceled"].includes(status))
-    return { state: "failed", error: String(d.error ?? d.message ?? "生成失败") };
+    return { state: "failed", error: String((d.error as Record<string,unknown> | undefined)?.message ?? d.error ?? d.message ?? "生成失败") };
   return { state: "processing" };
 }
 export async function evaAudioPoll(taskId: string): Promise<EvaAudioResult> {
