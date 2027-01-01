@@ -32,4 +32,8 @@ test("后台路由使用白名单校验", () => {
   const route = read("src/app/api/admin/route.ts");
   assert.match(route, /adminOriginAllowed\(host, origin\)/);
   assert.doesNotMatch(route, /origin !== expected/);
+  const worker = read("worker.js");
+  assert.match(worker, /adminOriginAllowed\(url\.host, request\.headers\.get\("origin"\)\)/);
+  assert.doesNotMatch(worker, /headers\.get\("origin"\) !== url\.origin/);
+  assert.match(read("wrangler.jsonc"), /"ADMIN_USERS_MODE": "write"/);
 });
