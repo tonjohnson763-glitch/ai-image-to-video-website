@@ -5,6 +5,7 @@ import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { UndoHistory, parseCanvasImport } from "../src/lib/canvas-history.ts";
 import { canvasReplica } from "../src/lib/canvas-replica.ts";
 import { videoStatus } from "../src/lib/use-video-mode.ts";
+import { defaultResolution, videoCredits } from "../src/lib/public-models.ts";
 import { CLOSED_NOTICE } from "../src/lib/shop.ts";
 
 registerHooks({ resolve(name, ctx, next) {
@@ -19,7 +20,7 @@ const body = stripTypeScriptTypes(section("function connectedInputs", "const nod
   section("async function generateVideo", "function aiCreate"));
 const makeHandler = new Function("deps", `
   const { nodes, edges, stateRef, fetch, updateNode, nodeRequestKeys, videoMode,
-    ALL_VIDEO_MODELS, VIDEO_MODELS, defaultResolution, videoCredits } = deps;
+    catalog, requestModels, defaultResolution, videoCredits } = deps;
   const userId = "test", loadedForRef = { current: userId }, CAMERA_MOTIONS = [];
   ${body}
   return generateVideo;
@@ -37,7 +38,9 @@ async function run(state, status = "可用", disconnect = false) {
   const calls = [], patches = [], forms = [];
   let keys = 0;
   const generate = makeHandler({
-    ...models, ...state, stateRef: { current: state },
+    ...state, stateRef: { current: state },
+    catalog: models.ALL_VIDEO_MODELS.map(m => ({ ...m, billing: m.provider === "eva" ? (m.billing ?? "second") : undefined })),
+    requestModels: [], defaultResolution, videoCredits,
     videoMode: { status: () => status, canSubmit: () => status === "可用" },
     nodeRequestKeys: { current: { acquire() { keys++; return { key: "test", accept() {} }; } } },
     updateNode: (_, patch, history) => { assert.equal(history, "none"); patches.push(patch); },
@@ -116,8 +119,7 @@ test("video status distinguishes identity, readiness, pause, failure and demo", 
   assert.equal(videoStatus(model, user, undefined), "配置加载中");
   data.rows.get(model.id).enabled = true;
   assert.equal(videoStatus(model, user, data), "可用");
-  data.rows.get(model.id).upstreamUnavailable = true;
-  assert.equal(videoStatus(model, user, data), "暂不可用");
+  assert.equal(videoStatus({ ...model, unavailable: true }, user, data), "暂不可用");
   for (const status of ["配置加载中", "配置加载失败", "未验证邮箱", "登录后使用", "暂未开放", "暂不可用", "演示模式"])
     blocked(await run(project(["a"]), status), status);
 });
@@ -145,7 +147,7 @@ test("account changes invalidate permissions immediately and discard late mode r
   const requests = [];
   const source = read("src/lib/use-video-mode.ts");
   const hook = new Function("useState", "useEffect", "fetch", stripTypeScriptTypes(
-    source.slice(source.indexOf("type Row")).replaceAll("export function", "function")
+    source.slice(source.indexOf("type Snapshot")).replaceAll("export function", "function")
   ) + "\nreturn useVideoMode;")(
     initial => [state ??= initial, next => { state = next; }],
     (effect, deps) => {

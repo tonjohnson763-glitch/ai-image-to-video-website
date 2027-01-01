@@ -18,7 +18,7 @@ import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { firstLastFrameError } from "@/lib/first-last-frame";
-import { internalModelCandidates } from "@/lib/public-model";
+import { internalModelCandidates, publicModelId } from "@/lib/public-model";
 
 // 允许的图片上限 10MB；超过时 Next 会直接拒绝请求体。
 export const maxDuration = 60;
@@ -65,7 +65,7 @@ async function handlePOST(req: NextRequest) {
       !(evaReq ? evaRequestSpecOk(modelId, resolution, durNum, aspectRaw)
                : evaSpecOk(modelId, resolution, durNum, aspectRaw)))
       return NextResponse.json(
-        { error: "该 EVA 模型不支持所选分辨率/时长/画面比例" }, { status: 400 });
+        { error: "该模型不支持所选分辨率/时长/画面比例" }, { status: 400 });
     if (
       (modelDef.provider === "wan" || modelDef.provider === "xpivot") &&
       (resolution !== fixed ||
@@ -159,10 +159,10 @@ async function handlePOST(req: NextRequest) {
     // demo is requested) it is explicitly unavailable, creates no task
     // and deducts no credits.
     if (modelDef.provider === "xpivot") {
-      const code = xpivotUnavailable(modelId) ?? (intent === "demo" ? "XPIVOT_UNAVAILABLE" : null);
+      const code = xpivotUnavailable(modelId) ?? (intent === "demo" ? "MODEL_UNAVAILABLE" : null);
       if (code)
         return NextResponse.json(
-          { code, error: "玄枢接入中，暂不可生成，未扣积分" },
+          { code, error: "该模型暂不可生成，未扣积分" },
           { status: 503 },
         );
     }
@@ -172,7 +172,7 @@ async function handlePOST(req: NextRequest) {
       const code = (evaReq ? evaRequestUnavailable() : evaUnavailable()) ?? (intent === "demo" ? "MODEL_UNAVAILABLE" : null);
       if (code)
         return NextResponse.json(
-          { code, error: "EVA 该线路暂不可生成（开关/密钥），未扣积分" },
+          { code, error: "该模型暂不可生成，未扣积分" },
           { status: 503 });
     }
     // Frontend sends mode="eva" for connected EVA models (generateMode);
@@ -247,7 +247,7 @@ async function handlePOST(req: NextRequest) {
           Number(form.get("expectedCredits")),
           { provider: route.provider, priceModel: route.priceModel },
         );
-        return NextResponse.json({ id: job.id, status: job.state, mode, credits: job.credits });
+        return NextResponse.json({ id: job.id, status: job.state, mode: "real", credits: job.credits });
       } catch (e) {
         const errors: Record<string, [number, string]> = {
           concurrency: [429, "并发任务已满，请等待上一任务结束"],
@@ -273,7 +273,7 @@ async function handlePOST(req: NextRequest) {
     const identity = await demoIdentity(req, user);
     task.userId = identity.id;
     if(await saveTaskToDb(task,task.userId,true)===false)return NextResponse.json({error:"无法保存任务，请重新登录"},{status:403});
-    const response = NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
+    const response = NextResponse.json({ id: task.id, mode: mode === "mock" ? "mock" : "real", model: publicModelId(modelDef.id), status: task.status });
     if (identity.cookie) response.headers.append("Set-Cookie", identity.cookie);
     return response;
   } catch {

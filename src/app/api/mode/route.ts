@@ -13,6 +13,7 @@ import { topLevelMode } from "@/lib/mode-status";
 import { sanitizePublicModel } from "@/lib/public-model";
 import { evaLlmPublicModels, evaImagePublicModels, evaLlmRealEnabled, evaImageRealEnabled } from "@/lib/eva-llm";
 import { evaAudioRealEnabled } from "@/lib/eva-audio";
+import { modelLimit, stabilityNote } from "@/lib/model-limits";
 import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified } from "@/lib/eva";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
@@ -112,7 +113,7 @@ async function handleGET(req: Request) {
       : base && generationEnabled() && isBailianConfigured() && Boolean(storage()) &&
         Boolean(env.WAN_QUEUE) && !wanPaused;
     return { ...model, credits5s: row?.credits ?? model.credits5s, enabled,
-      upstreamUnavailable: base && (route.provider === "xpivot" ? xpivotPaused : wanPaused) };
+      demoLabel: model.provider === "wan" ? "演示模式" : "暂未开放" };
   });
   const wanReadyAny = videoModels.some((m) => m.provider === "wan" && m.enabled);
   const xpivotReadyAny = videoModels.some((m) => m.provider === "xpivot" && m.enabled);
@@ -121,7 +122,10 @@ async function handleGET(req: Request) {
   const top = topLevelMode(wanReadyAny, xpivotReadyAny, evaRealEnabled() || evaRequestRealEnabled());
   const scope = new URL(req.url).searchParams.get("scope");
   const want = (name: string) => !scope || scope === name;
-  const pub = (m: Record<string, unknown>) => sanitizePublicModel(m);
+  const pub = (m: Record<string, unknown>) => sanitizePublicModel({
+    ...m, available: m.available === true || m.enabled === true,
+    limit: modelLimit(String(m.id ?? "")), note: stabilityNote(String(m.id ?? "")),
+  });
   return NextResponse.json({
     mode: top.mode === "mock" ? "mock" : "multi",
     videoUserId: user?.id ?? null,

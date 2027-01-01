@@ -7,8 +7,9 @@ export { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG };
 import { quoteFromCostMicro, yuanToMicro } from "./money.ts";
 import { sanitizeUpstreamDetail, upstreamHttpError } from "./upstream-error.ts";
 import { outputCap } from "./eva-llm-policy.ts";
+import { internalModelCandidates } from "./public-model.ts";
 export function evaLlmModel(id?: string | null) {
-  return EVA_LLM_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
+  return EVA_LLM_CATALOG.find((m) => m.id === id || m.upstream === id || (id ? internalModelCandidates(id).includes(m.id) : false)) ?? null;
 }
 export const EVA_IMAGE_UNAVAILABLE = new Set<string>(); // all open 2026-12-28
 // 2026-12-30 patrol real-test confirmed offline (503 model_not_found,
@@ -41,7 +42,7 @@ export function evaImageSpecVerified(id: string, aspect: string): boolean {
   return evaImageVerified(id) && Boolean(aspect);
 }
 export function evaImageModel(id?: string | null) {
-  return EVA_IMAGE_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
+  return EVA_IMAGE_CATALOG.find((m) => m.id === id || m.upstream === id || (id ? internalModelCandidates(id).includes(m.id) : false)) ?? null;
 }
 function num(name: string) { const n = Number(process.env[name] || 0); return Number.isFinite(n) && n > 0 ? n : 0; }
 export function evaLlmKeyConfigured() { return Boolean(process.env.EVA_LLM_API_KEY?.trim()); }

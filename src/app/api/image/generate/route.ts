@@ -48,7 +48,7 @@ async function handlePOST(req: NextRequest) {
     // unified credit ledger (no hold/settle/refund/budget), so it is
     // hard-disabled regardless of BEATAPI_API_KEY / MJ_ENABLED. This
     // endpoint only serves demo placeholder images; real image
-    // generation goes through /api/eva-image/generate.
+    // generation goes through /api/gen/image.
     const identity=await demoIdentity(req,user);
     const task = newImageTask({
       prompt, aspect, speed, mode: "mock", status: "succeeded",

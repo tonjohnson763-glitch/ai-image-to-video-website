@@ -11,7 +11,6 @@ import { usePanelFocus } from "@/lib/use-panel-focus";
 import { secureUUID, withDeadline, upgradeMessage, requirePaymentCrypto, videoBatch } from "@/lib/generation-client";
 import { prepareImage, uploadError } from "@/lib/image-upload";
 import { formatLocalTime, IMAGE_ACCEPT, copyText, safeStorage } from "@/lib/browser-compat";
-import { modelLimit, stabilityNote } from "@/lib/model-limits";
 
 import { VideoFrameGate } from "@/lib/video-frame-gate";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -21,8 +20,7 @@ import {
   PROMPT_TIPS,
 } from "@/lib/presets";
 import { useVideoMode } from "@/lib/use-video-mode";
-import { publicModelId } from "@/lib/public-model";
-import { canvasModelName, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, generateMode, videoCredits, batchPrice, videoStartingPrice, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, type BillingMode, type VideoModel } from "@/lib/models";
+import { canvasModelName, ASPECT_LABELS, DURATION_PRESETS, videoCredits, batchPrice, videoStartingPrice, resolutionOptions, defaultResolution, billingModeOf, modelsForBilling, limitText, type BillingMode, type VideoModel } from "@/lib/public-models";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Lightbox, { type LightboxMedia } from "@/components/Lightbox";
 import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
@@ -128,14 +126,16 @@ export default function Home() {
   const [lightbox, setLightbox] = useState<LightboxMedia | null>(null);
   const [duration, setDuration] = useState(5);
   const [aspect, setAspect] = useState("9:16");
-  const [modelId, setModelId] = useState("eva-muse-video-2");
+  const [modelId, setModelId] = useState("v-muse-video-2");
   const [salesOpen, setSalesOpen] = useState(false);
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const [authResolved, setAuthResolved] = useState(false);
   const videoMode = useVideoMode(user, authResolved);
-  const selectedProvider = ALL_VIDEO_MODELS.find(m=>m.id===modelId)?.provider ?? "seedance";
-  const [evaFamily, setEvaFamily] = useState("全部");
-  const [evaReqFamily, setEvaReqFamily] = useState("全部");
+  const catalog = videoMode.catalog;
+  const secondModels = videoMode.secondModels;
+  const requestModels = videoMode.requestModels;
+  const [secondFamily, setSecondFamily] = useState("全部");
+  const [requestFamily, setRequestFamily] = useState("全部");
   // VIDEO04: 底部常驻并排分段按钮，默认按秒 + Muse2 已验证规格；
   // 切换只换模型列表不扣费，两类各自记住上次模型。
   const [billingMode, setBillingMode] = useState<BillingMode>("second");
@@ -144,27 +144,25 @@ export default function Home() {
   const preferenceKey = "video-model-v1";
   function available(m: VideoModel) {
     const row = videoMode.row(m.id);
-    return !m.unavailable && !!videoMode.snapshot && !!row && !row.upstreamUnavailable;
+    return !m.unavailable && !!videoMode.snapshot && !!row;
   }
   function preferred(mode: BillingMode) {
-    const options = modelsForBilling(mode).filter(available);
+    const options = modelsForBilling(catalog, mode).filter(available);
     const saved = options.find(m => m.id === lastModelByBilling.current[mode]);
-    if (saved && (saved.provider === "eva" || videoMode.canSubmit(saved))) return saved;
-    return options.find(videoMode.canSubmit) ?? options.find(m => m.provider === "eva") ?? options[0];
+    if (saved && (saved.billing || videoMode.canSubmit(saved))) return saved;
+    return options.find(videoMode.canSubmit) ?? options.find(m => m.billing) ?? options[0];
   }
   function pickModel(m: VideoModel) {
     setModelId(m.id);
-    const spec = videoMode.row(m.id)?.testSpec;
-    if (spec) { setResolution(spec.resolution); setDuration(spec.duration); setAspect(spec.aspect); return; }
-    setResolution(defaultResolution(m.id));
+    setResolution(defaultResolution(catalog, m.id));
     setDuration((d) => Math.min(m.maxDurationSec, Math.max(m.minDuration, d)));
     if (!m.aspects.includes(aspect)) setAspect(m.aspects[0] ?? "9:16");
   }
   function switchBilling(mode: BillingMode) {
     if (mode === billingMode) return;
     setModelQuery("");
-    if (mode === "second") setEvaFamily("全部");
-    else setEvaReqFamily("全部");
+    if (mode === "second") setSecondFamily("全部");
+    else setRequestFamily("全部");
     lastModelByBilling.current[billingMode] = modelId;
     const target = preferred(mode);
     if (target) {
@@ -175,7 +173,7 @@ export default function Home() {
   const [resolution, setResolution] = useState("720P");
   const [stats, setStats] = useState<{ modelId: string; label: string }[] | null>(null);
   const statsLabel = stats
-    ? (stats.find(item => item.modelId === publicModelId(modelId))?.label ?? "近24小时 · 暂无样本（0单）")
+    ? (stats.find(item => item.modelId === modelId)?.label ?? "近24小时 · 暂无样本（0单）")
     : "";
   useEffect(() => {
     const controller = new AbortController();
@@ -185,7 +183,7 @@ export default function Home() {
       .catch(() => {});
     return () => controller.abort();
   }, []);
-  const selectedModel = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
+  const selectedModel = catalog.find((m) => m.id === modelId);
   useEffect(() => {
     try {
       const saved = JSON.parse(safeStorage.getItem(preferenceKey) ?? "{}");
@@ -211,7 +209,7 @@ export default function Home() {
       if (fallback) {
         // Reconcile a removed model with the newly received server catalog.
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        setBillingMode(billingModeOf(fallback.id));
+        setBillingMode(billingModeOf(catalog, fallback.id));
         pickModel(fallback);
       }
       return;
@@ -229,9 +227,9 @@ export default function Home() {
   const flSupported = Boolean(selectedModel?.supportsFirstLastFrame);
 
   function quote(id:string, seconds:number, res?:string) {
-    const m = ALL_VIDEO_MODELS.find((x) => x.id === id);
-    if (m?.provider === "eva") return videoCredits(id, seconds, res ?? resolution);
-    return videoMode.row(id)?.credits5s ?? videoCredits(id, seconds, res);
+    const m = catalog.find((x) => x.id === id);
+    if (m?.billing) return videoCredits(catalog, id, seconds, res ?? resolution);
+    return videoMode.row(id)?.credits5s ?? videoCredits(catalog, id, seconds, res);
   }
   const pendingVideo = useRef<{ key: string; index: number; count: number; owner?: string } | null>(null);
   const batch = useRef<ReturnType<typeof videoBatch> | null>(null);
@@ -408,8 +406,8 @@ export default function Home() {
     setPrompt(item.prompt.slice(0, 5000));
     setDuration(Math.min(30, Math.max(4, item.duration || 10)));
     setAspect(item.aspect || "9:16");
-    const hotModel = item.modelId && ALL_VIDEO_MODELS.some((m) => m.id === item.modelId) ? ALL_VIDEO_MODELS.find((m) => m.id === item.modelId) : undefined;
-    if (hotModel && available(hotModel)) { pickModel(hotModel); setBillingMode(billingModeOf(hotModel.id)); setError(null); }
+    const hotModel = item.modelId && catalog.some((m) => m.id === item.modelId) ? catalog.find((m) => m.id === item.modelId) : undefined;
+    if (hotModel && available(hotModel)) { pickModel(hotModel); setBillingMode(billingModeOf(catalog, hotModel.id)); setError(null); }
     else if (item.modelId) setError("该热门提示词的原模型暂不可用，请重新选择模型（不会自动换模型）");
     else setError(null);
     document
@@ -482,7 +480,7 @@ export default function Home() {
           stageText?: string;
         };
         if (stopped || epoch !== accountEpoch.current) return;
-        if((taskId.startsWith("hw-")||taskId.startsWith("xp-")||(taskId.startsWith("eva-") || taskId.startsWith("kl-"))) && (data.status==="completed" || data.status==="failed"))
+        if(data.status==="completed" || data.status==="failed")
           void fetch("/api/auth/me").then(r=>r.json()).then(d=>{ if (epoch === accountEpoch.current && d.user?.id === userRef.current?.id) handleAuthChange(d.user); }).catch(()=>{});
         if(data.status==="unknown"){
           batch.current?.stop();
@@ -501,7 +499,7 @@ export default function Home() {
               duration: data.duration ?? duration,
               aspect: data.aspect ?? aspect,
               videoUrl: data.videoUrl,
-              mode: data.mode ?? (selectedEnabled ? selectedProvider : "mock"),
+              mode: data.mode ?? (selectedEnabled ? "real" : "mock"),
               createdAt: data.createdAt ?? new Date().toISOString(),
             };
             if (userRef.current) {
@@ -563,8 +561,7 @@ export default function Home() {
 
   async function handleGenerate() {
     if (generating || submitting.current || frames.current.busy) return;
-    const paidProvider = selectedProvider === "wan" || selectedProvider === "xpivot" || selectedProvider === "eva";
-    const paidMode = paidProvider && selectedEnabled;
+    const paidMode = Boolean(selectedModel) && selectedEnabled;
     if (!paidMode) {
       if (!user) { openAuth("login"); return; }
       setToast({ msg: unavailableLabel, kind: "error" });
@@ -609,7 +606,7 @@ export default function Home() {
       form.append("aspect", aspect);
       form.append("model", modelId);
       form.append("resolution", resolution);
-      form.append("mode", generateMode(selectedProvider, selectedEnabled));
+      form.append("mode", selectedEnabled ? "real" : "demo");
       form.append("expectedCredits", String(paidMode?quote(modelId,duration,resolution):0));
       return form;
     };
@@ -675,12 +672,12 @@ export default function Home() {
   const pickerLabel = priced && selectedModel?.name.startsWith("HappyWan") && selectedModel.resolutions?.length === 1
     ? displayName + " · " + quote(modelId, duration, resolution) + "积分"
     : displayName;
-  const familyFilter = billingMode === "second" ? evaFamily : evaReqFamily;
-  const setFamilyFilter = billingMode === "second" ? setEvaFamily : setEvaReqFamily;
+  const familyFilter = billingMode === "second" ? secondFamily : requestFamily;
+  const setFamilyFilter = billingMode === "second" ? setSecondFamily : setRequestFamily;
   const familyOptions = billingMode === "second"
     ? ["全部", "Seedance", "Muse", "海螺H3", "HappyWan/Wan", "其他"]
     : ["全部", "Seedance", "Muse", "MiniMax", "HappyWan", "其他"];
-  const visibleModels = modelsForBilling(billingMode).filter((m) =>
+  const visibleModels = modelsForBilling(catalog, billingMode).filter((m) =>
     (familyFilter === "全部" || m.family === familyFilter ||
       (!m.family && m.name.toLowerCase().includes(familyFilter.toLowerCase())) ||
       (familyFilter === "其他" && !["Seedance", "Muse", "MiniMax", "HappyWan", "海螺H3", "HappyWan/Wan"].includes(m.family ?? "") && !m.name.includes("Seedance") && !m.name.includes("HappyWan"))) &&
@@ -703,9 +700,6 @@ export default function Home() {
               ? `真实模式 · ${displayName} · ${resolution} · ${priceLabel}`
               : <>{displayName} · {resolution} · {unavailableLabel} · {priceLabel}</>}
           </span>
-          {(selectedProvider === "seedance" || selectedProvider === "kling") && !selectedEnabled && (
-            <span className="text-xs text-[#DDEEE5]">仅演示 · 今日剩余 {remaining} / {DAILY_LIMIT} 次</span>
-          )}
           <a href={CREDIT_SHOP_URL}
             className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-emerald-400 px-3 py-2 text-sm font-semibold text-[#132F2B] hover:bg-emerald-300 sm:px-4">
             {salesOpen ? "购买积分" : "积分与兑换"}
@@ -757,8 +751,8 @@ export default function Home() {
               className="min-h-[84px] w-full resize-none bg-transparent p-1 text-base leading-relaxed outline-none placeholder:text-[#7FA393] md:text-[15px]"
             />
           </div>
-          {modelLimit(modelId) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#7FA393]">模型限制：{modelLimit(modelId, flSupported)}</p>}
-          {stabilityNote(modelId) && <p className="mt-1 text-xs text-[#83E3BF]">{stabilityNote(modelId)}</p>}
+          {limitText(selectedModel) && <p className="mt-1 pl-[68px] text-xs leading-5 text-[#7FA393]">模型限制：{limitText(selectedModel, flSupported)}</p>}
+          {selectedModel?.note && <p className="mt-1 text-xs text-[#83E3BF]">{selectedModel.note}</p>}
           {!flSupported && lastImageFile && (
             <div className="flex items-center gap-3 text-xs text-[#83E3BF]" role="status">
               当前不提交尾帧，切回支持的模型会恢复。
@@ -825,8 +819,8 @@ export default function Home() {
                 ))}
               </div>
               <p className="mt-2 shrink-0 text-xs text-[#7FA393]">
-                {billingMode === "second" && (<>视频模型（按秒 · {EVA_MODELS.length} 个）</>)}
-                {billingMode === "request" && (<>按次模型 {EVA_REQUEST_MODELS.length} 个 + 其他线路 {modelsForBilling("request").length - EVA_REQUEST_MODELS.length} 个</>)} · 本栏共 {modelsForBilling(billingMode).length} 项 · 1 元 = 10 积分
+                {billingMode === "second" && (<>视频模型（按秒 · {secondModels.length} 个）</>)}
+                {billingMode === "request" && (<>按次模型 {requestModels.length} 个 + 其他模型 {modelsForBilling(catalog, "request").length - requestModels.length} 个</>)} · 本栏共 {modelsForBilling(catalog, billingMode).length} 项 · 1 元 = 10 积分
               </p>
               <div className="mt-2 flex shrink-0 gap-1.5 overflow-x-auto whitespace-nowrap py-1 lg:flex-wrap">
                 {familyOptions.map((f) => (
@@ -840,7 +834,7 @@ export default function Home() {
                     className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${!available(m) ? "cursor-not-allowed opacity-40" : modelId === m.id ? "bg-white/10" : "hover:bg-white/5"}`}>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-[#EAF6F0]">{canvasModelName(m)}{m.badge ? <span className="ml-2 rounded bg-[#007F62]/20 px-1.5 py-0.5 text-[11px] text-[#83E3BF]">{m.badge}</span> : null}</span>
-                      <span className="mt-0.5 block text-xs text-[#7FA393]">{m.minDuration}–{m.maxDurationSec}s · {m.resolutions?.length === 1 && m.name.endsWith(m.resolutions[0]) ? "" : `${m.resolutions?.join("/") ?? ""} · `}{ready && videoMode.row(m.id) && available(m) && `${m.provider === "eva" ? videoStartingPrice(m) : quote(m.id, 5) + "积分/次"} · `}{videoMode.status(m)}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
+                      <span className="mt-0.5 block text-xs text-[#7FA393]">{m.minDuration}–{m.maxDurationSec}s · {m.resolutions?.length === 1 && m.name.endsWith(m.resolutions[0]) ? "" : `${m.resolutions?.join("/") ?? ""} · `}{ready && videoMode.row(m.id) && available(m) && `${m.billing ? videoStartingPrice(m) : quote(m.id, 5) + "积分/次"} · `}{videoMode.status(m)}{m.supportsFirstLastFrame ? " · 首尾帧" : ""}</span>
                     </span>
                     {modelId === m.id && <span className="shrink-0 text-white">✓</span>}
                   </button>
@@ -882,7 +876,7 @@ export default function Home() {
               )}
               <p className="mt-4 text-sm text-[#C4DCD2]">分辨率</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                {resolutionOptions(modelId, duration).map((o) => (
+                {resolutionOptions(catalog, modelId, duration).map((o) => (
                   <button key={o.resolution} type="button" disabled={!o.enabled}
                     title={o.enabled ? `${o.resolution} · ${priced && videoMode.row(o.modelId) ? quote(o.modelId, duration, o.resolution) : "—"}积分` : `${o.resolution} 未接入/不支持`}
                     onClick={() => { setModelId(o.modelId); setResolution(o.resolution); }}
@@ -1201,7 +1195,7 @@ export default function Home() {
                   <div className="min-w-0">
                     <p className="truncate text-sm">{item.prompt}</p>
                     <p className="mt-1 text-xs text-[#7FA393]">
-                      {item.duration} 秒 · {item.aspect} · {item.mode === "mock" ? "演示" : item.mode}
+                      {item.duration} 秒 · {item.aspect} · {item.mode === "mock" ? "演示" : "生成"}
                       {item.expiresAt && <span>下载到期 {formatLocalTime(item.expiresAt * 1000)} {!item.videoUrl && "（已过期）"} · </span>}
                       {item.status==="unknown"?"待核查":item.status && item.status !== "completed" ? ` · ${item.status === "failed" ? "失败" : "生成中"}` : ""} · {formatLocalTime(item.createdAt)}
                     </p>

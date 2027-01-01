@@ -111,7 +111,7 @@ export const MODEL_LIMITS: Record<string,string> = {
  "eva-req-h3-lip-sync": "2-60秒 · 720P · 提示词≤5000字(本站) · 参考图≤1张 · 参考音频≤1段",
  "eva-req-h3-reference": "2-8秒 · 720P · 提示词≤5000字(本站) · 参考图≤8张 · 参考视频≤3段 · 参考音频≤3段",
  "eva-req-h3-text-2k": "4-15秒 · 2K · 提示词≤5000字(本站)",
- "eva-req-happywan-720p": "2-45秒 · 720P · 提示词≤5000字(本站·上游上限15000) · 参考图≤50张 · 参考视频≤10段 · 参考音频≤10段 · 支持首尾帧",
+ "eva-req-happywan-720p": "2-45秒 · 720P · 提示词≤5000字(本站·模型上限15000) · 参考图≤50张 · 参考视频≤10段 · 参考音频≤10段 · 支持首尾帧",
  "eva-req-happywan-nv-request-line-l": "4-45秒 · 480P/720P/1080P · 提示词≤5000字(本站) · 参考图≤50张 · 参考音频≤10段 · 参考合计≤60 · 支持首尾帧",
  "eva-req-happywan-request": "2-45秒 · 480P · 提示词≤5000字(本站) · 参考图≤50张 · 参考视频≤10段 · 参考音频≤10段 · 参考合计≤70 · 支持首尾帧",
  "eva-req-happywan-request-line-p": "4-45秒 · 1080P · 提示词≤30000字 · 参考图≤1张",
@@ -145,7 +145,7 @@ export const MODEL_LIMITS: Record<string,string> = {
  "eva-seedance-2-0-second-line-v": "4-15秒 · 480P/720P/1080P/4K · 提示词≤5000字(本站) · 支持首尾帧",
  "eva-seedance-2-5-flash-second-line-j": "4-30秒 · 480P/720P · 提示词≤5000字(本站) · 参考合计≤20 · 支持首尾帧",
  "eva-seedance-2-5-flash-second-line-js": "4-30秒 · 480P/720P · 提示词≤5000字(本站) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 参考合计≤20",
- "eva-seedance-2-5-flash-second-line-l": "4-30秒 · 480P · 提示词≤5000字(本站·上游上限15000) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 参考合计≤20 · 支持首尾帧",
+ "eva-seedance-2-5-flash-second-line-l": "4-30秒 · 480P · 提示词≤5000字(本站·模型上限15000) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 参考合计≤20 · 支持首尾帧",
  "eva-seedance-2-5-flash-second-line-v": "4-30秒 · 480P/720P · 提示词≤5000字(本站) · 支持首尾帧",
  "eva-seedance-2-5-second-line-j": "4-30秒 · 480P/720P/1080P/4K · 提示词≤5000字(本站) · 参考合计≤50 · 支持首尾帧",
  "eva-seedance-2-5-second-line-js": "4-30秒 · 480P/720P/1080P/4K · 提示词≤5000字(本站) · 参考图≤30张 · 参考视频≤10段 · 参考音频≤10段 · 参考合计≤50",
@@ -155,10 +155,10 @@ export const MODEL_LIMITS: Record<string,string> = {
  "eva-seedance-2-6-flash-second-line-j": "4-30秒 · 480P/720P/1080P · 提示词≤5000字(本站) · 参考合计≤20 · 支持首尾帧",
  "eva-seedance-2-6-flash-second-line-js": "4-30秒 · 720P/1080P · 提示词≤5000字(本站) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 支持首尾帧",
  "eva-seedance-2-6-flash-second-line-l": "4-30秒 · 720P/1080P · 提示词≤5000字(本站) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 参考合计≤20 · 支持首尾帧",
- "eva-seedance-2-6-flash-second-line-v": "4-30秒 · 480P/720P/1080P · 提示词≤5000字(本站·上游上限15000) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 参考合计≤20 · 支持首尾帧",
+ "eva-seedance-2-6-flash-second-line-v": "4-30秒 · 480P/720P/1080P · 提示词≤5000字(本站·模型上限15000) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 参考合计≤20 · 支持首尾帧",
  "eva-seedance-2-6-second-line-j": "4-30秒 · 720P/1080P/4K · 提示词≤5000字(本站) · 参考合计≤50 · 支持首尾帧",
  "eva-seedance-2-6-second-line-l": "4-30秒 · 720P/1080P/4K · 提示词≤5000字(本站) · 参考图≤30张 · 参考视频≤10段 · 参考音频≤10段 · 参考合计≤50 · 支持首尾帧",
- "eva-seedance-2-6-second-line-v": "4-30秒 · 720P/1080P/4K · 提示词≤5000字(本站·上游上限15000) · 参考图≤30张 · 参考视频≤10段 · 参考音频≤10段 · 参考合计≤50 · 支持首尾帧",
+ "eva-seedance-2-6-second-line-v": "4-30秒 · 720P/1080P/4K · 提示词≤5000字(本站·模型上限15000) · 参考图≤30张 · 参考视频≤10段 · 参考音频≤10段 · 参考合计≤50 · 支持首尾帧",
  "eva-video-recast": "4-30秒 · 480P/720P/1080P · 提示词≤5000字(本站) · 参考图≤30张 · 参考视频≤1段 · 支持首尾帧",
  "eva-video-recast-lite": "4-15秒 · 720P/1080P · 提示词≤5000字(本站) · 参考图≤10张 · 参考视频≤1段 · 支持首尾帧",
  "eva-wan3-0-video": "2-30秒 · 480P/720P/1080P · 提示词≤5000字(本站) · 参考图≤10张 · 参考视频≤5段 · 参考音频≤5段 · 参考合计≤30 · 支持首尾帧",
@@ -188,7 +188,7 @@ export const H3_CATALOG_MISSING_IDS = new Set([
 ]);
 export function stabilityNote(id: string): string {
   if (H3_CATALOG_MISSING_IDS.has(id)) {
-    const base = "该线路近期未在上游模型目录中找到，可用性待核实，建议优先选择其他模型。";
+    const base = "该模型近期可用性待核实，建议优先选择其他模型。";
     // Names suggest text-to-video / video enhancement, but this site
     // only accepts a reference image for them.
     if (id === "eva-req-h3-text-2k" || id === "eva-req-h3-enhance" || id === "eva-req-h3-enhance-fast")
@@ -196,8 +196,8 @@ export function stabilityNote(id: string): string {
     return base;
   }
   if (/^eva-(?:req-)?h3-/.test(id))
-    return "H3 系列曾出现参数提交失败，近期上游稳定性待确认。";
+    return "H3 系列曾出现参数提交失败，近期稳定性待确认。";
   if (/^eva-img-(?:doubao-)?seedream-/.test(id))
-    return "Seedream 系列曾有部分线路不可用，近期上游稳定性待确认。";
+    return "Seedream 系列曾有部分线路不可用，近期稳定性待确认。";
   return "";
 }

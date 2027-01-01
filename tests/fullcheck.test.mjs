@@ -6,11 +6,11 @@ const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 test("fullcheck: EVA job status/download/history chain", () => {
   const status = read("src/app/api/status/[id]/route.ts");
   assert.match(status, /id\.startsWith\("eva-"\)/);
-  assert.match(status, /job\.provider === "eva" \? "eva"/);
+  assert.match(status, /mode: "real"/);
   const history = read("src/app/api/history/route.ts");
-  assert.match(history, /t\.provider === "eva" \? "EVA"/);
+  assert.match(history, /mode: "real"/);
   const page = read("src/app/page.tsx");
-  assert.match(page, /taskId\.startsWith\("eva-"\)/);
+  assert.match(page, /\/api\/status\//);
   assert.match(page, /batch\.current = videoBatch/);
 });
 
@@ -23,10 +23,10 @@ test("fullcheck: MJ real path gated, mode counts EVA, no float tails", () => {
 });
 
 test("fullcheck: language billing, idempotency, timeouts, migration 0023", () => {
-  const chat = read("src/app/api/eva-assistant/chat/route.ts");
+  const chat = read("src/app/api/gen/chat/route.ts");
   assert.match(chat, /billed_credits/);
   assert.match(chat, /Idempotency-Key/);
-  assert.match(read("src/app/api/eva-image/generate/route.ts"), /Idempotency-Key/);
+  assert.match(read("src/app/api/gen/image/route.ts"), /Idempotency-Key/);
   const llm = read("src/lib/eva-llm.ts");
   assert.match(llm, /max_tokens: outputCap\(modelId\)/);
   assert.match(llm, /AbortSignal\.timeout/);

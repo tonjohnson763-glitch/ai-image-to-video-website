@@ -12,7 +12,7 @@ export default function AudioPage() {
     if (!prompt.trim() || busy) return;
     setBusy(true); setMsg("生成中…"); setAudioUrl("");
     try {
-      const r = await fetch("/api/eva-audio/generate", {
+      const r = await fetch("/api/gen/audio", {
         method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({ prompt, seconds: cap }),
       });
@@ -21,7 +21,7 @@ export default function AudioPage() {
       const id = d.id;
       for (let i = 0; i < 60; i++) {
         await new Promise((s) => setTimeout(s, 5000));
-        const sr = await fetch(`/api/eva-audio/status/${id}`, { cache: "no-store" });
+        const sr = await fetch(`/api/gen/audio/status/${id}`, { cache: "no-store" });
         const sd = await sr.json();
         if (sd.status === "succeeded") { setAudioUrl(sd.audioUrl); setMsg(`完成，扣 ${sd.credits} 积分`); return; }
         if (sd.status === "failed") { setMsg(sd.error ?? "生成失败，已退积分"); return; }

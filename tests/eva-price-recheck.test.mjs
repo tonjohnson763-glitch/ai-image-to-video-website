@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const catalog = readFileSync("src/lib/eva-llm-catalog.ts", "utf8");
 const pub = readFileSync("src/lib/eva-public-catalog.ts", "utf8");
 const llm = readFileSync("src/lib/eva-llm.ts", "utf8");
-const chat = readFileSync("src/app/api/eva-assistant/chat/route.ts", "utf8");
+const chat = readFileSync("src/app/api/gen/chat/route.ts", "utf8");
 
 test("EVA recheck: all 44 language + 27 image prices known", () => {
   assert.equal((catalog.match(/eva-llm-/g) || []).length, 44);

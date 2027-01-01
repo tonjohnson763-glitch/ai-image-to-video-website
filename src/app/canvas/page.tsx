@@ -12,7 +12,6 @@ import { withDeadline, upgradeMessage, RequestKeys } from "@/lib/generation-clie
 import { prepareImage, uploadError } from "@/lib/image-upload";
 import { AUDIO_ACCEPT, IMAGE_ACCEPT, copyText, safeStorage } from "@/lib/browser-compat";
 
-import { stabilityNote } from "@/lib/model-limits";
 import { canvasGestures } from "@/lib/canvas-gestures";
 import { canvasPayload, CANVAS_SYNC_WARNING_BYTES, CANVAS_SYNC_MAX_BYTES } from "@/lib/canvas-sync";
 import { canvasReplica, SyncFailure, type Remote } from "@/lib/canvas-replica";
@@ -20,8 +19,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
 import { useVideoMode } from "@/lib/use-video-mode";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, ALL_VIDEO_MODELS, ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, videoStartingPrice, billingModeOf, modelsForBilling, type BillingMode, canvasModelName} from "@/lib/models";
-import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
+import { ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, videoStartingPrice, billingModeOf, modelsForBilling, type BillingMode, type ImageModelPublic, canvasModelName} from "@/lib/public-models";
 import AuthBar, { type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
 import { UndoHistory, buildCanvasExport, parseCanvasImport } from "@/lib/canvas-history";
@@ -119,10 +117,10 @@ return { nodes, edges: parsed.edges, viewport: parsed.viewport?? { x: 0, y: 0, k
 function defaultData(kind: NodeKind): NodeData {
 if (kind === "text") return { text: ""};
 if (kind === "script") return { text: SCRIPT_TEMPLATES[0].text};
-if (kind === "image") return { prompt: "", aspect: "9:16", imageModel: EVA_IMAGE_PUBLIC[0]?.id};
+if (kind === "image") return { prompt: "", aspect: "9:16"};
 if (kind === "video") return {
 prompt: "", negativePrompt: DEFAULT_NEGATIVE_PROMPT,
-camera: CAMERA_MOTIONS[1].name, duration: 5, aspect: "9:16", model: EVA_REQUEST_MODELS[0].id, billingMode: "request", resolution: "720P",
+camera: CAMERA_MOTIONS[1].name, duration: 5, aspect: "9:16", billingMode: "request", resolution: "720P",
 };
 return {};
 }
@@ -178,6 +176,12 @@ const importRef = useRef<HTMLInputElement>(null);
 const { nodes, edges, viewport} = state;
 const remaining = Math.max(0, DAILY_LIMIT - quotaUsed);
 const videoMode = useVideoMode(user);
+const catalog = videoMode.catalog;
+const secondModels = videoMode.secondModels;
+const requestModels = videoMode.requestModels;
+const otherModels = videoMode.otherModels;
+const [imageModels, setImageModels] = useState<ImageModelPublic[]>([]);
+useEffect(() => { let live = true; fetch("/api/mode?scope=image", { cache: "no-store" }).then((r) => r.json()).then((d) => { if (live && Array.isArray(d.imageModels)) setImageModels(d.imageModels); }).catch(() => {}); return () => { live = false; }; }, []);
 
 // 撤销/重做：节点/连线变更前把完整快照入栈（上限 50）；
 // 拖拽一次只入栈一次，文本输入防抖合并为一次；生成状态轮询不入栈。
@@ -655,16 +659,16 @@ const promptText = (node.data.prompt?? "").trim()
 if (!promptText) { updateNode(node.id, { error: "请填写出图提示词，或连一个文本/脚本节点进来"}, "none"); return;}
 updateNode(node.id, { error: undefined, taskId: undefined, status: "processing", images: undefined}, "none");
 try {
-const body = JSON.stringify({ model: node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id,
+const body = JSON.stringify({ model: node.data.imageModel?? imageModels[0]?.id,
   prompt: promptText.slice(0, 5000), aspect_ratio: node.data.aspect?? "9:16", expectedUserId: userId});
 const intent = await nodeRequestKeys.current.acquire(node.id, body);
 if (loadedForRef.current !== userId) return;
-const res = await fetch("/api/eva-image/generate", {
+const res = await fetch("/api/gen/image", {
   method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key }, body,
 });
 const data = await res.json() as { id?: string; code?: string; status?: string; images?: string[]; error?: string; demo?: boolean};
 if (!res.ok ||!data.id) {
-  if (data.code === "MODEL_UPSTREAM_FAILED") intent.accept();
+  if (data.code === "MODEL_FAILED") intent.accept();
   updateNode(node.id, { status: "failed", error: data.error?? "出图提交失败"}, "none"); return;
 }
 intent.accept();
@@ -687,7 +691,7 @@ const images = inputs.filter((n) => {
 const image = images[0];
 if (!image?.data.imageDataUrl) { updateNode(node.id, { error: "请先将需要使用的图片节点连接到此视频节点。"}, "none"); return;}
 // 真首尾帧：支持的模型连第二张图片节点即作尾帧（双图输入）。
-const flModel = ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id));
+const flModel = catalog.find((m) => m.id === (node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? "")));
 const availability = videoMode.status(flModel);
 if (!videoMode.canSubmit(flModel)) { updateNode(node.id, { error: availability}, "none"); return;}
 const lastImage = flModel?.supportsFirstLastFrame
@@ -725,9 +729,9 @@ form.append("prompt", (promptText + cameraSuffix).slice(0, 5000));
 form.append("negativePrompt", (node.data.negativePrompt?? "").trim());
 form.append("duration", String(node.data.duration?? 5));
 form.append("aspect", node.data.aspect?? "9:16");
-form.append("model", node.data.model?? VIDEO_MODELS[0].id);
-form.append("resolution", node.data.resolution?? defaultResolution(node.data.model?? VIDEO_MODELS[0].id));
-form.append("expectedCredits", String(videoCredits(node.data.model?? VIDEO_MODELS[0].id, node.data.duration?? 5, node.data.resolution)));
+form.append("model", node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? ""));
+form.append("resolution", node.data.resolution?? defaultResolution(catalog, node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? "")));
+form.append("expectedCredits", String(videoCredits(catalog, node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? ""), node.data.duration?? 5, node.data.resolution)));
 if (userId) form.set("expectedUserId", userId);
 const intent = await nodeRequestKeys.current.acquire(node.id + ":video",
   JSON.stringify([userId, image.data.imageDataUrl, lastImage?.data.imageDataUrl ?? null,
@@ -1198,14 +1202,14 @@ className="w-full resize-none rounded-xl border border-[#2A5246] bg-[#14332B] p-
 <button key={a} type="button" className={chip(node.data.aspect === a)}
 onClick={() => updateNode(node.id, { aspect: a})}>{a}</button>
 ))}
-<select value={node.data.imageModel?? EVA_IMAGE_PUBLIC[0]?.id} aria-label="生图模型"
+<select value={node.data.imageModel?? imageModels[0]?.id} aria-label="生图模型"
 onChange={(e) => updateNode(node.id, { imageModel: e.target.value})}
 className="w-full rounded-xl border border-[#2A5246] bg-[#14332B] p-2.5 text-base outline-none">
-{EVA_IMAGE_PUBLIC.map((m) => (
-<option key={m.id} value={m.id}>{m.name} · {m.priceKnown? `${m.creditsPerImage}积分/张起`: "已开放"}</option>
+{imageModels.map((m) => (
+<option key={m.id} value={m.id}>{m.name} · {m.creditsPerImage != null? `${m.creditsPerImage}积分/张起`: "已开放"}</option>
 ))}
 </select>
-{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id) && <p className="text-xs text-[#83E3BF]">{stabilityNote(node.data.imageModel ?? EVA_IMAGE_PUBLIC[0]?.id)}</p>}
+{imageModels.find((m) => m.id === (node.data.imageModel ?? imageModels[0]?.id))?.note && <p className="text-xs text-[#83E3BF]">{imageModels.find((m) => m.id === (node.data.imageModel ?? imageModels[0]?.id))?.note}</p>}
 </div>
 <button type="button" disabled={node.data.status === "processing"}
 onClick={() => void submitNode(node, () => generateImage(node))}
@@ -1235,51 +1239,51 @@ className="flex min-h-11 items-center justify-center rounded-xl bg-emerald-500 p
 onChange={(e) => updateNode(node.id, { prompt: e.target.value}, "debounce")}
 placeholder="视频提示词（留空用连入的文本/脚本）"
 className="w-full resize-none rounded-xl border border-[#2A5246] bg-[#14332B] p-2.5 text-base outline-none focus:border-[#83E3BF]" />
-{(() => { const bm: BillingMode = node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id); return (
+{(() => { const bm: BillingMode = node.data.billingMode?? billingModeOf(catalog, node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? "")); return (
 <div className="flex rounded-full border border-[#2A5246] bg-[#14332B] p-1" role="tablist" aria-label="视频计费方式">
 {(["second", "request"] as BillingMode[]).map((mode) => (
 <button key={mode} type="button" role="tab" aria-selected={bm === mode}
 onClick={() => { if (bm === mode) return;
 const remembered = mode === "second"? node.data.modelSecond: node.data.modelRequest;
-const pool = modelsForBilling(mode).filter((x) => !x.unavailable && videoMode.status(x) !== "暂不可用");
-const target = pool.find((x) => x.id === remembered && (x.provider === "eva" || videoMode.canSubmit(x)))?? pool.find((x) => videoMode.canSubmit(x))?? pool.find((x) => x.provider === "eva")?? pool[0];
+const pool = modelsForBilling(catalog, mode).filter((x) => !x.unavailable && videoMode.status(x) !== "暂不可用");
+const target = pool.find((x) => x.id === remembered && (x.billing || videoMode.canSubmit(x)))?? pool.find((x) => videoMode.canSubmit(x))?? pool.find((x) => x.billing)?? pool[0];
 updateNode(node.id, { billingMode: mode,
 ...(bm === "second"? { modelSecond: node.data.model}: { modelRequest: node.data.model}),
-model: target.id, resolution: defaultResolution(target.id),
+model: target.id, resolution: defaultResolution(catalog, target.id),
 duration: Math.min(target.maxDurationSec, Math.max(target.minDuration, node.data.duration?? 5)),
 aspect: target.aspects.includes(node.data.aspect?? "9:16")? node.data.aspect: "9:16"});}}
 className={`min-h-11 flex-1 rounded-full px-3 py-2 text-sm ${bm === mode? "bg-[#007F62] font-semibold text-white": "text-[#C4DCD2] hover:text-white"}`}>
-{mode === "second"? `按秒生成 · ${modelsForBilling("second").length} 个`: `按次生成 · ${modelsForBilling("request").length} 个`}
+{mode === "second"? `按秒生成 · ${modelsForBilling(catalog, "second").length} 个`: `按次生成 · ${modelsForBilling(catalog, "request").length} 个`}
 </button>))}
 </div>); })()}
-<select value={node.data.model?? VIDEO_MODELS[0].id}
-onChange={(e) => { const m = ALL_VIDEO_MODELS.find((x) => x.id === e.target.value); updateNode(node.id, { model: e.target.value, billingMode: billingModeOf(e.target.value), ...(billingModeOf(e.target.value) === "second"? { modelSecond: e.target.value}: { modelRequest: e.target.value}), resolution: defaultResolution(e.target.value),
+<select value={node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? "")}
+onChange={(e) => { const m = catalog.find((x) => x.id === e.target.value); updateNode(node.id, { model: e.target.value, billingMode: billingModeOf(catalog, e.target.value), ...(billingModeOf(catalog, e.target.value) === "second"? { modelSecond: e.target.value}: { modelRequest: e.target.value}), resolution: defaultResolution(catalog, e.target.value),
 duration: Math.min(m?.maxDurationSec?? 5, Math.max(m?.minDuration?? 5, node.data.duration?? 5)),
 aspect: m && !m.aspects.includes(node.data.aspect?? "9:16")? "9:16": node.data.aspect});}}
 className="w-full rounded-xl border border-[#2A5246] bg-[#14332B] p-2.5 text-base outline-none" aria-label="视频模型">
-{(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "request" && (<>
+{(node.data.billingMode?? billingModeOf(catalog, node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? ""))) === "request" && (<>
 <optgroup label="HappyWan（按次）">
-{VIDEO_MODELS.map((m) => (
+{otherModels.map((m) => (
 <option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 <optgroup label="按次计费">
-{EVA_REQUEST_MODELS.map((m) => (
+{requestModels.map((m) => (
 <option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 </>)}
-{(node.data.billingMode?? billingModeOf(node.data.model?? VIDEO_MODELS[0].id)) === "second" && (
+{(node.data.billingMode?? billingModeOf(catalog, node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? ""))) === "second" && (
 <optgroup label="按秒计费">
-{EVA_MODELS.map((m) => (
+{secondModels.map((m) => (
 <option key={m.id} value={m.id} disabled={m.unavailable || videoMode.status(m) === "暂不可用"}>{canvasModelName(m)} · {videoStartingPrice(m)} · {videoMode.status(m)}</option>
 ))}
 </optgroup>
 )}
 </select>
-{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id) && <p className="text-xs text-[#83E3BF]">{stabilityNote(node.data.model ?? VIDEO_MODELS[0].id)}</p>}
+{catalog.find((m) => m.id === (node.data.model ?? catalog[0]?.id))?.note && <p className="text-xs text-[#83E3BF]">{catalog.find((m) => m.id === (node.data.model ?? catalog[0]?.id))?.note}</p>}
 <div className="flex flex-wrap items-center gap-1.5">
-{(() => { const m = ALL_VIDEO_MODELS.find((x) => x.id === (node.data.model?? VIDEO_MODELS[0].id)); return (<>
+{(() => { const m = catalog.find((x) => x.id === (node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? ""))); return (<>
 {(m?.maxDurationSec?? 5) > 5 ? (<>
 <span className="text-sm text-[#C4DCD2]">{node.data.duration?? 5} 秒</span>
 <input type="range" min={m?.minDuration?? 4} max={m?.maxDurationSec?? 30} step={1} value={node.data.duration?? 5} aria-label="视频时长（秒）"
@@ -1290,10 +1294,10 @@ onClick={() => updateNode(node.id, { duration: d})}>{d} 秒</button>
 ))}
 </>) : <span className={chip(true)}>固定 5 秒</span>}
 <span className="text-sm text-[#C4DCD2]">清晰度</span>
-{resolutionOptions(node.data.model?? VIDEO_MODELS[0].id, node.data.duration?? 5).map((o) => (
+{resolutionOptions(catalog, node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? ""), node.data.duration?? 5).map((o) => (
 <button key={o.resolution} type="button" disabled={!o.enabled}
 title={o.enabled? `${o.resolution} · ${o.credits}积分`: `${o.resolution} 未接入/不支持`}
-className={`${chip((node.data.resolution?? defaultResolution(node.data.model?? VIDEO_MODELS[0].id)) === o.resolution)} ${o.enabled? "": "cursor-not-allowed opacity-40 line-through"}`}
+className={`${chip((node.data.resolution?? defaultResolution(catalog, node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? ""))) === o.resolution)} ${o.enabled? "": "cursor-not-allowed opacity-40 line-through"}`}
 onClick={() => updateNode(node.id, { model: o.modelId, resolution: o.resolution})}>{o.resolution}{o.enabled? ` · ${o.credits}积分`: ""}</button>
 ))}
 {(m?.aspects?? ["9:16", "16:9"]).map((a) => (
@@ -1350,10 +1354,10 @@ r.readAsDataURL(f);
 {node.kind === "video" && (
 <footer className="border-t border-[#2A5246] p-3">
 <button type="button"
-disabled={node.data.status === "queued" || node.data.status === "processing" || ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable === true || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "暂不可用"}
+disabled={node.data.status === "queued" || node.data.status === "processing" || catalog.find((m) => m.id === (node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? "")))?.unavailable === true || videoMode.status(catalog.find((m) => m.id === (node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? "")))) === "暂不可用"}
 onClick={() => void submitNode(node, () => generateVideo(node))}
 className="min-h-12 w-full rounded-xl bg-[#007F62] py-2.5 text-[15px] font-semibold text-white hover:bg-[#5ED6AC] disabled:bg-[#1E4439] disabled:text-[#9DBFAF]">
-{(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))?.unavailable || videoMode.status(ALL_VIDEO_MODELS.find((m) => m.id === (node.data.model?? VIDEO_MODELS[0].id))) === "暂不可用")? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
+{(catalog.find((m) => m.id === (node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? "")))?.unavailable || videoMode.status(catalog.find((m) => m.id === (node.data.model?? (requestModels[0]?.id ?? catalog[0]?.id ?? "")))) === "暂不可用")? "暂不可用，请重新选择模型": node.data.status === "queued" || node.data.status === "processing"? "生成中…": node.data.videoUrl? "重新生成": "生成视频"}
 </button>
 </footer>
 )}

@@ -50,7 +50,7 @@ test("A-2: wan_jobs reserve/finish quantized (freeze 86.4, refund, freeze 91.8)"
 });
 
 test("A-1: image submit carries expectedUserId and server rejects mismatch pre-charge", () => {
-  const route = readFileSync("src/app/api/eva-image/generate/route.ts", "utf8");
+  const route = readFileSync("src/app/api/gen/image/route.ts", "utf8");
   assert.match(route, /body\.expectedUserId !== user\?\.id/);
   assert.match(route, /ACCOUNT_CHANGED/);
   assert.ok(route.indexOf("ACCOUNT_CHANGED") < route.indexOf("INSERT INTO eva_calls"));

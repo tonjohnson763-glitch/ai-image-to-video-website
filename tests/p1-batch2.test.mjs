@@ -12,7 +12,7 @@ test("image 7-day cleanup: cron deletes B2 + marks expired, download 410, quota 
   const dl = read("src/app/api/image/download/[id]/route.ts");
   assert.match(dl, /超过7天保留期/);
   assert.match(dl, /status: 410/);
-  const gen = read("src/app/api/eva-image/generate/route.ts");
+  const gen = read("src/app/api/gen/image/route.ts");
   assert.match(gen, /storageQuotaOk\(storage\(\)\)/);
   assert.match(gen, /STORAGE_FULL/);
 });
@@ -20,7 +20,7 @@ test("image 7-day cleanup: cron deletes B2 + marks expired, download 410, quota 
 test("hot prompts never reference nonexistent model ids", () => {
   assert.doesNotMatch(read("src/lib/hot-prompts.ts"), /"seedance-2\.5"/);
   assert.match(read("src/lib/db.ts"), /eva-muse-video-2/);
-  assert.match(read("src/app/page.tsx"), /ALL_VIDEO_MODELS\.some/);
+  assert.match(read("src/app/page.tsx"), /catalog.some/);
 });
 
 test("360P / 1s specs removed from catalog and rejected server-side", () => {

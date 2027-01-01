@@ -43,7 +43,7 @@ test("VIDEO03 效果预设: 配色/风格/运镜三页签与色调预设", () =>
 
 test("VIDEO03 保留计费与报价: 按秒/按次开关、清晰度积分、数量总价", () => {
   assert.match(home, />按秒生成</); assert.match(home, />按次生成</); assert.doesNotMatch(home, /◎ 视频生成/);
-    assert.match(home, /resolutionOptions\(modelId, duration\)/);
+    assert.match(home, /resolutionOptions\(catalog, modelId, duration\)/);
   assert.match(home, /const totalQuote/);
   assert.match(home, /videoBatch\(count,/);
 });

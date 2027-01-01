@@ -20,8 +20,8 @@ registerHooks({resolve(name, ctx, next) {
     return next(name+".ts",ctx);
   return next(name,ctx);
 }});
-const chat = (await import("../src/app/api/eva-assistant/chat/route.ts")).POST;
-const image = (await import("../src/app/api/eva-image/generate/route.ts")).POST;
+const chat = (await import("../src/app/api/gen/chat/route.ts")).POST;
+const image = (await import("../src/app/api/gen/image/route.ts")).POST;
 const { createSession, getCurrentUser } = await import("../src/lib/auth.ts");
 const { processEvaImageJob, recoverImages } = await import("../src/lib/eva-image-job.ts");
 const { reconcileCalls, refundCall } = await import("../src/lib/eva-settlement.ts");
@@ -89,7 +89,8 @@ test("01 image page unlocks after HTTP failures, network errors and successful r
     if (!(n in slots)) slots[n]=typeof v==="function"?v():v;
     return [slots[n],x=>{slots[n]=typeof x==="function"?x(slots[n]):x;}];
   }
-  const deps={"react/jsx-runtime":{jsx,jsxs:jsx},react:{useState,useRef:v=>useState({current:v})[0],useCallback:f=>f,useEffect:()=>{}},
+  let effectRan=false;
+  const deps={"react/jsx-runtime":{jsx,jsxs:jsx},react:{useState,useRef:v=>useState({current:v})[0],useCallback:f=>f,useEffect:fn=>{if(String(fn).includes("/api/mode"))fn();}},
     "@/lib/browser-compat":await import("../src/lib/browser-compat.ts"),
     "@/lib/generation-client":client,"@/lib/eva-public-catalog":{EVA_IMAGE_PUBLIC:[{id:img.model,name:"mock",family:"mock",available:true,priceKnown:true,creditsPerImage:1}]},
     "@/lib/shop":{CREDIT_SHOP_URL:"/buy"},"@/lib/model-limits":{modelLimit:()=>"提示词≤5000字(本站)",stabilityNote:()=>""},
@@ -108,10 +109,13 @@ test("01 image page unlocks after HTTP failures, network errors and successful r
     walk(mod.exports.default());return nodes;
   }
   elements().find(n=>n.props?.onAuthChange)?.props.onAuthChange({id:"u1",credits:10,emailVerified:true});
+  fetch.mock.mockImplementation(async(url)=>String(url).includes("/api/mode")?Response.json({imageModels:[{id:img.model,name:"mock",family:"mock",available:true,creditsPerImage:1}]}):(()=>{throw Error("offline")})());
+  elements(); for(let k=0;k<12;k++) await Promise.resolve();
   elements().find(n=>n.type==="textarea").props.onChange({target:{value:"fixture"}});
   const button=()=>elements().find(n=>n.type==="button" && n.props.onClick?.name==="generate").props;
   const attempts = [];
-  const offline = async (_url, init) => {
+  const offline = async (url, init) => {
+    if (String(url).includes("/api/mode")) return Response.json({imageModels:[{id:img.model,name:"mock",family:"mock",available:true,creditsPerImage:1}]});
     attempts.push(init.headers["Idempotency-Key"]);
     throw Error("offline");
   };
@@ -261,7 +265,7 @@ test("06 rejected refund is never advertised as paid, reconciliation releases ex
   await Promise.all([reconcileCalls(env.DB),reconcileCalls(env.DB)]);
   assert.deepEqual(balance(),[90,0]);
   assert.equal(one("SELECT count(*) n FROM credit_ledger WHERE kind='refund'").n,1);
-  assert.equal((await (await call(chat,llm,key)).json()).code,"MODEL_UPSTREAM_FAILED");
+  assert.equal((await (await call(chat,llm,key)).json()).code,"MODEL_FAILED");
   assert.equal(fetch.mock.callCount(),1);
 });
 

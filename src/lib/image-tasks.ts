@@ -31,8 +31,8 @@ export function newImageTask(partial: Partial<ImageTask> & { prompt: string }): 
 
 export function publicImageTask(t: ImageTask) {
   return {
-    id: t.id, prompt: t.prompt, aspect: t.aspect, speed: t.speed,
-    action: t.action, mode: t.mode,
+    id: t.id, prompt: t.prompt, aspect: t.aspect, speed: t.speed === "eva" ? "model" : t.speed,
+    action: t.action, mode: t.mode === "mock" ? "mock" : "real",
     status: (t.status === "generating" || t.status === "claimed") ? "processing" : t.status,
     images: t.images.map((img, i) => img.startsWith("b2:")
       ? `/api/image/download/${encodeURIComponent(t.id)}?index=${i}` : img), error: t.error, createdAt: t.createdAt,

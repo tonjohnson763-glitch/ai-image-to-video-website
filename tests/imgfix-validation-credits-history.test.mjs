@@ -39,7 +39,7 @@ test("credits display at 0.1 granularity, no float tails", () => {
 });
 
 test("eva image history stores real model name, not channel label", () => {
-  const route = fs.readFileSync("src/app/api/eva-image/generate/route.ts", "utf8");
+  const route = fs.readFileSync("src/app/api/gen/image/route.ts", "utf8");
   const page = fs.readFileSync("src/app/image/page.tsx", "utf8");
   assert.match(route, /const modelName = evaImageModel\(model\)\?\.name/);
   assert.match(route, /aspect, modelName, user\.id, ref/);

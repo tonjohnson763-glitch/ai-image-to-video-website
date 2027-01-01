@@ -40,7 +40,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 9750,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -56,7 +56,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "16:9",
     "uses": 9100,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -72,7 +72,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 8450,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -88,7 +88,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 7800,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -104,7 +104,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 7150,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -120,7 +120,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 6500,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -136,7 +136,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 5850,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -152,7 +152,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 5200,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -168,7 +168,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 4550,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -184,7 +184,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 3900,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -200,7 +200,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "9:16",
     "uses": 3250,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   },
   {
@@ -216,7 +216,7 @@ export const HOT_PROMPTS_FALLBACK: HotPrompt[] = [
     "aspect": "16:9",
     "uses": 2600,
     "tag": "GitHub热门",
-    "modelId": "eva-muse-video-2",
+    "modelId": "v-muse-video-2",
     "camera": ""
   }
 ];

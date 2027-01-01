@@ -1443,10 +1443,10 @@ test("xpivot defaults off; key presence never enables real calls", async (t) => 
 test("xpivot route disabled returns 503 without deduction", async (t) => {
   const { env, db, balances } = setup(t);
   globalThis.fixture = env;
-  const res = await generate({ model: "xpivot-seedance-480", mode: "real" });
+  const res = await generate({ model: "v-seedance-480", mode: "real" });
   assert.equal(res.status, 503);
   assert.equal((await res.json()).code, "XPIVOT_DISABLED");
-  assert.equal((await generate({ model: "xpivot-seedance-480", resolution: "720P" })).status, 400);
+  assert.equal((await generate({ model: "v-seedance-480", resolution: "720P" })).status, 400);
   assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
   assert.deepEqual(balances(), [500, 0]);
 });
@@ -1454,10 +1454,10 @@ test("xpivot mock order reuses credits, queue and delivery", async (t) => {
   const { env, db, balances, files, queue, due } = setup(t);
   globalThis.fixture = env;
   process.env.XPIVOT_MOCK = "1";
-  const res = await generate({ model: "xpivot-seedance-480", mode: "real" });
+  const res = await generate({ model: "v-seedance-480", mode: "real" });
   assert.equal(res.status, 200);
   const { id, mode, credits } = await res.json();
-  assert.equal(mode, "xpivot");
+  assert.equal(mode, "real");
   assert.equal(credits, 75);
   assert.ok(id.startsWith("xp-"));
   assert.deepEqual(balances(), [425, 75]);
@@ -1477,7 +1477,7 @@ test("xpivot mock order reuses credits, queue and delivery", async (t) => {
     { headers: new Headers({ user: "a" }), nextUrl: new URL("https://localhost/") },
     { params: Promise.resolve({ id }) },
   );
-  assert.equal((await status.json()).model, "xpivot-seedance-480");
+  assert.equal((await status.json()).model, "v-seedance-480");
 });
 test("xpivot concurrency 1 and daily budget ¥5 enforced in reserve trigger", async (t) => {
   const { env, db } = setup(t);
@@ -1505,13 +1505,13 @@ test("xpivot unconnected never falls back to demo, any intent", async (t) => {
   const { env, db, balances } = setup(t);
   globalThis.fixture = env;
   for (const fields of [
-    { model: "xpivot-seedance-480" },
-    { model: "xpivot-seedance-480", mode: "demo" },
-    { model: "xpivot-seedance-480", mode: "real" },
+    { model: "v-seedance-480" },
+    { model: "v-seedance-480", mode: "demo" },
+    { model: "v-seedance-480", mode: "real" },
   ]) {
     const res = await generate(fields);
     assert.equal(res.status, 503);
-    assert.match((await res.json()).error, /接入中/);
+    assert.match((await res.json()).error, /暂不可生成/);
   }
   assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
   assert.equal(db.prepare("SELECT count(*) n FROM generation_tasks").get().n, 0);
@@ -1531,9 +1531,9 @@ test("mock isolation: production env, stray XPIVOT_MOCK and key cannot generate 
     assert.equal(xpivot.xpivotMockEnabled(), false, JSON.stringify(combo));
     assert.equal(xpivot.xpivotRealEnabled(), false);
     await assert.rejects(xpivot.xpivotAdapter().submit({ ...input }), /disabled/);
-    const res = await generate({ model: "xpivot-seedance-480", mode: "real" });
+    const res = await generate({ model: "v-seedance-480", mode: "real" });
     assert.equal(res.status, 503);
-    const demo = await generate({ model: "xpivot-seedance-480", mode: "demo" });
+    const demo = await generate({ model: "v-seedance-480", mode: "demo" });
     assert.equal(demo.status, 503);
   }
   process.env.NODE_ENV = "test";
@@ -1702,8 +1702,8 @@ test("history lists legacy happywan and xpivot jobs side by side", async (t) => 
   const items = (await res.json()).items;
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));
   assert.equal(byId[hw.id].model, "happywan480");
-  assert.equal(byId[xp.id].model, "xpivot-seedance-480");
-  assert.equal(byId[xp.id].mode, "XuanShu");
+  assert.equal(byId[xp.id].model, "v-seedance-480");
+  assert.equal(byId[xp.id].mode, "real");
 });
 
 test("xpivot real adapter: create/query/failure/download host validation (stubbed fetch)", async (t) => {
@@ -1852,7 +1852,7 @@ test("admission closed: in-flight xpivot settles, queued never submits", async (
   const { env, db, balances, due } = setup(t);
   globalThis.fixture = env;
   process.env.XPIVOT_MOCK = "1";
-  const res = await generate({ model: "xpivot-seedance-480", mode: "real" });
+  const res = await generate({ model: "v-seedance-480", mode: "real" });
   const { id } = await res.json();
   await processJob(env, id); // submitted -> polling
   assert.equal(db.prepare("SELECT state FROM wan_jobs WHERE id=?").get(id).state, "polling");
@@ -1906,7 +1906,7 @@ test("paid access: internal default, empty allowlist denies, public explicit", a
   assert.equal(paidAccessAllowed(user), false); // empty allowlist
   process.env.PAID_INTERNAL_EMAILS = "other@example.com";
   assert.equal(paidAccessAllowed(user), false);
-  const denied = await generate({ model: "xpivot-seedance-480", mode: "real" });
+  const denied = await generate({ model: "v-seedance-480", mode: "real" });
   assert.equal(denied.status, 403);
   assert.equal((await denied.json()).code, "INTERNAL_ONLY");
   process.env.PAID_INTERNAL_EMAILS = "A@Example.com";
@@ -2067,25 +2067,25 @@ test("E-5.4A admin: xpivot closed/internal/public/paused, no whitelist, no secre
   adminFixture(env);
   process.env.WAN_ADMISSION = "closed";
   let o = await adminOverview(); // 7: closed
-  assert.equal(o.xpivotStatus, "closed");
-  assert.equal(o.xpivotStatusLabel, "关闭");
+  assert.equal(o.channelStatus, "closed");
+  assert.equal(o.channelStatusLabel, "关闭");
   assert.equal(o.mode, "mock");
   xpivotOn();
   delete process.env.PAID_ACCESS; // allowlist empty too: still internal
   o = await adminOverview(); // 8: internal testing
-  assert.equal(o.xpivotStatus, "internal");
-  assert.equal(o.xpivotStatusLabel, "内部测试");
+  assert.equal(o.channelStatus, "internal");
+  assert.equal(o.channelStatusLabel, "内部测试");
   assert.equal(o.mode, "multi");
   assert.ok(o.providers);
   assert.ok(!JSON.stringify(o).includes("xpivot-secret-sentinel"));
   process.env.PAID_ACCESS = "public";
   o = await adminOverview(); // 9: public
-  assert.equal(o.xpivotStatus, "public");
-  assert.equal(o.xpivotStatusLabel, "公开");
+  assert.equal(o.channelStatus, "public");
+  assert.equal(o.channelStatusLabel, "公开");
   db.exec("UPDATE xpivot_health SET paused=1 WHERE id=1");
   o = await adminOverview(); // 10: paused
-  assert.equal(o.xpivotStatus, "paused");
-  assert.equal(o.xpivotStatusLabel, "暂停");
+  assert.equal(o.channelStatus, "paused");
+  assert.equal(o.channelStatusLabel, "暂停");
   assert.ok(o.providers);
   assert.equal(o.mode, "mock");
 });
@@ -2123,7 +2123,7 @@ test("E-5.4A DB 0007: mode and admin degrade safely, no 500", async (t) => {
   assert.equal(c.providers, undefined);
   const o = await adminOverview(); // 12: admin resolves, paused, upgrade pending
   assert.equal(o.mode, "mock");
-  assert.equal(o.xpivotStatus, "paused");
+  assert.equal(o.channelStatus, "paused");
   assert.equal(o.databaseUpgradePending, true);
   assert.ok(!JSON.stringify(o).includes("xpivot-secret-sentinel"));
 });
