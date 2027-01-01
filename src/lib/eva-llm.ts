@@ -31,7 +31,7 @@ export function evaLlmUpstreamUnavailable(id?: string | null): boolean {
 // (language codex-auto-review-ultrafast 2026-12-28 success 0.1 credit;
 // image gemini-2.5-flash-image success 0.6). Others listed, disabled.
 export const EVA_VERIFIED_LLM_MODELS = new Set(EVA_LLM_CATALOG.map((m) => m.id));
-export const EVA_VERIFIED_IMAGE_MODELS = new Set(EVA_IMAGE_CATALOG.map((m) => m.id));
+export const EVA_VERIFIED_IMAGE_MODELS = new Set(EVA_IMAGE_CATALOG.filter(m => m.id !== "eva-img-soul-2-hd").map((m) => m.id));
 export function evaLlmVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_LLM_MODELS.has(id)) && !evaLlmUpstreamUnavailable(id); }
 export function evaImageVerified(id?: string | null) { return Boolean(id && EVA_VERIFIED_IMAGE_MODELS.has(id)); }
 // Spec-level: image verified only at 9:16 single image (2026-12-28
@@ -132,6 +132,8 @@ const ASPECT_PIXELS: Record<string, string> = {
   "2:3": "832x1248", "3:2": "1248x832", "4:5": "912x1140", "5:4": "1140x912",
 };
 export function evaImageBody(upstream: string, prompt: string, aspect: string) {
+  if (upstream === "soul-2-standard")
+    return { model: upstream, prompt, n: 1, resolution: "720p", aspect_ratio: aspect };
   const px = ASPECT_PIXELS[aspect] ?? "1024x1024";
   if (upstream === "midjourney-v8.2-jm")
     return { model: upstream, prompt, size: aspect, resolution: "1K", n: 4 };

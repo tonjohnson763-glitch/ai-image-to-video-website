@@ -51,6 +51,7 @@ export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
  {id:"eva-llm-minimax-m4",name:"MiniMax M4",family:"minimax",priceKnown:true,inputCreditsPerM:28.7,outputCreditsPerM:114.3,creditsPerCall:null,available:true},
 ];
 export const EVA_IMAGE_PUBLIC: EvaImagePublicModel[] = [
+ {id:"eva-img-soul-2-hd",name:"Soul 2 HD",family:"Soul",priceKnown:true,creditsPerImage:0.2,available:false},
  {id:"eva-img-seedream-5.0-pro",name:"seedream-5.0-pro",family:"seedream",priceKnown:true,creditsPerImage:0.3,available:true},
  {id:"eva-img-gemini-3.1-flash-image",name:"gemini-3.1-flash-image",family:"gemini",priceKnown:true,creditsPerImage:2.2,available:true},
  {id:"eva-img-seedream-5.5",name:"seedream-5.5",family:"seedream",priceKnown:true,creditsPerImage:0.5,available:true},
