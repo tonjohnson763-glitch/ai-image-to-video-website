@@ -40,7 +40,10 @@ export function cleanDesc(desc: string): string {
     .replace(/EVA\s*/gi, "").replace(/上游/g, "服务");
 }
 export const round01 = (n: number) => Math.round(n * 10) / 10;
-const PRICE_KEYS = new Set(["credits5s","creditsPerSecond","credits","creditsPerImage","creditsPerCall","inputCreditsPerM","outputCreditsPerM"]);
+// Per-second sale prices keep 4-decimal precision: rounding them to 0.1
+// made the client quote disagree with the server charge (409 on submit).
+const round4 = (n: number) => Math.round(n * 10000) / 10000;
+const PRICE_KEYS = new Set(["credits5s","credits","creditsPerImage","creditsPerCall","inputCreditsPerM","outputCreditsPerM"]);
 const DROP_KEYS = new Set(["provider","upstreamUnavailable","testSpec","priceKnown","upstream"]);
 export function sanitizePublicModel<T extends Record<string, unknown>>(m: T): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -49,9 +52,11 @@ export function sanitizePublicModel<T extends Record<string, unknown>>(m: T): Re
     if (k === "id" && typeof v === "string") { out.id = publicModelId(v); continue; }
     if (k === "name" && typeof v === "string") { out.name = cleanDisplayName(v); continue; }
     if (k === "desc" && typeof v === "string") { out.desc = cleanDesc(v); continue; }
+    if (k === "creditsPerSecond" && typeof v === "number") { out[k] = round4(v); continue; }
     if (PRICE_KEYS.has(k) && typeof v === "number") { out[k] = round01(v); continue; }
     if ((k === "creditsByResolution" || k === "creditsPerSecondByResolution") && v && typeof v === "object") {
-      out[k] = Object.fromEntries(Object.entries(v as Record<string, number>).map(([r, n]) => [r, round01(n)]));
+      const round = k === "creditsPerSecondByResolution" ? round4 : round01;
+      out[k] = Object.fromEntries(Object.entries(v as Record<string, number>).map(([r, n]) => [r, round(n)]));
       continue;
     }
     out[k] = v;
