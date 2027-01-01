@@ -42,3 +42,25 @@ test("registration accepts without asserting provider receipt", () => {
   assert.match(route, /delivery: "accepted"/);
   assert.doesNotMatch(route, /已发送/);
 });
+
+test("only an explicit provider response marks a resend as received", async () => {
+  for (const [ok, delivery, expected] of [
+    [true, "provider", "provider"], [true, undefined, null],
+    [false, "queued", "queued"], [false, "failed", "failed"],
+  ]) {
+    const state = {};
+    const setters = Object.fromEntries(["Delivery", "Notice", "Error", "Code", "Busy", "ResendChallenge", "TurnstileToken"]
+      .map(key => ["set" + key, value => state[key] = value]));
+    const fn = bar.slice(bar.indexOf("async function resendVerify"), bar.indexOf("useEffect", bar.indexOf("async function resendVerify")));
+    const deps = {
+      ...setters, tab: "code", busy: false, email: "a@example.org", user: null,
+      siteKey: null, widgetId: {current: null},
+      post: async () => ({res: {ok}, data: {delivery, message: "测试提示", error: "测试错误"}})
+    };
+    await Function(...Object.keys(deps), fn + ";return resendVerify()")(...Object.values(deps));
+    assert.equal(state.Delivery, expected);
+    assert.equal(state.Error, ok ? null : "测试错误");
+    assert.equal(state.Busy, false);
+    if (delivery === "provider") assert.equal(state.Code, "");
+  }
+});

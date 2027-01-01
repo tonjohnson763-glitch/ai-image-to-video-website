@@ -34,8 +34,8 @@ export function openAuth(tab: "login" | "register" = "login") {
 
 type Delivery = "accepted" | "provider" | "failed" | "queued" | null;
 
-function codeHint(email: string, delivery: Delivery) {
-  if (!email.trim()) return "请输入注册邮箱和6位验证码";
+function codeHint(email: string, delivery: Delivery, hasFeedback = false) {
+  if (!email.trim() || hasFeedback) return "请输入注册邮箱和6位验证码";
   if (delivery === "provider") return "邮件服务商已接收验证码邮件，请查收并输入6位验证码。";
   if (delivery === "accepted") return "注册请求已受理，尚未确认邮件服务商接收。";
   if (delivery === "queued") return "验证码邮件排队中，尚未交给邮件服务商。";
@@ -306,7 +306,7 @@ export default function AuthBar({
         setDelivery(null);
         const { res, data } = await post("/api/auth/register", { email: email.trim(), password });
         if (!res.ok) { setError(data.error ?? "操作失败，请重试"); return; }
-        setDelivery(data.delivery === "provider" ? "provider" : "accepted");
+        setDelivery("accepted");
         setTab("code"); setPassword(""); setCode("");
         return;
       }
@@ -505,7 +505,7 @@ export default function AuthBar({
               {tab === "register"
                 ? "支持 QQ 邮箱注册。请先提交注册，收到邮件后输入验证码完成注册，再重新登录；新账号 0 积分。"
                 : tab === "code"
-                  ? (error || notice) && email.trim() ? "请输入注册邮箱和6位验证码" : codeHint(email, delivery)
+                  ? codeHint(email, delivery, Boolean(error || notice))
                   : tab === "forgot"
                     ? "填注册邮箱，重置链接 15 分钟内有效。"
                     : "登录后生成记录保存在云端，换手机、换电脑也能查看。"}
