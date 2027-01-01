@@ -1048,16 +1048,59 @@ zoomBy(e.deltaY < 0? 1 / 0.9: 0.9, e.clientX - (rect?.left?? 0), e.clientY - (re
 <div className="absolute inset-0 touch-none" />
 <div className="absolute left-0 top-0 origin-top-left"
 style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`}}>
-<svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
-{edges.map((edge) => {
+<style>{`
+@keyframes kl-edge-flow { to { stroke-dashoffset: -28; } }
+.kl-edge-flow { animation: kl-edge-flow 1.6s linear infinite; }
+.kl-edge-flow-fast { animation: kl-edge-flow .55s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .kl-edge-flow, .kl-edge-flow-fast { animation: none; }
+  .kl-edge-particle { display: none; }
+}
+`}</style>
+<svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1" aria-hidden="true">
+<defs>
+<linearGradient id="kl-edge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+<stop offset="0%" stopColor="#007F62" />
+<stop offset="100%" stopColor="#83E3BF" />
+</linearGradient>
+<linearGradient id="kl-edge-grad-active" x1="0%" y1="0%" x2="100%" y2="0%">
+<stop offset="0%" stopColor="#83E3BF" />
+<stop offset="100%" stopColor="#FFB348" />
+</linearGradient>
+</defs>
+{edges.map((edge, edgeIndex) => {
 const from = nodes.find((n) => n.id === edge.from);
 const to = nodes.find((n) => n.id === edge.to);
 if (!from ||!to) return null;
 const x1 = from.x + NODE_W, y1 = from.y + 28, x2 = to.x, y2 = to.y + 28;
 const bend = Math.max(60, Math.abs(x2 - x1) / 2);
+const d = `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`;
+const active = to.data.status === "queued" || to.data.status === "processing";
+const highlighted = pendingFrom === edge.from || selected === edge.from || selected === edge.to;
+// Performance guard: particles only on the first 40 edges, dash flow off beyond 80.
+const showParticles = edgeIndex < 40;
+const showFlow = edgeIndex < 80;
+const particleDur = active ? "1.4s" : "3.6s";
 return (
-<path key={edge.id} d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`}
-fill="none" stroke={pendingFrom === edge.from? "#818cf8": "#6366f1"} strokeWidth={2.5} />
+<g key={edge.id}>
+<path d={d} fill="none" stroke={active ? "#FFB348" : "#007F62"}
+strokeOpacity={active ? 0.35 : highlighted ? 0.4 : 0.22} strokeWidth={active ? 9 : 7} strokeLinecap="round" />
+<path d={d} fill="none" stroke={`url(#${active ? "kl-edge-grad-active" : "kl-edge-grad"})`}
+strokeOpacity={highlighted || active ? 1 : 0.85} strokeWidth={active ? 3.2 : 2.5} strokeLinecap="round" />
+{showFlow && (
+<path d={d} fill="none" stroke={active ? "#FFE3B3" : "#D9F7E9"} strokeOpacity={active ? 0.95 : 0.55}
+strokeWidth={active ? 2 : 1.6} strokeLinecap="round" strokeDasharray="7 21"
+className={active ? "kl-edge-flow-fast" : "kl-edge-flow"} />
+)}
+{showParticles && [0, 0.5].map((offset) => (
+<circle key={offset} className="kl-edge-particle" r={active ? 4 : 3}
+fill={active ? "#FFB348" : "#83E3BF"} opacity={active ? 1 : 0.9}>
+<animateMotion dur={particleDur} begin={`${-(offset * (active ? 1.4 : 3.6) + (edgeIndex % 7) * 0.23)}s`}
+repeatCount="indefinite" path={d} />
+</circle>
+))}
+<circle cx={x2} cy={y2} r={active ? 5 : 4} fill={active ? "#FFB348" : "#83E3BF"} opacity={0.95} />
+</g>
 );
 })}
 </svg>
