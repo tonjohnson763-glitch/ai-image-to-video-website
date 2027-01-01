@@ -56,6 +56,8 @@ export default function AuthBar({
   const [verificationError, setVerificationError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [loginChallenge, setLoginChallenge] = useState(false);
+  const [resendChallenge, setResendChallenge] = useState(false);
+  const pendingResend = useRef(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<HTMLDivElement>(null);
   const authRevision = useRef(0);
@@ -125,7 +127,7 @@ export default function AuthBar({
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [open, siteKey, attempt]);
 
-  const needVerification = tab === "register" || tab === "forgot" || loginChallenge;
+  const needVerification = tab === "register" || tab === "forgot" || loginChallenge || resendChallenge;
 
   useEffect(() => {
     if (!open || !needVerification || !siteKey || !turnstileRef.current) return;
@@ -235,7 +237,7 @@ export default function AuthBar({
     };
   }, [open, needVerification, siteKey, attempt]);
 
-  const waitingForVerification = needVerification &&
+  const waitingForVerification = (tab === "register" || tab === "forgot" || loginChallenge) &&
     (siteKey === undefined || Boolean(siteKey && !turnstileToken));
 
   async function post(path: string, body: Record<string, unknown>) {
@@ -310,13 +312,36 @@ export default function AuthBar({
   async function resendVerify() {
     const target = user?.email ?? email.trim();
     if (!target) { setError("先填邮箱"); return; }
+    if (!user && siteKey !== null && !turnstileToken) {
+      pendingResend.current = true;
+      setResendChallenge(true);
+      setError(null);
+      setNotice("\u8bf7\u5148\u5b8c\u6210\u4eba\u673a\u9a8c\u8bc1\uff0c\u5b8c\u6210\u540e\u81ea\u52a8\u91cd\u53d1\u9a8c\u8bc1\u7801");
+      return;
+    }
     setBusy(true); setError(null); setNotice(null);
     try {
       const { data } = await post("/api/auth/resend-verification", { email: target });
       setNotice(data.message ?? "如果该邮箱待验证，验证邮件已发送（或待发），没收到请看垃圾箱/广告邮件");
     } catch (e) { setError(e instanceof Error && e.message.includes("超时") ? e.message : "网络出错，请检查后重试"); }
-    finally { setBusy(false); }
+    finally {
+      setBusy(false);
+      setResendChallenge(false);
+      setTurnstileToken("");
+      if (widgetId.current !== null && window.turnstile) {
+        try { window.turnstile.reset(widgetId.current); }
+        catch { setAttempt((n) => n + 1); }
+      }
+    }
   }
+
+  useEffect(() => {
+    if (turnstileToken && pendingResend.current) {
+      pendingResend.current = false;
+      void resendVerify();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnstileToken]);
 
   async function changePassword() {
     const current = window.prompt("输入当前密码");
@@ -476,7 +501,7 @@ export default function AuthBar({
               </label>
             )}
             {needVerification && siteKey && <div ref={turnstileRef} className="mb-4 flex min-h-[65px] w-full items-center justify-center overflow-hidden [&_iframe]:max-w-full" />}
-            {waitingForVerification && <p role="status" className="mb-2 text-sm text-[#C4DCD2]">
+            {(waitingForVerification || (resendChallenge && !turnstileToken)) && <p role="status" className="mb-2 text-sm text-[#C4DCD2]">
               {verificationError || (siteKey ? "请完成人机验证" : "正在加载验证配置…")}
               <button type="button" className="ml-2 min-h-11 text-[#83E3BF]" onClick={() => {
                 setTurnstileToken(""); setVerificationError(""); setAttempt((n) => n + 1);
