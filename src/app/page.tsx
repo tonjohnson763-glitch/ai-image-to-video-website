@@ -173,14 +173,18 @@ export default function Home() {
     }
   }
   const [resolution, setResolution] = useState("720P");
-  const [statsLabel, setStatsLabel] = useState("");
-  useEffect(() => { let live = true;
-    fetch("/api/models/stats?scope=video").then(r => r.ok ? r.json() : null).then(d => {
-      if (!live || !d?.items) return;
-      const it = d.items.find((x: {modelId:string}) => x.modelId === publicModelId(modelId));
-      setStatsLabel(it?.label ?? "近24小时 · 暂无样本（0单）");
-    }).catch(() => {}); return () => { live = false; };
-  }, [modelId]);
+  const [stats, setStats] = useState<{ modelId: string; label: string }[] | null>(null);
+  const statsLabel = stats
+    ? (stats.find(item => item.modelId === publicModelId(modelId))?.label ?? "近24小时 · 暂无样本（0单）")
+    : "";
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/models/stats?scope=video", { signal: controller.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (Array.isArray(d?.items)) setStats(d.items); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   const selectedModel = ALL_VIDEO_MODELS.find((m) => m.id === modelId);
   useEffect(() => {
     try {
