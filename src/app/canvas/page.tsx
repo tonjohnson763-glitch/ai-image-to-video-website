@@ -887,7 +887,7 @@ aria-label="项目名"
 <button type="button" className={toolBtn(panel === "editor")} onClick={() => setPanel(panel === "editor"? null: "editor")}><span className="text-lg">✂</span>剪辑器</button>
 <button type="button" className={`${toolBtn(false)} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canUndo} title="撤销（Ctrl+Z）" onClick={undoCanvas}><span className="text-lg">↩</span>撤销</button>
 <button type="button" className={`${toolBtn(false)} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canRedo} title="重做（Ctrl+Shift+Z / Ctrl+Y）" onClick={redoCanvas}><span className="text-lg">↪</span>重做</button>
-<div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-[#6B8F81]">
+<div className="sticky bottom-0 mt-auto flex flex-col items-center gap-1 bg-[#0E2A24] pb-1 text-[11px] text-[#6B8F81]">
 <button type="button" aria-label="缩小" className="flex h-8 w-8 items-center justify-center rounded-lg text-base hover:bg-[#14332B]" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
 <button type="button" aria-label="放大" className="flex h-8 w-8 items-center justify-center rounded-lg text-base hover:bg-[#14332B]" onClick={() => zoomBy(1 / 0.8)}>＋</button>
