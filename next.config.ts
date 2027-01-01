@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
 const nextConfig: NextConfig = {
+  // 不暴露 X-Powered-By: Next.js 框架指纹。
+  poweredByHeader: false,
   async headers() {
     return [{
       source: "/_next/static/:path*",
@@ -16,6 +18,8 @@ const nextConfig: NextConfig = {
         { key: "X-Frame-Options", value: "DENY" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+        // 只禁用本站未使用的设备权限；麦克风/自动播放/全屏/剪贴板等在用能力不关。
+        { key: "Permissions-Policy", value: "camera=(), geolocation=(), usb=(), serial=(), bluetooth=(), midi=(), magnetometer=(), gyroscope=(), accelerometer=()" },
       ],
     }];
   },
