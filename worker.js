@@ -4,6 +4,7 @@ import app from "./.open-next/worker.js";
 export * from "./.open-next/worker.js";
 import { processJob, timeout } from "./src/lib/paid";
 import { reconcileCalls } from "./src/lib/eva-settlement";
+import { checkPriceSync } from "./src/lib/price-watch";
 import { processEvaImageJob, recoverImages } from "./src/lib/eva-image-job";
 import { storageFromEnv } from "./src/lib/storage";
 import { adminOriginAllowed } from "./src/lib/admin-origin";
@@ -63,7 +64,7 @@ const worker = {
   async scheduled(event, env) {
     for (const [k, v] of Object.entries(env)) if (typeof v === "string") process.env[k] = v;
     // Ledger reconciliation should also run when object storage is down.
-    const results = await Promise.allSettled([reconcileCalls(env.DB), recoverMedia(event, env)]);
+    const results = await Promise.allSettled([reconcileCalls(env.DB), recoverMedia(event, env), checkPriceSync(env, event.scheduledTime)]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
   },
 };
