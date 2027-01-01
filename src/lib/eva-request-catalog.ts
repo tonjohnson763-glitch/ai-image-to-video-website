@@ -6,7 +6,7 @@ export interface EvaRequestModel { id:string; upstream:string; name:string; fami
 export const EVA_REQUEST_CATALOG: EvaRequestModel[] = [
  {"id": "eva-req-seedance-2-0-request-line-d", "upstream": "seedance-2-0-request-line-d", "name": "Seedance 2.0 · 线路 D", "family": "Seedance", "minDuration": 4, "maxDurationSec": 15, "prices": {"480P": 1.3, "720P": 2.5, "1080P": 4.8, "4K": 13.0}},
  {"id": "eva-req-h3-30s-portrait", "upstream": "h3-30s-portrait", "name": "MiniMax H3 · 30 秒竖屏拼接", "family": "MiniMax", "minDuration": 30, "maxDurationSec": 30, "prices": {"720P": 0.3}},
- {"id": "eva-req-happywan-request", "upstream": "happywan-request", "name": "HappyWan", "family": "HappyWan", "minDuration": 2, "maxDurationSec": 45, "prices": {"480P": 2.8, "720P": 4.5, "1080P": 8.0}},
+ {"id": "eva-req-happywan-request", "upstream": "happywan-request", "name": "HappyWan", "family": "HappyWan", "minDuration": 2, "maxDurationSec": 45, "prices": {"480P": 2.4}},
  {"id": "eva-req-seedance-2-5-request-line-a", "upstream": "seedance-2-5-request-line-a", "name": "Seedance 2.5 · 线路 A", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 5.2}},
  {"id": "eva-req-seedance-2-6-flash-request-line-l", "upstream": "seedance-2-6-flash-request-line-l", "name": "Seedance 2.6 Flash · 线路 L", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 3.99}},
  {"id": "eva-req-h3-20s-landscape", "upstream": "h3-20s-landscape", "name": "MiniMax H3 · 20 秒横屏拼接", "family": "MiniMax", "minDuration": 20, "maxDurationSec": 20, "prices": {"720P": 0.3}},

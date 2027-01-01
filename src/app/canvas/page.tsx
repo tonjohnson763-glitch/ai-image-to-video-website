@@ -793,7 +793,7 @@ setNotice(`导入成功：${imported.projectName}（${imported.nodes.length} 个
 }
 
 const toolBtn = (active: boolean) =>
-`flex w-full flex-col items-center gap-1 whitespace-nowrap rounded-xl px-0.5 py-2.5 text-[11px] ${active? "bg-[#14332B] text-white": "text-[#9DBFAF] hover:bg-[#14332B]/70 hover:text-[#DDEEE5]"}`;
+`flex w-full flex-col items-center gap-0.5 whitespace-nowrap rounded-xl px-0.5 py-1.5 text-[11px] ${active? "bg-[#14332B] text-white": "text-[#9DBFAF] hover:bg-[#14332B]/70 hover:text-[#DDEEE5]"}`;
 const chip = (active: boolean) =>
 `inline-flex min-h-11 items-center rounded-full px-3 py-2 text-sm whitespace-nowrap ${active? "bg-[#007F62] text-white": "bg-[#14332B] text-[#C4DCD2] hover:bg-[#1E4439]"}`;
 const menuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-[#DDEEE5] hover:bg-[#14332B]";
@@ -877,7 +877,7 @@ aria-label="项目名"
 )}
 <div className="relative flex flex-1 overflow-hidden">
 {/* 左竖排工具栏（桌面） */}
-<nav className="z-30 hidden w-[68px] shrink-0 overflow-x-hidden overflow-y-auto flex-col items-center gap-1 border-r border-[#23473D] bg-[#0E2A24] px-1 py-3 md:flex">
+<nav className="z-30 hidden w-[68px] shrink-0 overflow-x-hidden overflow-y-auto flex-col items-center gap-0.5 border-r border-[#23473D] bg-[#0E2A24] px-1 py-3 md:flex">
 <button type="button" className={toolBtn(panel === "nodes")} onClick={() => setPanel(panel === "nodes"? null: "nodes")}><span className="text-lg">⧉</span>节点列表</button>
 <button type="button" className={toolBtn(panel === "square")} onClick={() => setPanel(panel === "square"? null: "square")}><span className="text-lg">✦</span>素材广场</button>
 <button type="button" className={toolBtn(panel === "assets")} onClick={() => setPanel(panel === "assets"? null: "assets")}><span className="text-lg">▣</span>资产库</button>
@@ -888,9 +888,9 @@ aria-label="项目名"
 <button type="button" className={`${toolBtn(false)} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canUndo} title="撤销（Ctrl+Z）" onClick={undoCanvas}><span className="text-lg">↩</span>撤销</button>
 <button type="button" className={`${toolBtn(false)} disabled:cursor-not-allowed disabled:opacity-35`} disabled={!canRedo} title="重做（Ctrl+Shift+Z / Ctrl+Y）" onClick={redoCanvas}><span className="text-lg">↪</span>重做</button>
 <div className="mt-auto flex flex-col items-center gap-1 text-[11px] text-[#6B8F81]">
-<button type="button" aria-label="缩小" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-[#14332B]" onClick={() => zoomBy(0.8)}>−</button>
+<button type="button" aria-label="缩小" className="flex h-8 w-8 items-center justify-center rounded-lg text-base hover:bg-[#14332B]" onClick={() => zoomBy(0.8)}>−</button>
 <span>{Math.round(viewport.k * 100)}%</span>
-<button type="button" aria-label="放大" className="flex h-11 w-11 items-center justify-center rounded-lg text-base hover:bg-[#14332B]" onClick={() => zoomBy(1 / 0.8)}>＋</button>
+<button type="button" aria-label="放大" className="flex h-8 w-8 items-center justify-center rounded-lg text-base hover:bg-[#14332B]" onClick={() => zoomBy(1 / 0.8)}>＋</button>
 </div>
 </nav>
 
