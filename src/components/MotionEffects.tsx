@@ -69,15 +69,6 @@ export default function MotionEffects() {
   }, [pathname]);
 
   useEffect(() => {
-    const main = document.querySelector("main");
-    if (main) {
-      main.classList.remove("hm-page-enter");
-      void (main as HTMLElement).offsetWidth;
-      main.classList.add("hm-page-enter");
-    }
-  }, [pathname]);
-
-  useEffect(() => {
     const onClick = (e: MouseEvent) => {
       const target = (e.target as HTMLElement).closest("button, a");
       if (!target || (target as HTMLButtonElement).disabled) return;
