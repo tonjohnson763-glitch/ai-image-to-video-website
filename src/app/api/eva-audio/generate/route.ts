@@ -65,7 +65,8 @@ async function handlePOST(req: NextRequest) {
     const taskId = await evaAudioCreate(prompt, cap);
     await db.prepare("UPDATE eva_calls SET upstream_task_id=?,updated_at=? WHERE id=? AND state='held'")
       .bind(taskId, new Date().toISOString(), ref).run();
-  } catch {
+  } catch (e) {
+    console.error("audio_submit_failed", String(e).slice(0, 300));
     await refundCall(db, ref, "audio_submit_failed");
     return NextResponse.json({ error: "生成提交失败，已退积分" }, { status: 502 });
   }
