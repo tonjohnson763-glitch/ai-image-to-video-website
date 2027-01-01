@@ -47,6 +47,7 @@ export default function AuthBar({
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"login" | "register" | "forgot" | "code">("login");
   const [code, setCode] = useState("");
+  const [codeSentEmail, setCodeSentEmail] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -277,6 +278,7 @@ export default function AuthBar({
       if (tab === "register") {
         const { res, data } = await post("/api/auth/register", { email: email.trim(), password });
         if (!res.ok) { setError(data.error ?? "操作失败，请重试"); return; }
+        setCodeSentEmail(email.trim().toLowerCase());
         setNotice("验证码已发送到邮箱（没收到请看垃圾箱/广告邮件），输入验证码完成注册");
         setTab("code"); setPassword(""); setCode("");
         return;
@@ -323,7 +325,10 @@ export default function AuthBar({
     try {
       const { res, data } = await post("/api/auth/resend-verification", { email: target });
       if (!res.ok || !data.message) setError(data.error ?? "重发失败，请稍后重试");
-      else setNotice(data.message);
+      else {
+        if (data.message.includes("已交给邮件服务商")) setCodeSentEmail(target.trim().toLowerCase());
+        setNotice(data.message);
+      }
     } catch (e) { setError(e instanceof Error && e.message.includes("超时") ? e.message : "网络出错，请检查后重试"); }
     finally {
       setBusy(false);
@@ -464,7 +469,9 @@ export default function AuthBar({
               {tab === "register"
                 ? "支持 QQ 邮箱注册。注册后验证码发到邮箱，输入验证码完成注册，再重新登录；新账号 0 积分。"
                 : tab === "code"
-                  ? "验证码已发送到邮箱（15 分钟内有效，没收到请看垃圾箱/广告邮件）。输入验证码完成注册，然后重新登录账号。"
+                  ? codeSentEmail && codeSentEmail === email.trim().toLowerCase()
+                    ? "验证码已发送到邮箱（15 分钟内有效，没收到请看垃圾箱/广告邮件）。输入验证码完成注册，然后重新登录账号。"
+                    : "请填写已提交注册的邮箱，并输入邮箱中的 6 位验证码（15 分钟内有效，没收到请看垃圾箱/广告邮件，或点下方“重发验证码”）。完成注册后重新登录账号。"
                   : tab === "forgot"
                     ? "填注册邮箱，重置链接 15 分钟内有效。"
                     : "登录后生成记录保存在云端，换手机、换电脑也能查看。"}
@@ -530,7 +537,10 @@ export default function AuthBar({
                   className="text-[#5ED6AC] hover:underline">忘记密码</button>
               )}
               {tab !== "code" && (
-                <button type="button" onClick={() => { setTab("code"); setError(null); setNotice(null); }}
+                <button type="button" onClick={() => {
+                    if (!email.trim()) { setError("请先填写邮箱，再输入验证码完成注册"); setNotice(null); return; }
+                    setTab("code"); setError(null); setNotice(null);
+                  }}
                   className="text-[#5ED6AC] hover:underline">输入验证码完成注册</button>
               )}
               <button type="button" onClick={resendVerify} disabled={busy}
