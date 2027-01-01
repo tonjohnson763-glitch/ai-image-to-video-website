@@ -364,24 +364,56 @@ async function issueTokenAndMail(user: UserRow, purpose: MailPurpose): Promise<v
   const token = randomHex(32);
   const ttl = purpose === "verify" ? VERIFY_TTL_MS : RESET_TTL_MS;
   const now = new Date();
-  // 新 token 使旧的未用 token 失效
-  await db.prepare(
-    "UPDATE auth_tokens SET used_at=? WHERE user_id=? AND purpose=? AND used_at IS NULL",
-  ).bind(now.toISOString(), user.id, purpose).run().catch(() => {});
+  // Reset links: a new one invalidates older ones (security).
+  // Verify links: keep older unexpired ones valid. Customers often click
+  // the first mail after resending; invalidating it showed "link invalid"
+  // and looked like the mail never arrived.
+  if (purpose === "reset") {
+    await db.prepare(
+      "UPDATE auth_tokens SET used_at=? WHERE user_id=? AND purpose=? AND used_at IS NULL",
+    ).bind(now.toISOString(), user.id, purpose).run().catch(() => {});
+  }
   await db.prepare(
     "INSERT INTO auth_tokens (id,user_id,purpose,token_hash,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)",
   ).bind(
     crypto.randomUUID(), user.id, purpose, await sha256Hex(token),
     new Date(now.getTime() + ttl).toISOString(), now.toISOString(),
   ).run();
+  // 6-digit code (primary flow): typed into the site to finish
+  // registration, then the user logs in again. Stored hashed, 15-min TTL,
+  // a new code invalidates older codes. The link stays as fallback.
+  let code = "";
+  if (purpose === "verify") {
+    code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
+    await db.prepare(
+      "UPDATE auth_tokens SET used_at=? WHERE user_id=? AND purpose='verify_code' AND used_at IS NULL",
+    ).bind(now.toISOString(), user.id).run().catch(() => {});
+    await db.prepare(
+      "INSERT INTO auth_tokens (id,user_id,purpose,token_hash,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)",
+    ).bind(
+      crypto.randomUUID(), user.id, "verify_code",
+      await sha256Hex(`${user.id}:${code}`),
+      new Date(now.getTime() + 15 * 60_000).toISOString(), now.toISOString(),
+    ).run();
+  }
   const link = purpose === "verify"
     ? `${siteUrl()}/auth/verify?token=${token}`
     : `${siteUrl()}/auth/reset?token=${token}`;
-  const subject = purpose === "verify" ? "验证你的 keylife 邮箱" : "重置你的 keylife 密码";
+  const subject = purpose === "verify" ? `【${code}】keylife 注册验证码` : "重置你的 keylife 密码";
   const body = purpose === "verify"
-    ? `你好，\n\n点击下面的链接验证邮箱（24 小时内有效，只能用一次）：\n${link}\n\n如果不是你本人注册，请忽略这封邮件。\nkeylife.cyou`
+    ? `你好，\n\n你的 keylife 注册验证码是：${code}（15 分钟内有效）\n回到网站输入验证码，点击「完成注册」，然后重新登录账号。\n\n也可以点击链接验证邮箱（24 小时内有效）：\n${link}\n\n没找到这封邮件时，请查看垃圾箱/广告邮件文件夹。\n如果不是你本人注册，请忽略这封邮件。\nkeylife.cyou`
     : `你好，\n\n点击下面的链接重置密码（15 分钟内有效，只能用一次）：\n${link}\n\n如果不是你本人操作，请忽略这封邮件，你的密码不会改变。\nkeylife.cyou`;
-  await enqueueMail(user.email, purpose, subject, body);
+  const action = purpose === "verify" ? "验证邮箱" : "重置密码";
+  const html = `<div style="font-family:sans-serif;line-height:1.7;color:#132F2B">`
+    + `<p>你好，</p>`
+    + (purpose === "verify"
+      ? `<p>你的 keylife 注册验证码是：</p><p style="font-size:32px;font-weight:bold;letter-spacing:6px;color:#007F62">${code}</p><p>回到网站输入验证码，点击「完成注册」，然后重新登录账号。验证码 15 分钟内有效。</p><p>也可以点击下面的按钮验证邮箱（24 小时内有效）：</p>`
+      : `<p>点击下面的按钮${action}（15 分钟内有效）：</p>`)
+    + `<p><a href="${link}" style="display:inline-block;background:#007F62;color:#fff;padding:12px 28px;border-radius:999px;text-decoration:none">${action}</a></p>`
+    + `<p style="color:#5b7268;font-size:13px">按钮打不开时复制链接到浏览器：<br>${link}</p>`
+    + (purpose === "verify" ? `<p style="color:#5b7268;font-size:13px">没找到这封邮件时，请查看垃圾箱/广告邮件文件夹。</p>` : "")
+    + `<p style="color:#5b7268;font-size:13px">如果不是你本人操作，请忽略这封邮件。keylife.cyou</p></div>`;
+  await enqueueMail(user.email, purpose, subject, body, html);
 }
 
 /** 重发验证信：统一 202。 */
@@ -390,6 +422,54 @@ export async function resendVerification(email: string): Promise<void> {
   if (user && !user.email_verified_at) {
     await issueTokenAndMail(user, "verify").catch(() => {});
   }
+}
+
+const CODE_THRESHOLDS = [{ count: 5, blockSec: 15 * 60 }];
+
+/** 输入验证码完成注册：成功后标记已验证，前端引导重新登录。 */
+export async function verifyEmailCode(
+  email: string, code: string, ip: string,
+): Promise<{ ok: true } | { error: string; status: number; retryAfterSec?: number }> {
+  const db = await getDb();
+  if (!db) return { error: "账号服务暂不可用，请稍后重试", status: 503 };
+  await ensureAuthSchema();
+  const key = `verify-code:${await sha256Hex(`${ip}|${email}`)}`;
+  const check = await rateCheck(key);
+  if (check.blocked) {
+    return { error: "尝试次数过多，请稍后再试", status: 429, retryAfterSec: check.retryAfterSec };
+  }
+  const fail = async () => {
+    await rateRecordFailure(key, CODE_THRESHOLDS);
+    return { error: "验证码错误或已过期，请重新获取", status: 400 } as const;
+  };
+  if (!/^\d{6}$/.test(code)) return fail();
+  const user = await findUserByEmail(email).catch(() => null);
+  if (!user || user.disabled) return fail();
+  if (user.email_verified_at) return { ok: true };
+  const row = await db.prepare(
+    "SELECT id,user_id,expires_at,used_at FROM auth_tokens WHERE user_id=? AND purpose='verify_code' AND token_hash=?",
+  ).bind(user.id, await sha256Hex(`${user.id}:${code}`)).first<TokenRow>().catch(() => null);
+  if (!row || row.used_at || Date.parse(row.expires_at) <= Date.now()) return fail();
+  const now = new Date().toISOString();
+  const marker = `${now}#${randomHex(8)}`;
+  let results: unknown[];
+  try {
+    results = await runBatch(db, [
+      db.prepare("UPDATE auth_tokens SET used_at=? WHERE id=? AND used_at IS NULL")
+        .bind(marker, row.id),
+      db.prepare(
+        `UPDATE users SET email_verified_at=? WHERE id=? AND email_verified_at IS NULL AND EXISTS(SELECT 1 FROM auth_tokens WHERE id=? AND used_at=?)`,
+      ).bind(now, user.id, row.id, marker),
+      db.prepare(
+        "UPDATE auth_tokens SET used_at=? WHERE user_id=? AND purpose IN ('verify','verify_code') AND used_at IS NULL",
+      ).bind(now, user.id),
+    ]);
+  } catch {
+    return { error: "账号服务暂不可用，请稍后重试", status: 503 };
+  }
+  if (batchChanges(results[0]) !== 1) return fail();
+  await rateClear(key);
+  return { ok: true };
 }
 
 /** 找回密码：统一 202。 */

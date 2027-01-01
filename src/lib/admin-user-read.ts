@@ -351,6 +351,7 @@ export async function queryUsers(
                   "credits-adjust",
                   r.disabled ? "user-enable" : "user-disable",
                   "sessions-reset",
+                  ...(r.email_verified_at ? [] : ["user-verify-email"]),
                 ]
               : [],
         }

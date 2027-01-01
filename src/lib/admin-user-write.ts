@@ -26,6 +26,7 @@ export const operations = [
   "user-disable",
   "user-enable",
   "sessions-reset",
+  "user-verify-email",
 ];
 export const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 export const failure = (status: number, code: string, error: string) => ({
@@ -132,7 +133,7 @@ export async function mutate(db: DB, b: Record<string, unknown>, key?: string) {
         createdAt: new Date(Number(row.created) * 1000).toISOString(),
         wasDisabled: !!row.was_disabled,
         disabled: !!row.now_disabled,
-        sessionsRevoked: !money,
+        sessionsRevoked: !money && action !== "user-verify-email",
         beforeT: row.before_t,
         afterT: row.after_t,
         frozenT: row.frozen_t,
@@ -170,12 +171,19 @@ export async function mutate(db: DB, b: Record<string, unknown>, key?: string) {
     const s = await read();
     if (!s) return failure(404, "NOT_FOUND", "用户不存在");
     const { disabled: old, availableT: a, frozenT: f, auth_version: v } = s;
+    const verify = action === "user-verify-email";
+    if (verify) {
+      const row = await stmt(
+        "select email_verified_at from users where id=?", id,
+      ).first<{ email_verified_at: string | null }>();
+      if (!row || row.email_verified_at) return stale();
+    }
     const next =
       action === "user-disable" ? 1 : action === "user-enable" ? 0 : old;
     if (
       revision(s) !== b.revision ||
       (money && (expected !== a || frozen !== f)) ||
-      (!money && action !== "sessions-reset" && next === old)
+      (!money && action !== "sessions-reset" && !verify && next === old)
     )
       return stale();
     if (a + delta < 0)
@@ -208,28 +216,40 @@ export async function mutate(db: DB, b: Record<string, unknown>, key?: string) {
           ),
         ];
     if (!money) {
-      batch.push(
-        stmt(
-          "update users set disabled=?" +
-            (action === "user-disable" ? "" : ",auth_version=auth_version+1") +
-            " where id=?",
-          next,
-          id,
-        ),
-      );
-      if (action !== "user-disable")
-        batch.push(stmt("delete from sessions where user_id=?", id));
+      if (verify) {
+        // Manual verification (mail undeliverable): mark verified only,
+        // keep the customer's sessions and credits untouched.
+        batch.push(
+          stmt(
+            "update users set email_verified_at=? where id=? and email_verified_at is null",
+            new Date().toISOString(),
+            id,
+          ),
+        );
+      } else {
+        batch.push(
+          stmt(
+            "update users set disabled=?" +
+              (action === "user-disable" ? "" : ",auth_version=auth_version+1") +
+              " where id=?",
+            next,
+            id,
+          ),
+        );
+        if (action !== "user-disable")
+          batch.push(stmt("delete from sessions where user_id=?", id));
+      }
     }
     batch.push(
       stmt(
         `insert into admin_user_receipts(request_id,input_digest,was_disabled,now_disabled,before_t,after_t,frozen_t)
- values((select request_id from admin_audit a join users u on u.id=a.user_id where a.request_id=? and a.action=? and a.reason=? and u.id=? and u.disabled=? and u.auth_version=? and round(u.credits*10)=? and round(u.frozen*10)=? and ${money ? "exists(select 1 from credit_ledger where user_id=u.id and ref=a.request_id and kind=a.action and amount=a.amount and round(amount*10)=?)" : "not exists(select 1 from sessions where user_id=u.id)"}),?,?,?,?,?,?)`,
+ values((select request_id from admin_audit a join users u on u.id=a.user_id where a.request_id=? and a.action=? and a.reason=? and u.id=? and u.disabled=? and u.auth_version=? and round(u.credits*10)=? and round(u.frozen*10)=? and ${money ? "exists(select 1 from credit_ledger where user_id=u.id and ref=a.request_id and kind=a.action and amount=a.amount and round(amount*10)=?)" : verify ? "u.email_verified_at is not null" : "not exists(select 1 from sessions where user_id=u.id)"}),?,?,?,?,?,?)`,
         r,
         money ? kind : action,
         reason,
         id,
         next,
-        v + Number(!money),
+        v + Number(!money && !verify),
         a + delta,
         f,
         ...(money ? [Math.abs(delta)] : []),

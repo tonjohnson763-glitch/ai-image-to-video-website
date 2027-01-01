@@ -48,7 +48,7 @@ test("P1-3 token consume and account update are one guarded batch", () => {
 
 test("P1-3 mail body with the link is wiped on successful send", () => {
   const wipes = mail.match(/body_text=CASE WHEN \? THEN '' ELSE body_text END/g) ?? [];
-  assert.equal(wipes.length, 2); // enqueueMail + retryPendingMail
+  assert.equal(wipes.length, 1); // shared markJob for enqueueMail + retryPendingMail
 });
 
 test("P1-4 Turnstile widget is fresh on reopen; own-address resend exempt", () => {

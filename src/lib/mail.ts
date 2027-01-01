@@ -67,29 +67,51 @@ export async function mailSendStats(
 }
 
 async function trySendViaResend(
-  to: string, subject: string, text: string,
-): Promise<{ ok: boolean; error?: string }> {
+  to: string, subject: string, text: string, html?: string,
+): Promise<{ ok: boolean; error?: string; providerId?: string }> {
   const key = process.env.RESEND_API_KEY?.trim();
   if (!key) return { ok: false, error: "RESEND_API_KEY 未配置" };
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: mailFrom(), to: [to], subject, text }),
+      body: JSON.stringify({ from: mailFrom(), to: [to], subject, text, ...(html ? { html } : {}) }),
     });
     if (!res.ok) {
       const detail = (await res.text().catch(() => "")).slice(0, 300);
       return { ok: false, error: `Resend ${res.status}: ${detail}` };
     }
-    return { ok: true };
+    const data = (await res.json().catch(() => null)) as { id?: string } | null;
+    return { ok: true, providerId: data?.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "发信网络错误" };
   }
 }
 
+type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
+
+/** 记录发送结果；provider_id 是 Resend 回执号，供后台查投递状态。
+ *  列未迁移的环境自动退回不写该列，避免状态丢失导致重复发送。 */
+async function markJob(
+  db: Db, id: string, r: { ok: boolean; error?: string; providerId?: string },
+): Promise<void> {
+  const base = "status=?, attempts=attempts+1, last_error=?, sent_at=?, body_text=CASE WHEN ? THEN '' ELSE body_text END";
+  const args = [
+    r.ok ? "sent" : "failed", r.ok ? null : (r.error ?? "发送失败"),
+    r.ok ? new Date().toISOString() : null, r.ok ? 1 : 0,
+  ];
+  try {
+    await db.prepare(`UPDATE mail_jobs SET ${base}, provider_id=? WHERE id=?`)
+      .bind(...args, r.providerId ?? null, id).run();
+  } catch {
+    await db.prepare(`UPDATE mail_jobs SET ${base} WHERE id=?`)
+      .bind(...args, id).run().catch(() => {});
+  }
+}
+
 /** 入队并立即尝试发送；无密钥时留 pending_no_key，不谎报已发送。 */
 export async function enqueueMail(
-  to: string, purpose: MailPurpose, subject: string, bodyText: string,
+  to: string, purpose: MailPurpose, subject: string, bodyText: string, html?: string,
 ): Promise<{ status: string }> {
   const db = await getDb();
   if (!db) return { status: "no_db" };
@@ -109,15 +131,10 @@ export async function enqueueMail(
     console.warn(`[mail] 未配置 RESEND_API_KEY，邮件待发 job=${id} purpose=${purpose}`);
     return { status: "pending_no_key" };
   }
-  const r = await trySendViaResend(to, subject, bodyText);
+  const r = await trySendViaResend(to, subject, bodyText, html);
   // On success the body (which contains the verify/reset link) is wiped
   // in the same update; only the status record is retained.
-  await db.prepare(
-    "UPDATE mail_jobs SET status=?, attempts=attempts+1, last_error=?, sent_at=?, body_text=CASE WHEN ? THEN '' ELSE body_text END WHERE id=?",
-  ).bind(
-    r.ok ? "sent" : "failed", r.ok ? null : (r.error ?? "发送失败"),
-    r.ok ? new Date().toISOString() : null, r.ok ? 1 : 0, id,
-  ).run().catch(() => {});
+  await markJob(db, id, r);
   if (!r.ok) console.error(`[mail] 发送失败 job=${id}: ${r.error}`);
   return { status: r.ok ? "sent" : "failed" };
 }
@@ -134,12 +151,7 @@ export async function retryPendingMail(): Promise<{ ok: boolean; error?: string;
   let sent = 0, failed = 0;
   for (const job of results ?? []) {
     const r = await trySendViaResend(job.to_email, job.subject, job.body_text);
-    await db.prepare(
-      "UPDATE mail_jobs SET status=?, attempts=attempts+1, last_error=?, sent_at=?, body_text=CASE WHEN ? THEN '' ELSE body_text END WHERE id=?",
-    ).bind(
-      r.ok ? "sent" : "failed", r.ok ? null : (r.error ?? "发送失败"),
-      r.ok ? new Date().toISOString() : null, r.ok ? 1 : 0, job.id,
-    ).run().catch(() => {});
+    await markJob(db, job.id, r);
     if (r.ok) sent++; else failed++;
   }
   return { ok: true, sent, failed };
@@ -169,10 +181,17 @@ export async function listMailJobs(limit = 50) {
   if (!db) return [];
   await ensureMailTable();
   try {
-    const { results } = await db.prepare(
-      "SELECT id,to_email,purpose,subject,status,attempts,last_error,created_at,sent_at FROM mail_jobs ORDER BY created_at DESC LIMIT ?",
-    ).bind(limit).all();
-    return results ?? [];
+    try {
+      const { results } = await db.prepare(
+        "SELECT id,to_email,purpose,subject,status,attempts,last_error,created_at,sent_at,provider_id FROM mail_jobs ORDER BY created_at DESC LIMIT ?",
+      ).bind(limit).all();
+      return results ?? [];
+    } catch {
+      const { results } = await db.prepare(
+        "SELECT id,to_email,purpose,subject,status,attempts,last_error,created_at,sent_at FROM mail_jobs ORDER BY created_at DESC LIMIT ?",
+      ).bind(limit).all();
+      return results ?? [];
+    }
   } catch {
     return [];
   }

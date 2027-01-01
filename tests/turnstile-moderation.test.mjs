@@ -58,7 +58,7 @@ test("Turnstile mode: register always, login only after repeated failures", () =
   const auth = read("src/lib/auth.ts");
   assert.match(auth, /LOGIN_TURNSTILE_AFTER_FAILURES = 3/);
   const bar = read("src/components/AuthBar.tsx");
-  assert.match(bar, /needVerification = tab !== "login" \|\| loginChallenge/);
+  assert.match(bar, /needVerification = tab === "register" \|\| tab === "forgot" \|\| loginChallenge/);
   assert.match(bar, /appearance: "interaction-only"/);
   assert.match(read("src/app/api/auth/register/route.ts"), /verifyTurnstile/);
 });
