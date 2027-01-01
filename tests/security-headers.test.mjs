@@ -25,3 +25,10 @@ test("既有安全响应头保持不变", () => {
   assert.match(config, /X-Frame-Options.*DENY/);
   assert.match(config, /Strict-Transport-Security/);
 });
+
+test("全站响应带 COOP 且保留弹窗回跳", () => {
+  assert.match(config, /key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups"/);
+});
+
+
+
