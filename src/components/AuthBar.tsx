@@ -239,15 +239,28 @@ export default function AuthBar({
     (siteKey === undefined || Boolean(siteKey && !turnstileToken));
 
   async function post(path: string, body: Record<string, unknown>) {
-    const res = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, turnstileToken }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      user?: AuthUserInfo; error?: string; message?: string; turnstileRequired?: boolean;
-    };
-    return { res, data };
+    // hk reverse proxy + mobile network can stall a request indefinitely;
+    // without a timeout the button stays on 请稍候 forever. Abort at 15s
+    // and surface a clear retry message instead of hanging.
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    try {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, turnstileToken }),
+        signal: controller.signal,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        user?: AuthUserInfo; error?: string; message?: string; turnstileRequired?: boolean;
+      };
+      return { res, data };
+    } catch (e) {
+      if (controller.signal.aborted) throw Error("网络超时，请检查网络后重试");
+      throw e;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   async function submit() {
@@ -282,8 +295,8 @@ export default function AuthBar({
       setSession("ready");
       onAuthChange(data.user);
       setOpen(false); setPassword("");
-    } catch {
-      setError("网络出错，请检查后重试");
+    } catch (e) {
+      setError(e instanceof Error && e.message.includes("超时") ? e.message : "网络出错，请检查后重试");
     } finally {
       setBusy(false);
       setTurnstileToken("");
@@ -301,7 +314,7 @@ export default function AuthBar({
     try {
       const { data } = await post("/api/auth/resend-verification", { email: target });
       setNotice(data.message ?? "如果该邮箱待验证，验证邮件已发送（或待发），没收到请看垃圾箱/广告邮件");
-    } catch { setError("网络出错，请检查后重试"); }
+    } catch (e) { setError(e instanceof Error && e.message.includes("超时") ? e.message : "网络出错，请检查后重试"); }
     finally { setBusy(false); }
   }
 
