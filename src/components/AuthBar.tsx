@@ -385,6 +385,18 @@ export default function AuthBar({
     window.alert(data.message ?? "密码已修改，请重新登录");
   }
 
+  async function deleteAccount() {
+    if (!window.confirm("注销账号？积分清零、作品和画布删除，不可恢复。")) return;
+    const pwd = window.prompt("输入当前密码确认注销");
+    if (!pwd) return;
+    if (!window.confirm("最后确认：真的注销这个账号？")) return;
+    const { res, data } = await post("/api/auth/delete-account", { password: pwd });
+    if (!res.ok) { window.alert(data.error ?? "注销失败"); return; }
+    authRevision.current++;
+    onAuthChange(null);
+    window.alert(data.message ?? "账号已注销");
+  }
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     authRevision.current++;
@@ -435,6 +447,10 @@ export default function AuthBar({
         <button type="button" onClick={changePassword}
           className="min-h-11 rounded-full bg-[#14332B] px-4 py-2 text-sm text-[#C4DCD2] hover:bg-[#1E4439]">
           改密码
+        </button>
+        <button type="button" onClick={deleteAccount}
+          className="min-h-11 rounded-full bg-[#3A1F1F] px-4 py-2 text-sm text-[#F0C4C4] hover:bg-[#4A2626]">
+          注销账号
         </button>
         <button type="button" onClick={logout}
           className="min-h-11 rounded-full bg-[#14332B] px-4 py-2 text-sm text-[#C4DCD2] hover:bg-[#1E4439]">
