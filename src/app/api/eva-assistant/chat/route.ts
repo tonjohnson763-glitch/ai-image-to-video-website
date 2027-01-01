@@ -77,8 +77,11 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: "请求编号已用于不同内容", code: "idempotency_conflict" }, { status: 409 });
     if (existing.state === "succeeded" && existing.result_json)
       return NextResponse.json(JSON.parse(String(existing.result_json)));
-    if (existing.state === "delivery_pending" || existing.state === "refund_pending")
-      return NextResponse.json({ error: "结果或退款待核对，请勿重复提交", code: "REVIEW_PENDING" }, { status: 409 });
+    if (existing.state === "delivery_pending" || existing.state === "refund_pending") {
+      let deliveredText = "";
+      try { deliveredText = String(JSON.parse(String(existing.result_json ?? "{}")).text ?? ""); } catch {}
+      return NextResponse.json({ error: "回复已送达，积分待核对，可继续聊天", code: "REVIEW_PENDING", text: deliveredText, delivered: !!deliveredText, settlement: "pending" }, { status: 409 });
+    }
     if (existing.state === "failed_refunded")
       return NextResponse.json({ error: "上游调用失败，已退积分", code: "MODEL_UPSTREAM_FAILED" }, { status: 502 });
     return NextResponse.json({ error: "相同请求处理中，请勿重复提交", code: "duplicate_in_progress" }, { status: 409 });
@@ -112,7 +115,7 @@ async function handlePOST(req: NextRequest) {
     await db.prepare(`UPDATE eva_calls SET state='delivery_pending',error=COALESCE(first_error,?),first_error=COALESCE(first_error,?),last_error=?,usage_status=?,delivery_status='partial',result_json=?,updated_at=?,revision=revision+1
       WHERE id=? AND state='held'`).bind(reason, reason, reason, reason, JSON.stringify({ text }), new Date().toISOString(), ref)
       .run().catch(() => console.error(JSON.stringify({ event: "eva_review_write_failed", ref })));
-    return { error: "回复或计费待核对，积分暂时冻结，请勿重复提交", code: "REVIEW_PENDING" };
+    return { error: "回复已送达，积分待核对，可继续聊天", code: "REVIEW_PENDING", text, delivered: !!text, settlement: "pending" };
   };
   const settle = async (text: string, usage: Usage | null, finishReason: string | null = null) => {
     const input = usage?.prompt_tokens, output = usage?.completion_tokens;

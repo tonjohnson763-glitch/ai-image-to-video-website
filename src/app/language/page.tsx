@@ -176,8 +176,8 @@ function OwnedLanguage({ user, setUser }: {
     if (await copyText(text)) { setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); }
   }
 
-  const runChat = useCallback(async (intent: Intent, checkOnly: boolean) => {
-    if (resolved.current.has(intent) || intent.owner !== userId || (checkOnly ? checking.current : abortRef.current)) return;
+  const runChat = useCallback(async (intent: Intent, checkOnly: boolean): Promise<{ resolved: boolean; assistantText?: string }> => {
+    if (resolved.current.has(intent) || intent.owner !== userId || (checkOnly ? checking.current : abortRef.current)) return { resolved: false };
     const { key, model, text, messages, sessionId } = intent;
     const storageKey = userStorageKey("language-pending-" + sessionId, userId);
     const ac = new AbortController();
@@ -211,15 +211,16 @@ function OwnedLanguage({ user, setUser }: {
         }),
       });
       // readChat handles text/event-stream and JSON replays of completed requests.
-      if (stale()) return;
+      if (stale()) return { resolved: false };
       if (r.status === 401) openAuth("login");
       const result = await readChat(r, writeAssistant);
       if (!checkOnly) { try { const me = await fetch("/api/auth/me", { cache: "no-store" }); const d = await me.json(); if (d.user?.id === intent.owner) setUser(d.user); } catch {} }
       if (result.delivery === "truncated") setNotice(`达到输出上限，内容可能未完，本次实扣 ${result.credits ?? ""} 积分`);
-      if (ac.signal.aborted || stale()) return;
+      if (ac.signal.aborted || stale()) return { resolved: false };
       const rejected = !checkOnly && ([400, 401, 402, 403, 413, 429].includes(r.status)
         || ["MODEL_UNVERIFIED", "MODEL_LLM_PRICE_UNKNOWN", "MODEL_LLM_DISABLED"].includes(result.code ?? ""));
-      if ((result.text && !result.error) || result.code === "MODEL_UPSTREAM_FAILED" || rejected) {
+      const deliveredPending = result.code === "REVIEW_PENDING" && !!result.text?.trim();
+      if ((result.text && !result.error) || deliveredPending || result.code === "MODEL_UPSTREAM_FAILED" || rejected) {
         resolved.current.add(intent);
         if (checkOnly && abortRef.current && activeKey.current === key) abortRef.current.abort();
         if (safeStorage.getItem(storageKey) === JSON.stringify(intent)) safeStorage.removeItem(storageKey);
@@ -229,10 +230,14 @@ function OwnedLanguage({ user, setUser }: {
           delete next[sessionId];
           return next;
         });
-        setError(result.error ?? null);
+        if (deliveredPending) { setError(null); setNotice("回复已送达，积分待核对，可继续聊天"); }
+        else setError(result.error ?? null);
+        return { resolved: true, assistantText: result.text };
       } else if (!abortRef.current || !checkOnly) setError(uncertain);
+      return { resolved: false };
     } catch {
       if (!stale()) setError(uncertain);
+      return { resolved: false };
     } finally {
       clearTimeout(deadline);
       received();
@@ -247,6 +252,7 @@ function OwnedLanguage({ user, setUser }: {
     const resume = () => {
       if (document.visibilityState === "visible") void runChat(original, true);
     };
+    resume();
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("pageshow", resume);
     return () => {
@@ -259,9 +265,16 @@ function OwnedLanguage({ user, setUser }: {
     const text = (rawText ?? input).trim();
     if (!loaded || !text || busy || abortRef.current || checking.current || !active) return;
     if (!userId) { openAuth("login"); return; }
-    if (original) return runChat(original, true);
+    let base = baseMsgs ?? msgs;
+    if (original) {
+      const unlocked = await runChat(original, true);
+      if (!unlocked.resolved) return;
+      const at = unlocked.assistantText?.trim();
+      if (at && !(base.length && base[base.length - 1].role === "assistant" && base[base.length - 1].content.trim() === at))
+        base = [...base, { role: "assistant" as const, content: unlocked.assistantText!, ts: Date.now() }];
+    }
     try { requirePaymentCrypto(); } catch { setError(upgradeMessage); return; }
-    const messages = [...(baseMsgs ?? msgs), { role: "user" as const, content: text, ts: Date.now() }];
+    const messages = [...base, { role: "user" as const, content: text, ts: Date.now() }];
     const sendText = text;
     const intent = { owner: userId, key: secureUUID(), text: sendText, model: modelId, sessionId: active.id, messages };
     patchSession(active.id, s => ({ ...s, msgs: messages, updatedAt: Date.now(),

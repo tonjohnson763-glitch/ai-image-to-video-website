@@ -30,3 +30,12 @@ test("offline, EOF, incomplete done and invalid data leave visible text unresolv
     assert.equal(displayed,"你好");
   }
 });
+
+test("delivered pending text is displayed and returned for unlock", async () => {
+  let shown="";
+  const r=await readChat(new Response(JSON.stringify({error:"pending",code:"REVIEW_PENDING",text:"已送达回复",delivered:true}),{status:409,headers:{"Content-Type":"application/json"}}),t=>{shown=t;});
+  assert.equal(shown,"已送达回复"); assert.equal(r.code,"REVIEW_PENDING"); assert.equal(r.text,"已送达回复");
+  let shown2="";
+  const r2=await readChat(stream(partial+'data: {"error":"pending","code":"REVIEW_PENDING"}\n\n'),t=>{shown2=t;});
+  assert.equal(r2.text,"你好"); assert.equal(shown2,"你好");
+});
