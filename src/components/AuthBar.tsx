@@ -72,6 +72,8 @@ export default function AuthBar({
   useEffect(() => {
     const revision = ++authRevision.current;
     const controller = new AbortController();
+    let timedOut = false;
+    const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 8000);
     fetch("/api/auth/me", { cache: "no-store", signal: controller.signal })
       .then(async (r) => {
         const data = await r.json();
@@ -84,8 +86,16 @@ export default function AuthBar({
         onSalesChange?.(d.manualPaymentEnabled === true);
         onAuthChange(d.user ?? null);
       })
-      .catch(() => { if (!controller.signal.aborted && authRevision.current === revision) setSession("failed"); });
-    return () => controller.abort();
+      .catch(() => {
+        // Edge/network stall or failure must not block the page forever:
+        // resolve as guest so content renders; login can be retried.
+        if (authRevision.current === revision && (!controller.signal.aborted || timedOut)) {
+          setSession("failed");
+          onAuthChange(null);
+        }
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
