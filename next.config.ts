@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
 const nextConfig: NextConfig = {
+  // Four 5 MiB images expand to ~27 MiB in chat JSON. Proxy defaults to 10 MiB.
+  experimental: { proxyClientMaxBodySize: "30mb" },
   // 不暴露 X-Powered-By: Next.js 框架指纹。
   poweredByHeader: false,
   async headers() {

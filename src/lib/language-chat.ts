@@ -2,7 +2,7 @@
 // storage only. Legacy language-chat-v1 data is migrated read-only: the
 // original key is never overwritten or deleted, so a failed migration
 // cannot lose history.
-export interface ChatMsg { role: "user" | "assistant"; content: string; model?: string; ts?: number }
+export interface ChatMsg { role: "user" | "assistant"; content: string; imageCount?: number; model?: string; ts?: number }
 export interface ChatSession {
   id: string; title: string; createdAt: number; updatedAt: number;
   pinned: boolean; msgs: ChatMsg[];

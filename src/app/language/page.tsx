@@ -1,6 +1,7 @@
 "use client";
 import { usePanelFocus } from "@/lib/use-panel-focus";
 import { copyText, safeStorage, supportsFetchStream } from "@/lib/browser-compat";
+import { prepareImage, supportsImages, maxImages } from "@/lib/language-images";
 import { readChat } from "@/lib/language-stream";
 import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generation-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -17,7 +18,7 @@ import {
 
 // 语言页 V2.0：ChatGPT 式多模型对话工作台。业务逻辑不变（原 API、
 // 积分冻结结算、Idempotency-Key、SSE/JSON 兼容、账号隔离）。
-type Intent = { owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string };
+type Intent = { imageHashes?: string[]; owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string };
 const uncertain = "回复可能不完整，服务端可能已生成并计费，结果待核对，请勿重复发送";
 const PRESETS = [
   { label: "提示词优化", text: "把下面这段视频提示词优化成首尾帧描述，保留主体、服装、场景和运镜：\n" },
@@ -49,6 +50,33 @@ function OwnedLanguage({ user, setUser }: {
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
   const [input, setInput] = useState("");
+  const [pictures, setPictures] = useState<Awaited<ReturnType<typeof prepareImage>>[]>([]);
+  const [processing, setProcessing] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const currentSession = useRef(activeId);
+  useEffect(() => { currentSession.current = activeId; }, [activeId]);
+  const pictureVersion = useRef(0);
+  function clearPictures() {
+    pictureVersion.current++;
+    setPictures([]);
+    setProcessing(false);
+  }
+  async function selectPictures(files: File[]) {
+    if (!files.length) return;
+    if (files.length + pictures.length > maxImages) { setError("每条消息最多 4 张图片"); return; }
+    const version = ++pictureVersion.current;
+    setProcessing(true);
+    setError(null);
+    try {
+      const next: typeof pictures = [];
+      for (const file of files) next.push(await prepareImage(file));
+      if (version === pictureVersion.current) setPictures(prev => [...prev, ...next]);
+    } catch {
+      if (version === pictureVersion.current) setError("无法处理图片，请选择有效的 JPG、PNG 或 WebP，压缩后每张不超过 5MB");
+    } finally {
+      if (version === pictureVersion.current) setProcessing(false);
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -91,6 +119,7 @@ function OwnedLanguage({ user, setUser }: {
   const active = sessions.find((s) => s.id === activeId) ?? null;
   const msgs = useMemo(() => active?.msgs ?? [], [active]);
   const model = llmModels.find((m) => m.id === modelId) ?? null;
+  const vision = model?.available && supportsImages(modelId);
 
   useEffect(() => () => {
     loadedFor.current = undefined;
@@ -151,6 +180,7 @@ function OwnedLanguage({ user, setUser }: {
     setSessions((prev) => prev.map((s) => (s.id === id ? fn(s) : s)));
   }
   function createChat() {
+    clearPictures();
     const s = newSession();
     setSessions((prev) => [s, ...prev]); setActiveId(s.id);
     setInput(""); setError(null); setSidebarOpen(false); stickBottom.current = true;
@@ -158,6 +188,7 @@ function OwnedLanguage({ user, setUser }: {
   function deleteChat(id: string) {
     if (pending[id]) { setError(uncertain); return; }
     if (!window.confirm("删除这个对话？删除后无法恢复。")) return;
+    if (id === activeId) clearPictures();
     setSessions((prev) => {
       const next = prev.filter((s) => s.id !== id);
       if (!next.length) { const s = newSession(); setActiveId(s.id); return [s]; }
@@ -170,14 +201,18 @@ function OwnedLanguage({ user, setUser }: {
     if (t) patchSession(id, (s) => ({ ...s, title: t.slice(0, 60) }));
   }
   function pickModel(id: string) {
-    if (!llmModels.find((m) => m.id === id)?.available) return;
+    if (busy || processing || !llmModels.find((m) => m.id === id)?.available) return;
+    if (!supportsImages(id)) {
+      if (pictures.length || processing) setNotice("已清空图片，当前模型无法发送图片");
+      clearPictures();
+    }
     setModelId(id); setRecent((r) => touchRecent(r, id)); closeModelMenu();
   }
   async function copyMessage(text: string, mark: string) {
     if (await copyText(text)) { setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); }
   }
 
-  const runChat = useCallback(async (intent: Intent, checkOnly: boolean): Promise<{ resolved: boolean; assistantText?: string }> => {
+  const runChat = useCallback(async (intent: Intent, checkOnly: boolean, urls?: string[]): Promise<{ resolved: boolean; assistantText?: string }> => {
     if (resolved.current.has(intent) || intent.owner !== userId || (checkOnly ? checking.current : abortRef.current)) return { resolved: false };
     const { key, model, text, messages, sessionId } = intent;
     const storageKey = userStorageKey("language-pending-" + sessionId, userId);
@@ -208,7 +243,7 @@ function OwnedLanguage({ user, setUser }: {
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({
           model, messages, owner: intent.owner, checkOnly, stream: !checkOnly && supportsFetchStream(),
-          ...(checkOnly ? { lookupMessage: text } : { message: text }),
+          ...(checkOnly ? { lookupMessage: text, imageHashes: intent.imageHashes } : { message: text, images: urls }),
         }),
       });
       // readChat handles text/event-stream and JSON replays of completed requests.
@@ -223,6 +258,14 @@ function OwnedLanguage({ user, setUser }: {
       const deliveredPending = result.code === "REVIEW_PENDING" && !!result.text?.trim();
       if ((result.text && !result.error) || deliveredPending || result.code === "MODEL_FAILED" || rejected) {
         resolved.current.add(intent);
+        if (intent.imageHashes) {
+          if (result.text) {
+            if (currentSession.current === sessionId) setPictures(prev => prev.every((p,i) => p.hash === intent.imageHashes?.[i]) ? [] : prev);
+          } else {
+            setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, msgs: messages.slice(0,-1) } : s));
+            if (currentSession.current === sessionId) setInput(prev => prev || text);
+          }
+        }
         if (checkOnly && abortRef.current && activeKey.current === key) abortRef.current.abort();
         if (safeStorage.getItem(storageKey) === JSON.stringify(intent)) safeStorage.removeItem(storageKey);
         setPending(prev => {
@@ -249,7 +292,7 @@ function OwnedLanguage({ user, setUser }: {
 
   const original = pending[activeId];
   useEffect(() => {
-    if (!original || typeof document === "undefined") return;
+    if (!original || (original.imageHashes && busy) || typeof document === "undefined") return;
     const resume = () => {
       if (document.visibilityState === "visible") void runChat(original, true);
     };
@@ -260,14 +303,18 @@ function OwnedLanguage({ user, setUser }: {
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("pageshow", resume);
     };
-  }, [original, runChat]);
+  }, [original, runChat, busy]);
 
   async function send(rawText?: string, baseMsgs?: ChatMsg[]) {
     const text = (rawText ?? input).trim();
+    const attached = rawText === undefined ? pictures : [];
+    if (processing || (attached.length && !vision)) return;
+    if (original && attached.length && !original.imageHashes) { await runChat(original, true); return; }
     if (!loaded || !text || busy || abortRef.current || checking.current || !active) return;
     if (!userId) { openAuth("login"); return; }
     let base = baseMsgs ?? msgs;
     if (original) {
+      if (original.imageHashes) { await runChat(original, true); return; }
       const unlocked = await runChat(original, true);
       if (!unlocked.resolved) return;
       const at = unlocked.assistantText?.trim();
@@ -275,25 +322,27 @@ function OwnedLanguage({ user, setUser }: {
         base = [...base, { role: "assistant" as const, content: unlocked.assistantText!, ts: Date.now() }];
     }
     try { requirePaymentCrypto(); } catch { setError(upgradeMessage); return; }
-    const messages = [...base, { role: "user" as const, content: text, ts: Date.now() }];
+    const messages = [...base, { role: "user" as const, content: text, imageCount: attached.length || undefined, ts: Date.now() }];
     const sendText = text;
-    const intent = { owner: userId, key: secureUUID(), text: sendText, model: modelId, sessionId: active.id, messages };
+    const intent = { imageHashes: attached.length ? attached.map(p => p.hash) : undefined, owner: userId, key: secureUUID(), text: sendText, model: modelId, sessionId: active.id, messages };
     patchSession(active.id, s => ({ ...s, msgs: messages, updatedAt: Date.now(),
       title: s.msgs.length === 0 ? titleFromText(text) : s.title }));
     if (rawText === undefined) setInput("");
     stickBottom.current = true;
-    await runChat(intent, false);
+    await runChat(intent, false, attached.length ? attached.map(p => p.url) : undefined);
   }
   function regenerate() {
     const lastUserIdx = [...msgs].map((m, i) => (m.role === "user" ? i : -1)).filter((i) => i >= 0).pop();
     if (lastUserIdx === undefined || busy) return;
     if (original) { void runChat(original, true); return; }
+    if (msgs[lastUserIdx].imageCount) { setError("原图未保存，请重新选择图片后发送"); return; }
     if (!window.confirm("重新生成属于新的生成请求，可能再次扣除积分，确定继续？")) return;
     void send(msgs[lastUserIdx].content, msgs.slice(0, lastUserIdx));
   }
   function resendEdited() {
     if (editingMsg === null || busy) return;
     if (original) { void runChat(original, true); return; }
+    if (msgs[editingMsg].imageCount) { setError("原图未保存，请重新选择图片后发送"); return; }
     if (!window.confirm("编辑后重新发送可能产生新的积分费用，确定继续？")) return;
     const idx = editingMsg; const text = editText;
     setEditingMsg(null);
@@ -312,7 +361,7 @@ function OwnedLanguage({ user, setUser }: {
   const modelRow = (m: LlmModelPublic) => (
     <div key={m.id} className={`flex items-center gap-2 rounded-xl px-3 py-2 transition hover:bg-white/5 ${modelId === m.id ? "bg-[#83E3BF]/10" : ""}`}>
       <button type="button" onClick={() => pickModel(m.id)} disabled={!m.available} className="min-h-11 flex-1 text-left disabled:cursor-not-allowed disabled:opacity-50">
-        <span className="block text-sm font-medium text-[#E6F4EE]">{m.name} {m.available
+        <span className="block text-sm font-medium text-[#E6F4EE]">{m.name} {m.available && supportsImages(m.id) && "· 可传图 "}{m.available
           ? <span className="text-xs text-emerald-300">可用</span>
           : <span className="text-xs text-[#A7C4B8]">暂不可用</span>}</span>
         <span className="block text-xs text-[#A7C4B8]">{m.family} · {m.creditsPerCall !== null ? "按次计费" : "按 Token 计费"} · {saleText(m)}</span>
@@ -361,7 +410,7 @@ function OwnedLanguage({ user, setUser }: {
             <p className="px-2 pb-1 pt-3 text-xs text-[#A7C4B8]">{group}</p>
             {items.map((s) => (
               <div key={s.id} className={`group flex items-center gap-1 rounded-xl px-2 transition hover:bg-white/5 ${s.id === activeId ? "bg-[#83E3BF]/10" : ""}`}>
-                <button type="button" onClick={() => { setActiveId(s.id); setSidebarOpen(false); stickBottom.current = true; }}
+                <button type="button" onClick={() => { if (s.id !== activeId) clearPictures(); setActiveId(s.id); setSidebarOpen(false); stickBottom.current = true; }}
                   className="min-h-11 flex-1 truncate text-left text-sm text-[#E6F4EE]">{s.pinned ? "📌 " : ""}{s.title}</button>
                 <button type="button" aria-label="置顶" onClick={() => patchSession(s.id, (x) => ({ ...x, pinned: !x.pinned }))}
                   className="flex min-h-11 min-w-11 items-center justify-center text-xs text-[#A7C4B8] hover:text-[#E6F4EE]">{s.pinned ? "取消置顶" : "置顶"}</button>
@@ -383,9 +432,29 @@ function OwnedLanguage({ user, setUser }: {
         {modelPanel}</div>}
       {original && (!busy || error === uncertain) && <p role="status" className="mb-2 text-sm text-[#83E3BF]">
         {error !== uncertain && uncertain + "。"}<button type="button" className="underline" onClick={() => void runChat(original, true)}>核查原请求</button>
+        {!busy && vision && original.model === modelId && pictures.length > 0 &&
+          original.imageHashes?.length === pictures.length && pictures.every((p,i) => p.hash === original.imageHashes?.[i]) &&
+          <button type="button" className="ml-3 min-h-11 underline" onClick={() => void runChat(original, false, pictures.map(p => p.url))}>原请求重试</button>}
       </p>}
       <div className="rounded-[24px] border border-[#2F5D4F] bg-[#173A31] p-2 shadow-lg transition focus-within:border-[#83E3BF]">
-        <textarea ref={inputRef} value={input} maxLength={4000} rows={1}
+        {vision ? <>
+          <input hidden type="file" ref={picker} multiple accept="image/jpeg,image/png,image/webp"
+            disabled={busy || processing || !!original}
+            onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ""; void selectPictures(files); }} />
+          <div className="flex min-w-0 items-center gap-2 overflow-x-auto px-1">
+            <button type="button" disabled={busy || processing || !!original || pictures.length >= maxImages}
+              onClick={() => userId ? picker.current?.click() : openAuth("login")} className="min-h-11 shrink-0 rounded-xl px-2 text-sm text-[#83E3BF] disabled:opacity-50">
+              {processing ? "处理中…" : "+ 图片"} {pictures.length}/4
+            </button>
+            {pictures.map((p,i) => <button key={i} type="button" aria-label={`删除第${i+1}张图片`}
+              disabled={busy || processing || !!original} onClick={() => setPictures(prev => prev.filter((_,j) => i !== j))}
+              className="relative h-12 w-12 shrink-0 rounded-lg bg-cover bg-center" style={{ backgroundImage: `url("${p.url}")` }}>
+              <span className="absolute right-0 top-0 rounded-full bg-black/80 px-1 text-white">×</span>
+            </button>)}
+            {!pictures.length && <span className="text-xs text-[#A7C4B8]">JPG / PNG / WebP · 图片按 Token 计费</span>}
+          </div>
+        </> : <p className="px-3 text-xs text-[#A7C4B8]">如需上传图片，请切换到标有「可传图」的模型</p>}
+        <textarea disabled={busy && pictures.length > 0} ref={inputRef} value={input} maxLength={4000} rows={1}
           onChange={(e) => setInput(e.target.value)}
           placeholder="输入问题，或描述你想要的画面…"
           aria-label="输入问题"
@@ -394,9 +463,9 @@ function OwnedLanguage({ user, setUser }: {
               e.preventDefault(); void send();
             }
           }}
-          className="max-h-[216px] w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-base leading-[1.7] text-[#E6F4EE] outline-none placeholder:text-[#A7C4B8]" />
+          className="max-h-[min(216px,25dvh)] w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-base leading-[1.7] text-[#E6F4EE] outline-none placeholder:text-[#A7C4B8]" />
         <div className="flex items-center gap-2 px-1 pb-1">
-          <button type="button" onClick={() => modelMenu ? closeModelMenu() : setModelMenu(true)} aria-label="切换模型" aria-expanded={modelMenu}
+          <button type="button" disabled={busy || processing} onClick={() => modelMenu ? closeModelMenu() : setModelMenu(true)} aria-label="切换模型" aria-expanded={modelMenu}
             className="flex min-h-11 min-w-0 max-w-[55%] shrink items-center gap-1 rounded-full border border-[#2F5D4F] bg-[#0F2D26] px-3 text-sm font-medium text-[#E6F4EE] transition hover:border-[#83E3BF] active:scale-[0.98]">
             <span className="truncate">{model?.name ?? "选择模型"}</span>
             <span className="shrink-0 text-xs text-[#A7C4B8]">▾</span></button>
@@ -409,7 +478,7 @@ function OwnedLanguage({ user, setUser }: {
           {busy
             ? <button type="button" onClick={() => abortRef.current?.abort()} aria-label="停止接收"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-400/90 text-sm font-bold text-white transition active:scale-95">■</button>
-            : <button type="button" onClick={() => void send()} disabled={!input.trim()} aria-label="发送"
+            : <button type="button" onClick={() => void send()} disabled={!input.trim() || processing || !!original?.imageHashes} aria-label="发送"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#83E3BF] text-lg font-bold text-[#0A211C] transition hover:brightness-110 active:scale-95 disabled:opacity-30">↑</button>}
         </div>
       </div>
@@ -469,7 +538,7 @@ function OwnedLanguage({ user, setUser }: {
                     </div>
                   </div>
                 ) : (<>
-                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-[#1E4439] px-4 py-3 text-base leading-[1.7]">{m.content}</div>
+                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-[#1E4439] px-4 py-3 text-base leading-[1.7]">{m.imageCount ? `[图片 × ${m.imageCount} · 未保存原图]\n` : ""}{m.content}</div>
                   <div className="mt-1 flex gap-1">
                     <button type="button" onClick={() => void copyMessage(m.content, `u${i}`)}
                       className="min-h-11 rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">{copiedAt === `u${i}` ? "已复制" : "复制"}</button>
@@ -500,7 +569,7 @@ function OwnedLanguage({ user, setUser }: {
         </div>
         {showBottom && <button type="button" aria-label="回到底部"
           onClick={() => { stickBottom.current = true; const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; setShowBottom(false); }}
-          className="lang-menu absolute bottom-36 left-1/2 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full border border-[#2F5D4F] bg-[#173A31] shadow-lg transition active:scale-95">↓</button>}
+          className="lang-menu absolute top-16 left-1/2 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full border border-[#2F5D4F] bg-[#173A31] shadow-lg transition active:scale-95">↓</button>}
         <div className="px-4 pb-3 pt-1"><div className="mx-auto w-full max-w-[800px]">{composer}</div></div>
       </>)}
     </section>

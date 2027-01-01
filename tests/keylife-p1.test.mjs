@@ -380,3 +380,64 @@ test("A20 verified login snapshot cannot cross disable and re-enable",async t=>{
   assert.ok(await createSession("u",version+2));
   assert.equal(one("SELECT count(*) n FROM sessions").n,1);
 });
+
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const visionBody = {model:"llm-gpt-6.3-astra", message:"describe", images:[png],
+  messages:[{role:"user",content:"old",imageCount:1},{role:"assistant",content:"ok"},{role:"user",content:"describe"}]};
+
+test("vision: exactly seven public IDs map to token models; reject invalid images before hold", async t=>{
+  const {call,one,fetch}=await fixture(t);
+  const {EVA_LLM_CATALOG}=await import("../src/lib/eva-llm.ts");
+  const {publicModelId}=await import("../src/lib/public-model.ts");
+  const {supportsImages}=await import("../src/lib/language-images.ts");
+  const allowed=EVA_LLM_CATALOG.filter(m=>supportsImages(publicModelId(m.id)));
+  assert.deepEqual(allowed.map(m=>m.upstream).sort(),["gemini-4-neon","gemini-4-hydrogen","gpt-6.3-astra","gpt-6.2-astra","gpt-6.2-sol","grok-4.7","deepseek-v4.1-flash"].sort());
+  assert.ok(allowed.every(m=>m.yuanPerCall===null));
+  for (const model of ["llm-deepseek-v4.1-flash-1214","eva-llm-gpt-6.2-sol-ultrafast","gemini-4-neon-per-call"])
+    assert.equal((await call(chat,{...visionBody,model})).status,400);
+  const wide=Buffer.from(png.split(",")[1],"base64");
+  wide.writeUInt32BE(2049,16);
+  for (const images of [null,[],[null],[png+"!"],[png.replace("png","jpeg")],["https://invalid.test/image.png"],
+    [png.slice(0,-8)],Array(5).fill(png),["data:image/png;base64,"+wide.toString("base64")],
+    ["data:image/png;base64,"+Buffer.alloc(5242881).toString("base64")]])
+    assert.equal((await call(chat,{...visionBody,images})).status,400);
+  assert.equal(fetch.mock.callCount(),0);
+  assert.equal(one("SELECT count(*) n FROM eva_calls").n,0);
+});
+
+test("vision: current turn only, increased hold, actual usage, replay and hash-only lookup",async t=>{
+  const {call,one,fetch,balance}=await fixture(t);
+  const {imageHash}=await import("../src/lib/language-images.ts");
+  const key=crypto.randomUUID();
+  fetch.mock.mockImplementation(async()=>Response.json({choices:[{message:{content:"ok"}}],usage}));
+  const body={...visionBody,images:Array(4).fill(png)};
+  const response=await call(chat,body,key);
+  assert.equal(response.status,200);
+  const sent=JSON.parse(fetch.mock.calls[0].arguments[1].body);
+  assert.deepEqual(sent.messages[0],{role:"user",content:"old"});
+  assert.deepEqual(sent.messages.at(-1).content,[{type:"text",text:"describe"},...body.images.map(url=>({type:"image_url",image_url:{url}}))]);
+  const row=one("SELECT * FROM eva_calls");
+  assert.ok(row.held_credits>=2 && row.billed_credits===0.1);
+  assert.deepEqual(balance(),[89.9,0]);
+  assert.ok(!JSON.stringify(row).includes(png));
+  assert.equal((await call(chat,body,key)).status,200);
+  assert.equal((await call(chat,{...body,images:undefined,checkOnly:true,lookupMessage:body.message,imageHashes:Array(4).fill(await imageHash(png))},key)).status,200);
+  assert.equal((await call(chat,visionBody,key)).status,409);
+  assert.equal(fetch.mock.callCount(),1);
+});
+
+test("vision: stream overrun settles within hold and upstream failure refunds without image details",async t=>{
+  const {call,one,fetch,balance}=await fixture(t);
+  fetch.mock.mockImplementation(async()=>new Response(delta+'data: {"usage":{"prompt_tokens":90000,"completion_tokens":10}}\n\n'+done));
+  const result=await (await call(chat,{...visionBody,stream:true})).text();
+  assert.match(result,/"done":true/);
+  const row=one("SELECT * FROM eva_calls");
+  assert.equal(row.prompt_tokens,90000);
+  assert.equal(row.billed_credits,row.held_credits);
+  assert.equal(balance()[1],0);
+  const before=balance();
+  fetch.mock.mockImplementation(async()=>new Response(png,{status:400}));
+  assert.equal((await call(chat,visionBody)).status,502);
+  assert.deepEqual(balance(),before);
+  assert.doesNotMatch(one("SELECT error FROM eva_calls WHERE state='failed_refunded'").error,/data:image/);
+});

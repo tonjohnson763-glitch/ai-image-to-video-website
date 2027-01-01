@@ -6,6 +6,7 @@ import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "./eva-llm-catalog";
 export { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG };
 import { quoteFromCostMicro, yuanToMicro } from "./money.ts";
 import { sanitizeUpstreamDetail, upstreamHttpError } from "./upstream-error.ts";
+import type { ChatMessage } from "./chat-vision.ts";
 import { outputCap } from "./eva-llm-policy.ts";
 import { internalModelCandidates } from "./public-model.ts";
 export function evaLlmModel(id?: string | null) {
@@ -98,7 +99,7 @@ export function evaImagePublicModels() {
     creditsPerImage: evaImageQuoteCredits(m.id),
   }));
 }
-export async function evaChat(modelId: string, messages: { role: string; content: string }[]) {
+export async function evaChat(modelId: string, messages: ChatMessage[]) {
   const m = evaLlmModel(modelId);
   if (!m) throw Error("model");
   if (!evaLlmRealEnabled() || !evaLlmBaseUrl()) throw Error("disabled");
@@ -253,7 +254,7 @@ export async function evaImageGenerate(modelId: string, prompt: string, aspect: 
 
 // SPEED-B: upstream SSE streaming. Yields text deltas; final event
 // carries usage when upstream sends it (stream_options.include_usage).
-export async function* evaChatStream(modelId: string, messages: { role: string; content: string }[]) {
+export async function* evaChatStream(modelId: string, messages: ChatMessage[]) {
   const m = evaLlmModel(modelId);
   if (!m) throw Error("model");
   if (!evaLlmRealEnabled() || !evaLlmBaseUrl()) throw Error("disabled");
