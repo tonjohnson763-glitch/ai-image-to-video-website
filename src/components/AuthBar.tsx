@@ -266,7 +266,13 @@ export default function AuthBar({
   }
 
   async function submit() {
-    if (busy || waitingForVerification) return;
+    if (busy) return;
+    if (!email.trim()) {
+      setNotice(null);
+      setError("请先填写邮箱");
+      return;
+    }
+    if (waitingForVerification) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       if (tab === "forgot") {
@@ -277,7 +283,7 @@ export default function AuthBar({
       if (tab === "register") {
         const { res, data } = await post("/api/auth/register", { email: email.trim(), password });
         if (!res.ok) { setError(data.error ?? "操作失败，请重试"); return; }
-        setNotice("验证码已发送到邮箱（没收到请看垃圾箱/广告邮件），输入验证码完成注册");
+        setNotice("注册请求已提交，请查收邮箱验证码。");
         setTab("code"); setPassword(""); setCode("");
         return;
       }
@@ -311,7 +317,7 @@ export default function AuthBar({
 
   async function resendVerify() {
     const target = user?.email ?? email.trim();
-    if (!target) { setError("先填邮箱"); return; }
+    if (!target) { setNotice(null); setError("请先填写邮箱"); return; }
     if (!user && siteKey !== null && !turnstileToken) {
       pendingResend.current = true;
       setResendChallenge(true);
@@ -464,7 +470,7 @@ export default function AuthBar({
               {tab === "register"
                 ? "支持 QQ 邮箱注册。注册后验证码发到邮箱，输入验证码完成注册，再重新登录；新账号 0 积分。"
                 : tab === "code"
-                  ? "验证码已发送到邮箱（15 分钟内有效，没收到请看垃圾箱/广告邮件）。输入验证码完成注册，然后重新登录账号。"
+                  ? "请填写注册邮箱和收到的验证码（15 分钟内有效）。未收到验证码可检查垃圾箱或点击重发。"
                   : tab === "forgot"
                     ? "填注册邮箱，重置链接 15 分钟内有效。"
                     : "登录后生成记录保存在云端，换手机、换电脑也能查看。"}
@@ -472,7 +478,7 @@ export default function AuthBar({
             <label className="mb-3 block text-xs text-[#9DBFAF]">
               邮箱
               <input type="email" autoComplete="email" value={email}
-                onChange={(e) => setEmail(e.target.value)} placeholder="支持 QQ 邮箱，如 123456@qq.com"
+                onChange={(e) => { setEmail(e.target.value); setNotice(null); setError(null); }} placeholder="支持 QQ 邮箱，如 123456@qq.com"
                 className="mt-1 min-h-11 w-full rounded-xl border border-[#2A5246] bg-[#14332B] p-3 text-base text-[#EAF6F0] outline-none focus:border-[#83E3BF]" />
               {/^\d{5,12}$/.test(email.trim()) && (
                 <button type="button" onClick={() => setEmail(`${email.trim()}@qq.com`)}
@@ -518,15 +524,15 @@ export default function AuthBar({
             </button>
             <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-[#9DBFAF]">
               {tab !== "login" && (
-                <button type="button" onClick={() => { setTab("login"); setError(null); }}
+                <button type="button" onClick={() => { setTab("login"); setError(null); setNotice(null); }}
                   className="text-[#5ED6AC] hover:underline">去登录</button>
               )}
               {tab !== "register" && (
-                <button type="button" onClick={() => { setTab("register"); setError(null); }}
+                <button type="button" onClick={() => { setTab("register"); setError(null); setNotice(null); }}
                   className="text-[#5ED6AC] hover:underline">去注册</button>
               )}
               {tab !== "forgot" && (
-                <button type="button" onClick={() => { setTab("forgot"); setError(null); }}
+                <button type="button" onClick={() => { setTab("forgot"); setError(null); setNotice(null); }}
                   className="text-[#5ED6AC] hover:underline">忘记密码</button>
               )}
               {tab !== "code" && (
