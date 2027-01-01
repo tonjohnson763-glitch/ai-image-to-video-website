@@ -41,4 +41,6 @@ export const EVA_REQUEST_CATALOG: EvaRequestModel[] = [
  {"id": "eva-req-muse-video-50s", "upstream": "muse-video-50s", "name": "Muse 1 · 50 秒", "family": "Muse", "minDuration": 41, "maxDurationSec": 50, "prices": {"720P": 2.73}},
  {"id": "eva-req-seedance-2-0-fast-request-line-d", "upstream": "seedance-2-0-fast-request-line-d", "name": "Seedance 2.0 Fast · 线路 D", "family": "Seedance", "minDuration": 4, "maxDurationSec": 15, "prices": {"480P": 0.7, "720P": 1.0}},
  {"id": "eva-req-o-magi-2", "upstream": "o-magi-2", "name": "Magi-2 · 海外版", "family": "其他", "minDuration": 4, "maxDurationSec": 30, "prices": {"1080P": 4.2}},
+ {"id": "eva-req-seedance-25-regular-02", "upstream": "seedance-2-5-request-line-b", "name": "Seedance 2.5 · 标准 02", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 4.8}},
+ {"id": "eva-req-seedance-26-regular-01", "upstream": "seedance-2-6-request-line-a", "name": "Seedance 2.6 · 标准 01", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 4.8}},
 ];

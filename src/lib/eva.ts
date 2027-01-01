@@ -37,7 +37,8 @@ export function isEvaModel(id?: string | null) {
 // MiniMax H3: both early real submits were rejected HTTP 400
 // "Unsupported H3 parameters", but the family is not paused.
 // Jordan 2026-12-28 risk-confirmed: all catalog models open.
-export const EVA_VERIFIED_VIDEO_MODELS = new Set(EVA_CATALOG.map((m) => m.id));
+const pendingVideoReview = new Set(["eva-kling-45-preview-02", "eva-req-seedance-25-regular-02", "eva-req-seedance-26-regular-01"]);
+export const EVA_VERIFIED_VIDEO_MODELS = new Set(EVA_CATALOG.filter(m => !pendingVideoReview.has(m.id)).map((m) => m.id));
 // Spec-level whitelist (GPT first-success review): a model is verified
 // only for the exact spec that really succeeded (Muse2 720P/9:16/5s,
 // 2026-12-28, EVA actual ¥0.40). Other specs -> 503, no charge.
@@ -61,9 +62,11 @@ export const EVA_TEST_VIDEO_SPECS: Record<string, EvaVerifiedSpec> = {
   "eva-seedance-2-6-second-line-v": { resolution: "720P", aspect: "9:16", duration: 5 },
 };
 export function evaVideoVerified(id?: string | null): boolean {
-  return Boolean(id && (evaModel(id) || evaRequestModel(id)));
+  const model = evaModel(id) ?? evaRequestModel(id);
+  return Boolean(model && !pendingVideoReview.has(model.id));
 }
 export function evaVideoSpecVerified(id: string, resolution: string, duration: number, aspect: string): boolean {
+  if (!evaVideoVerified(id)) return false;
   return evaRequestModel(id) ? evaRequestSpecOk(id, resolution, duration, aspect) : evaSpecOk(id, resolution, duration, aspect);
 }
 export function evaVideoTestSpec(id: string, resolution: string, duration: number, aspect: string): boolean {

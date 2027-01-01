@@ -14,6 +14,7 @@ test("video menu minimum agrees with server quotes for every admitted EVA tier",
       assert.equal(models.videoStartingPrice(m), "暂不可用");
       continue;
     }
+    if (!eva.evaVideoVerified(m.id)) continue;
     const prices = [];
     for (let d = m.minDuration; d <= m.maxDurationSec; d++) {
       for (const r of m.resolutions) {

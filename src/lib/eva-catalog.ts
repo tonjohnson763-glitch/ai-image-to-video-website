@@ -670,4 +670,5 @@ export const EVA_CATALOG: EvaModel[] = [
    "1080P": 1.37
   }
  }
+ {"id": "eva-kling-45-preview-02", "upstream": "kling-4.5-preview-J", "name": "Kling 4.5 Preview · 02", "family": "其他", "minDuration": 4, "maxDurationSec": 45, "rates": {"480P": 0.16, "1080P": 0.54}},
 ];
