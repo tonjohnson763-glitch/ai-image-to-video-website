@@ -413,7 +413,7 @@ export default function AuthBar({
           className="min-h-11 rounded-full bg-[#14332B] px-4 py-2 text-sm text-[#C4DCD2] hover:bg-[#1E4439]">
           退出登录
         </button>
-        {!open && error && <span role="alert" className="w-full text-right text-xs text-red-300">{error}</span>
+        {!open && error && <span role="alert" className="w-full text-right text-xs text-red-300">{error}</span>}
         {notice && <span className="w-full text-right text-xs text-emerald-300">{notice}</span>}
       </div>
     );
