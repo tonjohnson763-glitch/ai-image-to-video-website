@@ -1,5 +1,5 @@
 // 顶部账号入口：登录/注册/找回密码弹窗、登录状态、退出、重发验证信、改密。
-// 注册/找回/重发统一 202 防枚举，前端只显示统一提示；Turnstile 配了 site key 才加载。
+// 注册/找回统一 202 防枚举，前端只显示统一提示；Turnstile 配了 site key 才加载。
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -321,8 +321,9 @@ export default function AuthBar({
     }
     setBusy(true); setError(null); setNotice(null);
     try {
-      const { data } = await post("/api/auth/resend-verification", { email: target });
-      setNotice(data.message ?? "如果该邮箱待验证，验证邮件已发送（或待发），没收到请看垃圾箱/广告邮件");
+      const { res, data } = await post("/api/auth/resend-verification", { email: target });
+      if (!res.ok || !data.message) setError(data.error ?? "重发失败，请稍后重试");
+      else setNotice(data.message);
     } catch (e) { setError(e instanceof Error && e.message.includes("超时") ? e.message : "网络出错，请检查后重试"); }
     finally {
       setBusy(false);
@@ -412,6 +413,7 @@ export default function AuthBar({
           className="min-h-11 rounded-full bg-[#14332B] px-4 py-2 text-sm text-[#C4DCD2] hover:bg-[#1E4439]">
           退出登录
         </button>
+        {!open && error && <span role="alert" className="w-full text-right text-xs text-red-300">{error}</span>
         {notice && <span className="w-full text-right text-xs text-emerald-300">{notice}</span>}
       </div>
     );
