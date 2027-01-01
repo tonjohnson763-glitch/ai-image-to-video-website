@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
         { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
         // 只禁用本站未使用的设备权限；麦克风/自动播放/全屏/剪贴板等在用能力不关。
         { key: "Permissions-Policy", value: "camera=(), geolocation=(), usb=(), serial=(), bluetooth=(), midi=(), magnetometer=(), gyroscope=(), accelerometer=()" },
+        // 隔离跨源 opener 引用，防 window.opener 劫持；allow-popups 保留登录/支付弹窗回跳。
+        { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
       ],
     }];
   },
