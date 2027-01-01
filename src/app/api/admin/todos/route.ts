@@ -31,15 +31,16 @@ async function handleGET(req: Request) {
     .prepare(
       `SELECT * FROM ops_todos ${clause}
        ORDER BY CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
-                updated_at DESC LIMIT ? OFFSET ?`,
+                updated_at DESC, id DESC LIMIT ? OFFSET ?`,
     )
     .bind(...binds, limit, offset)
     .all()
-    .catch(() => ({ results: [] }));
+    .catch(() => null);
   const counts = await db
     .prepare("SELECT status, COUNT(*) AS n FROM ops_todos GROUP BY status")
     .all<{ status: string; n: number }>()
-    .catch(() => ({ results: [] }));
+    .catch(() => null);
+  if (!rows || !counts) return json({ ok: false, error: "待办读取失败，请刷新重试" }, 503);
   return json({
     ok: true, mode: guard.mode, page, limit, total: total.n,
     todos: rows.results ?? [],

@@ -213,7 +213,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      {tab === "待办" && <OpsTodosPanel />}
+      {tab === "待办" && <OpsTodosPanel snapshot={data} refresh={load} />}
       {tab === "更新日志" && <OpsChangelogPanel />}
 
       {tab === "用户" && <UserPanel expired={expired} initial={filters}/>}

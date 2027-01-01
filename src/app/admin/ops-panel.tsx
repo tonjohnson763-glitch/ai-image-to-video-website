@@ -22,9 +22,9 @@ const NEXT: Record<string, string[]> = {
   stopped: ["pending"],
 };
 
-async function api(path: string, body?: Row) {
+async function api(path: string, body?: Row, signal?: AbortSignal) {
   const res = await fetch(path, {
-    cache: "no-store",
+    cache: "no-store", signal,
     ...(body
       ? {
           method: "POST",
@@ -41,7 +41,10 @@ async function api(path: string, body?: Row) {
   return { status: res.status, json };
 }
 
-export function OpsTodosPanel() {
+export function OpsTodosPanel({ snapshot, refresh }: { snapshot: unknown; refresh: () => Promise<boolean> }) {
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState<number | null>(null);
   const [msg, setMsg] = useState("加载中…");
   const [todos, setTodos] = useState<Row[]>([]);
   const [detail, setDetail] = useState<{ todo: Row; checks: Row[]; events: Row[] } | null>(null);
@@ -49,19 +52,31 @@ export function OpsTodosPanel() {
   const [priorityFilter, setPriorityFilter] = useState("");
   const [form, setForm] = useState({ title: "", priority: "P2", description: "" });
 
-  const load = useCallback(async () => {
-    const q = new URLSearchParams();
+  const load = useCallback(async (signal: AbortSignal) => {
+    setTotal(null);
+    setTodos([]);
+    setMsg("加载中…");
+    const q = new URLSearchParams({ page: String(page) });
     if (statusFilter) q.set("status", statusFilter);
     if (priorityFilter) q.set("priority", priorityFilter);
-    const { status, json } = await api(`/api/admin/todos?${q}`);
-    if (status === 404) { setMsg("待办功能未启用（OPS_MODE 默认关，部署后由管理员开启 read/write）"); setTodos([]); return; }
-    if (!json?.ok) { setMsg(json?.error ?? "加载失败"); return; }
+    const { status, json } = await api(`/api/admin/todos?${q}`, undefined, signal).catch(() => ({ status: 0, json: null }));
+    if (signal.aborted) return;
+    if (status === 404) { setMsg("待办功能未启用（OPS_MODE 默认关，部署后由管理员开启 read/write）"); return; }
+    if (!json?.ok) { setMsg(json?.error ?? "加载失败，请刷新重试"); return; }
+    const last = Math.max(1, Math.ceil(json.total / json.limit));
+    if (page > last) { setPage(last); return; }
+    setPages(last);
+    setTotal(json.total);
     setMsg(json.mode === "read" ? "只读模式（OPS_MODE=read）" : "");
-    setTodos(json.todos ?? []);
-  }, [statusFilter, priorityFilter]);
+    setTodos(json.todos);
+  }, [page, statusFilter, priorityFilter]);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- load admin ops data on mount/filter change
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear previous filter results while loading
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load, snapshot]);
 
   const openDetail = async (id: string) => {
     const { json } = await api(`/api/admin/todos/${id}`);
@@ -76,7 +91,7 @@ export function OpsTodosPanel() {
       return false;
     }
     setMsg("操作成功");
-    await load();
+    if (!(await refresh())) return true;
     if (detail) await openDetail(s(detail.todo.id));
     return true;
   };
@@ -112,12 +127,12 @@ export function OpsTodosPanel() {
     <div className="mt-4">
       {msg && <p className="mb-2 text-sm text-[#83E3BF]">{msg}</p>}
       <div className="flex flex-wrap gap-2 text-sm">
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
+        <select value={statusFilter} onChange={(e) => { setPage(1); setStatusFilter(e.target.value); }}
           className="min-h-11 rounded bg-[#14332B] p-2">
           <option value="">全部状态</option>
           {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}
+        <select value={priorityFilter} onChange={(e) => { setPage(1); setPriorityFilter(e.target.value); }}
           className="min-h-11 rounded bg-[#14332B] p-2">
           <option value="">全部优先级</option>
           {["P0", "P1", "P2", "P3"].map((p) => <option key={p}>{p}</option>)}
@@ -141,6 +156,11 @@ export function OpsTodosPanel() {
 
       <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_360px]">
         <div>
+          {total !== null && <nav aria-label="待办分页" className="mb-3 flex items-center gap-3 text-sm">
+            <button disabled={page <= 1} className="min-h-11 disabled:opacity-40" onClick={() => setPage(page - 1)}>上一页</button>
+            <span>第 {page} / {pages} 页 · 共 {total} 条</span>
+            <button disabled={page >= pages} className="min-h-11 disabled:opacity-40" onClick={() => setPage(page + 1)}>下一页</button>
+          </nav>}
           {todos.map((t) => (
             <div key={s(t.id)} className="mb-2 rounded-xl bg-[#0E2A24] p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
@@ -166,7 +186,7 @@ export function OpsTodosPanel() {
               </div>
             </div>
           ))}
-          {todos.length === 0 && <p className="text-[#9DBFAF]">暂无待办</p>}
+          {total === 0 && <p className="text-[#9DBFAF]">暂无待办</p>}
         </div>
 
         {detail && (
