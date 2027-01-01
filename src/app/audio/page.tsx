@@ -1,9 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-const CAPS = [10, 30, 60];
 export default function AudioPage() {
   const [prompt, setPrompt] = useState("");
-  const [cap, setCap] = useState(30);
+  const [cap, setCap] = useState(4);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [audioUrl, setAudioUrl] = useState("");
@@ -15,7 +14,7 @@ export default function AudioPage() {
     try {
       const r = await fetch("/api/eva-audio/generate", {
         method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ prompt, capSeconds: cap }),
+        body: JSON.stringify({ prompt, seconds: cap }),
       });
       const d = await r.json();
       if (!r.ok && r.status !== 202) { setMsg(d.error ?? "生成失败"); return; }
@@ -38,13 +37,12 @@ export default function AudioPage() {
       <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={6} maxLength={10000}
         placeholder="描述台词、音色、音效和氛围，例如：少女剑客冷声说「雪落神殿，剑鸣未止」，伴随风雪声与剑鸣"
         className="mt-4 w-full rounded-2xl border border-[#D5E1DE] bg-white p-3 text-sm outline-none focus:border-[#007F62]" />
-      <div className="mt-3 flex items-center gap-2">
-        {CAPS.map((c) => (
-          <button key={c} type="button" onClick={() => setCap(c)}
-            className={`min-h-11 rounded-xl px-4 text-sm ${cap === c ? "bg-[#007F62] text-white" : "bg-[#E6F4EE] text-[#33544A]"}`}>
-            最长{c}秒 · 冻结{Math.round(0.3 * c * 10) / 10}积分
-          </button>
-        ))}
+      <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-[#E6F4EE] p-3">
+        <label className="text-sm font-medium">时长
+          <input type="number" min={1} max={60} step={1} value={cap} onChange={(e) => setCap(Math.min(60, Math.max(1, Math.round(Number(e.target.value) || 1))))} className="ml-2 w-20 rounded-xl border border-[#D5E1DE] bg-white px-3 py-2" /> 秒
+        </label>
+        <input aria-label="音频秒数" type="range" min={1} max={60} step={1} value={cap} onChange={(e) => setCap(Number(e.target.value))} className="min-w-40 flex-1 accent-[#007F62]" />
+        <span className="text-sm">0.3积分/秒 · 冻结{Math.round(0.3 * cap * 10) / 10}积分，按实际秒结算</span>
       </div>
       <button type="button" onClick={generate} disabled={busy || !prompt.trim() || audioOpen !== true}
         className="mt-4 min-h-11 w-full rounded-xl bg-[#007F62] text-white disabled:opacity-50">

@@ -6,7 +6,9 @@ export const EVA_AUDIO_MODEL_ID = "eva-audio-seed-1.5";
 export const EVA_AUDIO_UPSTREAM = "seed-audio-1.5";
 export const EVA_AUDIO_COST_YUAN_PER_SEC = 0.015;
 export const EVA_AUDIO_CREDITS_PER_SEC = 0.3;
-export const EVA_AUDIO_CAPS = [10, 30, 60];
+export const EVA_AUDIO_MIN_SEC = 1;
+export const EVA_AUDIO_MAX_SEC = 60;
+export function evaAudioSeconds(v: unknown): number { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(EVA_AUDIO_MAX_SEC, Math.max(EVA_AUDIO_MIN_SEC, n)) : 4; }
 export function evaAudioHoldCredits(capSec: number): number {
   return Math.round(EVA_AUDIO_CREDITS_PER_SEC * capSec * 10) / 10;
 }
@@ -33,10 +35,10 @@ async function call(path: string, init?: RequestInit) {
   if (!res.ok) throw new Error(`upstream ${res.status}: ${text.slice(0, 200)}`);
   return json;
 }
-export async function evaAudioCreate(prompt: string): Promise<string> {
+export async function evaAudioCreate(prompt: string, seconds = 4): Promise<string> {
   const j = await call("/audio/generations", {
     method: "POST",
-    body: JSON.stringify({ model: EVA_AUDIO_UPSTREAM, scene: "omni-dubbing", prompt }),
+    body: JSON.stringify({ model: EVA_AUDIO_UPSTREAM, scene: "omni-dubbing", prompt: `${prompt}\n目标时长约${seconds}秒。`, duration: seconds }),
   });
   const id = String(j.id ?? j.task_id ?? (j.data as Record<string,unknown>)?.id ?? "");
   if (!id) throw new Error("upstream no task id");
