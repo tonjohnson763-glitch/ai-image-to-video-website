@@ -62,3 +62,8 @@ test("Turnstile mode: register always, login only after repeated failures", () =
   assert.match(bar, /appearance: "interaction-only"/);
   assert.match(read("src/app/api/auth/register/route.ts"), /verifyTurnstile/);
 });
+test("Turnstile retry clears stale retry notice after successful render", () => {
+  const bar = read("src/components/AuthBar.tsx");
+  assert.match(bar, /let renderFailed = false/);
+  assert.match(bar, /current === generation && !renderFailed\) setVerificationError\(""\)/);
+});
