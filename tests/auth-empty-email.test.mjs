@@ -5,8 +5,8 @@ import test from "node:test";
 const source = readFileSync("src/components/AuthBar.tsx", "utf8");
 
 test("manual code entry does not claim a code has been sent", () => {
-  assert.match(source, /codeSentEmail && codeSentEmail === email\.trim\(\)\.toLowerCase\(\)/);
-  assert.match(source, /请填写已提交注册的邮箱/);
+  assert.doesNotMatch(source, /验证码已发送到邮箱/);
+  assert.match(source, /请输入注册邮箱和6位验证码/);
 });
 
 for (const handler of ["submit", "resendVerify"]) {
@@ -18,10 +18,10 @@ for (const handler of ["submit", "resendVerify"]) {
         let notice = "旧提示";
         let error;
         const run = Function("email", "waitingForVerification", "setNotice", "setError",
-          `const busy = false, user = null; ${fn}; return ${handler};`);
+          `const busy = false, user = null, tab = "code"; ${fn}; return ${handler};`);
         await run(email, waitingForVerification, value => notice = value, value => error = value)();
         assert.equal(notice, null);
-        assert.equal(error, "请先填写邮箱");
+        assert.equal(error, "请输入注册邮箱和6位验证码");
       }
     }
   });
