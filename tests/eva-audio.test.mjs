@@ -37,3 +37,12 @@ test("upstream scenario and task shape", () => {
   assert.match(lib, /firstAudio\?\.url/);
   assert.match(gen, /console\.error\("audio_submit_failed"/);
 });
+
+test("audio billing idempotency", () => {
+  assert.match(page, /keylife-audio-intent/);
+  assert.doesNotMatch(page, /"Idempotency-Key": crypto\.randomUUID\(\)/);
+  assert.match(gen, /raced/);
+  assert.match(gen, /evaAudioCreate\(prompt, cap, ref\)/);
+  assert.match(lib, /1\.5/);
+  assert.match(status, /!result\.audioUrl/);
+});

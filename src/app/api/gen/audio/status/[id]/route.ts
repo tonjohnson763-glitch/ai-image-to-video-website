@@ -20,10 +20,11 @@ async function handleGET(req: NextRequest, ctx: { params: Promise<{ id: string }
   try { result = await evaAudioPoll(String(row.upstream_task_id)); }
   catch { return NextResponse.json({ id, status: "processing", pollAfterSeconds: 5 }, { status: 202 }); }
   if (result.state === "processing") return NextResponse.json({ id, status: "processing", pollAfterSeconds: 5 }, { status: 202 });
-  if (result.state === "failed" || !result.audioUrl) {
+  if (result.state === "failed") {
     await refundCall(db, id, "audio_undelivered");
     return NextResponse.json({ id, status: "failed", error: "生成失败，已退积分" });
   }
+  if (!result.audioUrl) return NextResponse.json({ id, status: "processing", pollAfterSeconds: 5 }, { status: 202 });
   const hold = Number(row.held_credits ?? row.credits);
   const billed = evaAudioBilledCredits(result.durationSec ?? Number(row.duration ?? 30), hold);
   const payload = { id, status: "succeeded", audioUrl: result.audioUrl, durationSec: result.durationSec ?? null, credits: billed, heldCredits: hold };

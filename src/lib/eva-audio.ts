@@ -10,7 +10,7 @@ export const EVA_AUDIO_MIN_SEC = 1;
 export const EVA_AUDIO_MAX_SEC = 60;
 export function evaAudioSeconds(v: unknown): number { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(EVA_AUDIO_MAX_SEC, Math.max(EVA_AUDIO_MIN_SEC, n)) : 4; }
 export function evaAudioHoldCredits(capSec: number): number {
-  return Math.round(EVA_AUDIO_CREDITS_PER_SEC * capSec * 10) / 10;
+  return Math.ceil(EVA_AUDIO_CREDITS_PER_SEC * capSec * 1.5 * 10 - 1e-9) / 10; // 50% buffer: upstream may overrun target seconds
 }
 export function evaAudioBilledCredits(actualSec: number, holdCredits: number): number {
   const billed = Math.ceil(Math.max(1, actualSec) * EVA_AUDIO_CREDITS_PER_SEC * 10 - 1e-9) / 10;
@@ -27,7 +27,7 @@ const BASE = "https://api.eveapis.com/v1";
 async function call(path: string, init?: RequestInit) {
   const res = await fetch(BASE + path, {
     ...init,
-    headers: { Authorization: `Bearer ${evaAudioKey()}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${evaAudioKey()}`, "Content-Type": "application/json", ...((init?.headers as Record<string,string>) ?? {}) },
   });
   const text = await res.text();
   let json: Record<string, unknown> = {};
@@ -35,9 +35,9 @@ async function call(path: string, init?: RequestInit) {
   if (!res.ok) throw new Error(`upstream ${res.status}: ${text.slice(0, 200)}`);
   return json;
 }
-export async function evaAudioCreate(prompt: string, seconds = 4): Promise<string> {
+export async function evaAudioCreate(prompt: string, seconds = 4, idempotencyKey?: string): Promise<string> {
   const j = await call("/audio/generations", {
-    method: "POST",
+    method: "POST", headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     body: JSON.stringify({ model: EVA_AUDIO_UPSTREAM, scenario: "omni-dubbing", prompt: `${prompt}\n目标时长约${seconds}秒。` }),
   });
   const data = j.data as Record<string,unknown> | Record<string,unknown>[] | undefined;
