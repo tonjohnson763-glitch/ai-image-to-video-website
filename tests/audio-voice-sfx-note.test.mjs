@@ -1,0 +1,2 @@
+import test from "node:test";import assert from "node:assert/strict";import {readFileSync} from "node:fs";
+test("audio page notes voice and action sfx together",()=>{const p=readFileSync("src/app/audio/page.tsx","utf8");assert.match(p,/配音与动作音效可同时生成/);assert.match(p,/用提示词区分/);assert.match(p,/同一段一起写/);});
