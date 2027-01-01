@@ -12,19 +12,24 @@ export default function AudioPage() {
     if (!prompt.trim() || busy) return;
     setBusy(true); setMsg("生成中…"); setAudioUrl("");
     try {
+      const fp = JSON.stringify({ prompt: prompt.trim(), cap });
+      let intentKey = "";
+      try { const saved = JSON.parse(sessionStorage.getItem("keylife-audio-intent") || "null"); if (saved?.fp === fp && saved?.key) intentKey = saved.key; } catch {}
+      if (!intentKey) { intentKey = crypto.randomUUID(); try { sessionStorage.setItem("keylife-audio-intent", JSON.stringify({ fp, key: intentKey })); } catch {} }
+      const clearIntent = () => { try { sessionStorage.removeItem("keylife-audio-intent"); } catch {} };
       const r = await fetch("/api/gen/audio", {
-        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": intentKey },
         body: JSON.stringify({ prompt, seconds: cap }),
       });
       const d = await r.json();
-      if (!r.ok && r.status !== 202) { setMsg(d.error ?? "生成失败"); return; }
+      if (!r.ok && r.status !== 202) { if (r.status !== 503) clearIntent(); setMsg(d.error ?? "生成失败"); return; }
       const id = d.id;
       for (let i = 0; i < 60; i++) {
         await new Promise((s) => setTimeout(s, 5000));
         const sr = await fetch(`/api/gen/audio/status/${id}`, { cache: "no-store" });
         const sd = await sr.json();
-        if (sd.status === "succeeded") { setAudioUrl(sd.audioUrl); setMsg(`完成，扣 ${sd.credits} 积分`); return; }
-        if (sd.status === "failed") { setMsg(sd.error ?? "生成失败，已退积分"); return; }
+        if (sd.status === "succeeded") { clearIntent(); setAudioUrl(sd.audioUrl); setMsg(`完成，扣 ${sd.credits} 积分`); return; }
+        if (sd.status === "failed") { clearIntent(); setMsg(sd.error ?? "生成失败，已退积分"); return; }
       }
       setMsg("仍在生成，请稍后重试查看");
     } catch { setMsg("网络异常，请重试"); } finally { setBusy(false); }
@@ -43,7 +48,7 @@ export default function AudioPage() {
           <input type="number" min={1} max={60} step={1} value={cap} onChange={(e) => setCap(Math.min(60, Math.max(1, Math.round(Number(e.target.value) || 1))))} className="ml-2 w-20 rounded-xl border border-[#D5E1DE] bg-white px-3 py-2" /> 秒
         </label>
         <input aria-label="音频秒数" type="range" min={1} max={60} step={1} value={cap} onChange={(e) => setCap(Number(e.target.value))} className="min-w-40 flex-1 accent-[#007F62]" />
-        <span className="text-sm">0.3积分/秒 · 冻结{Math.round(0.3 * cap * 10) / 10}积分，按实际秒结算</span>
+        <span className="text-sm">0.3积分/秒 · 冻结{Math.ceil(0.3 * cap * 1.5 * 10) / 10}积分，按实际秒结算</span>
       </div>
       <button type="button" onClick={generate} disabled={busy || !prompt.trim() || audioOpen !== true}
         className="mt-4 min-h-11 w-full rounded-xl bg-[#007F62] text-white disabled:opacity-50">

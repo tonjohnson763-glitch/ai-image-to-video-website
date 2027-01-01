@@ -32,6 +32,7 @@ export async function reconcileCalls(db: Db) {
       AND unixepoch(c.updated_at)<=unixepoch()-900)
     OR (c.business='llm' AND c.policy_version>=2 AND c.state IN ('held','delivery_pending')
       AND c.review_deadline_at IS NOT NULL AND c.review_deadline_at<=unixepoch())
+    OR (c.business='audio' AND c.state='held' AND unixepoch(c.created_at)<=unixepoch()-900)
     OR (c.business='image' AND c.state IN ('charged','held')
       AND unixepoch(c.created_at)<=unixepoch()-900
       AND NOT EXISTS(SELECT 1 FROM image_tasks i WHERE i.eva_call_id=c.id))
@@ -42,6 +43,7 @@ export async function reconcileCalls(db: Db) {
     WHERE c.state='refund_pending'
     OR (c.business='llm' AND c.held_credits IS NOT NULL AND c.state IN ('held','delivery_pending')
       AND unixepoch(c.updated_at)<=unixepoch()-900)
+    OR (c.business='audio' AND c.state='held' AND unixepoch(c.created_at)<=unixepoch()-900)
     OR (c.business='image' AND c.state IN ('charged','held')
       AND unixepoch(c.created_at)<=unixepoch()-900
       AND NOT EXISTS(SELECT 1 FROM image_tasks i WHERE i.eva_call_id=c.id))
