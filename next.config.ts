@@ -22,6 +22,8 @@ const nextConfig: NextConfig = {
         { key: "Permissions-Policy", value: "camera=(), geolocation=(), usb=(), serial=(), bluetooth=(), midi=(), magnetometer=(), gyroscope=(), accelerometer=()" },
         // 隔离跨源 opener 引用，防 window.opener 劫持；allow-popups 保留登录/支付弹窗回跳。
         { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+        // 按源隔离 agent cluster，防同站子域与本站共享进程。
+        { key: "Origin-Agent-Cluster", value: "?1" },
       ],
     }];
   },
