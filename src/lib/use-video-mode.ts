@@ -36,6 +36,8 @@ export function useVideoMode(user: Account, resolved = true) {
     if (!resolved) return;
     const controller = new AbortController();
     const { signal } = controller;
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 10000);
     fetch("/api/mode?scope=video", { cache: "no-store", signal })
       .then(async (response) => {
         if (!response.ok) throw Error();
@@ -45,8 +47,9 @@ export function useVideoMode(user: Account, resolved = true) {
         for (const row of [...d.videoModels, ...d.modelsSecond, ...d.modelsRequest]) { rows.set(row.id, row); for (const c of (typeof internalModelCandidates === "function" ? internalModelCandidates(row.id) : [])) rows.set(c, row); }
         if (!signal.aborted) setState({ key, data: { rows, demo: d.videoDemo === true } });
       })
-      .catch(() => { if (!signal.aborted) setState({ key, data: null }); });
-    return () => controller.abort();
+      .catch(() => { if (!signal.aborted || timedOut) setState({ key, data: null }); })
+      .finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); controller.abort(); };
   }, [key, owner, resolved]);
   const data = state.key === key ? state.data : undefined;
   return {
