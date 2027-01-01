@@ -19,3 +19,7 @@ test("sanitize drops internal fields and rounds prices", () => {
   for (const k of ["provider", "upstreamUnavailable", "testSpec", "priceKnown"]) assert.ok(!(k in out), k);
   assert.ok(!/EVA/.test(out.desc));
 });
+test("collapse repeated neutral tiers across separators without losing resolution", () => {
+  assert.equal(cleanDisplayName("HappyWan NV · 线路 L · 720P"), "HappyWan 档位 · 720P");
+  assert.equal(cleanDisplayName("Seedance · 满血 · 官转 · 线路 P"), "Seedance · 档位");
+});
