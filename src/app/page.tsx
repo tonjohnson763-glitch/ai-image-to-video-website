@@ -665,7 +665,7 @@ export default function Home() {
     : status === "processing" ? (stageText || `生成中… ${progress}%`)
     : status === "completed" ? "生成完成"
     : status === "unknown" ? "提交异常待核账，积分仍冻结，请勿重复提交"
-    : status === "failed" ? "生成失败，参数已保留，可重新生成"
+    : status === "failed" ? "生成失败，确认后积分自动退回；参数已保留，可换模型重试，仍失败请到客服页申诉"
     : !imageFile ? "请先上传图片" : "已就绪，点生成开始";
 
   const batchCost = batchPrice(quote(modelId, duration, resolution), count);

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 const CAPS = [10, 30, 60];
 export default function AudioPage() {
   const [prompt, setPrompt] = useState("");
@@ -7,6 +7,8 @@ export default function AudioPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [audioUrl, setAudioUrl] = useState("");
+  const [audioOpen, setAudioOpen] = useState<boolean | null>(null);
+  useEffect(() => { fetch("/api/mode?scope=audio", { cache: "no-store" }).then((r) => r.json()).then((d) => setAudioOpen(d.audioOpen === true)).catch(() => setAudioOpen(false)); }, []);
   async function generate() {
     if (!prompt.trim() || busy) return;
     setBusy(true); setMsg("生成中…"); setAudioUrl("");
@@ -32,6 +34,7 @@ export default function AudioPage() {
     <main className="mx-auto max-w-2xl px-4 pb-24 pt-6 text-[#132F2B] md:pl-20">
       <div className="flex items-center gap-2.5"><span aria-label="Keylife" className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#007F62] to-[#0B3D32] shadow-md shadow-[#007F62]/25 ring-1 ring-[#83E3BF]/50 text-lg font-black tracking-tight text-white"><span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#FFB348]" />K</span><h1 className="text-xl font-bold tracking-tight sm:text-2xl"><span className="text-[#007F62]">Keylife</span> 音频 · 配音+音效</h1></div>
       <p className="mt-1 text-sm text-[#6B8F81]">Seed Audio 1.5 · 0.3 积分/秒，按实际时长结算，失败退积分</p>
+      {audioOpen === false && <p role="alert" className="mt-3 rounded-xl bg-[#FFF3E0] px-3 py-2 text-sm text-[#8A5A00]">音频待开启：专用密钥未配置，暂不能生成，不会扣积分。开启后此提示自动消失。</p>}
       <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={6} maxLength={10000}
         placeholder="描述台词、音色、音效和氛围，例如：少女剑客冷声说「雪落神殿，剑鸣未止」，伴随风雪声与剑鸣"
         className="mt-4 w-full rounded-2xl border border-[#D5E1DE] bg-white p-3 text-sm outline-none focus:border-[#007F62]" />
@@ -43,9 +46,9 @@ export default function AudioPage() {
           </button>
         ))}
       </div>
-      <button type="button" onClick={generate} disabled={busy || !prompt.trim()}
+      <button type="button" onClick={generate} disabled={busy || !prompt.trim() || audioOpen !== true}
         className="mt-4 min-h-11 w-full rounded-xl bg-[#007F62] text-white disabled:opacity-50">
-        {busy ? "生成中…" : "生成音频"}
+        {busy ? "生成中…" : audioOpen === null ? "检查状态…" : audioOpen ? "生成音频" : "音频待开启"}
       </button>
       {msg && <p className="mt-3 text-sm text-[#4E6E62]" role="status">{msg}</p>}
       {audioUrl && <audio controls src={audioUrl} className="mt-4 w-full" />}

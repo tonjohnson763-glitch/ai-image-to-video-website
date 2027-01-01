@@ -12,6 +12,7 @@ import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
 import { sanitizePublicModel } from "@/lib/public-model";
 import { evaLlmPublicModels, evaImagePublicModels, evaLlmRealEnabled, evaImageRealEnabled } from "@/lib/eva-llm";
+import { evaAudioRealEnabled } from "@/lib/eva-audio";
 import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified } from "@/lib/eva";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
@@ -136,6 +137,7 @@ async function handleGET(req: Request) {
     llmOpen: evaLlmRealEnabled(),
     llmModels: want("language") ? evaLlmPublicModels().map((m) => pub({ ...m })) : [],
     imageOpen: evaImageRealEnabled(),
+    audioOpen: evaAudioRealEnabled(),
     imageModels: want("image") ? evaImagePublicModels().map((m) => pub({ ...m })) : [],
     videoModels: want("video") ? videoModels.map((m) => pub({ ...m })) : [],
   });
