@@ -87,7 +87,7 @@ const configPath = join(root, "wrangler.json");
 writeFileSync(configPath, JSON.stringify({ ...cfg, main: resolve(entry) }));
 mkdirSync(join(root, "migrations"));
 for (const file of readdirSync("migrations").filter((n) => n.endsWith(".sql"))) {
-  if (!defaultEntry || /^000[1-7]_/.test(file))
+  if (!defaultEntry || /^(000[1-7]|0038)_/.test(file))
     copyFileSync(join("migrations", file), join(root, "migrations", file));
 }
 execFileSync(
@@ -115,6 +115,7 @@ const options = () => ({
       routerConfig: { has_user_worker: true },
     },
     bindings: {
+      RESEND_API_KEY: "fixture",
       ADMIN_SECRET: admin,
       ADMIN_USERS_MODE:defaultEntry?"off":"write",
       PAID_ACCESS: "internal",
@@ -144,6 +145,12 @@ const options = () => ({
           },
         }),
     outboundService: async (req) => {
+
+      if (req.url === "https://api.resend.com/emails") {
+        const { to, text } = await req.json();
+        inbox.set(to[0], text.match(/\d{6}/)[0]);
+        return Response.json({id:"fixture"});
+      }
       if (defaultEntry) throw Error("unexpected egress");
       const url = new URL(req.url);
       if (url.href === "https://api.eveapis.com/v1/images/generations")
@@ -227,10 +234,25 @@ async function request(path, status = 200, data, cookie = "", extra = {}) {
   }
   return r;
 }
+const inbox = new Map();
 async function account(name, check = false) {
   const email = name + "@example.invalid",
     login = { email, password };
   await request("/api/auth/register", 202, login);
+  await request("/api/auth/login", 401, login);
+  await request("/api/auth/resend-verification", 429, {email});
+  if (check) {
+    await first("UPDATE registration_codes SET reserved_at=0 WHERE email=? RETURNING email", email);
+    inbox.delete(email);
+    await request("/api/auth/resend-verification", 202, {email});
+    assert.equal((await first("SELECT count(*) n FROM mail_jobs WHERE to_email=? AND status='sent'",email)).n, 2);
+  }
+  const code = inbox.get(email);
+  assert.match(code, /^\d{6}$/);
+  assert.equal((await first("SELECT body_text FROM mail_jobs WHERE to_email=?", email)).body_text, "");
+  const verified = await request("/api/auth/verify-email", 200, {...login, code});
+  assert.equal(verified.headers.get("set-cookie"), null);
+  await request("/api/auth/verify-email", 400, {...login, code});
   const signIn = async () => {
     const res = await request("/api/auth/login", 200, login);
     const value = res.headers.get("set-cookie");
@@ -238,16 +260,15 @@ async function account(name, check = false) {
     return value.split(";")[0];
   };
   if (check) {
+    await first("UPDATE users SET email_verified_at=NULL WHERE email=? RETURNING id", email);
     const session = await signIn();
     await checkMode(session, false);
     await request("/api/credits", 403, { code: "bad" }, session);
     const unverified = await request("/api/generate", 403, form(), session);
     assert.equal((await unverified.json()).code, "email_unverified");
+    await first("UPDATE users SET email_verified_at=datetime('now') WHERE email=? RETURNING id", email);
   }
-  const mail = await first("SELECT body_text FROM mail_jobs WHERE to_email=?", email);
-  const token = mail?.body_text.match(/token=([a-f0-9]+)/)?.[1];
-  assert.ok(token);
-  await request("/api/auth/verify-email", 200, { token });
+
   return signIn();
 }
 async function checkMode(cookie, enabled) {
@@ -376,7 +397,7 @@ try {
     assert.deepEqual(await first("SELECT count(*) n FROM sqlite_master"), schemaBefore);
     assert.equal(posts, 0);
     console.log(
-      "Default OpenNext + 0007, no R2/Queues: private headers, demo, history, admin, credits/real 503, no paid schema OK",
+      "Default OpenNext + 0007 + 0038, no R2/Queues: private headers, demo, history, admin, credits/real 503, no paid schema OK",
     );
   } else await paidFlow(a, b);
 } finally {

@@ -45,6 +45,12 @@ const bucket = new Map(); // key -> {bytes, uploaded}
 let submits = 0, polls = 0, b2Calls = 0;
 const xmlEscape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 async function outbound(req) {
+  if (req.url === "https://api.resend.com/emails") {
+    const { to, text } = await req.json();
+    inbox.set(to[0], text.match(/\d{6}/)[0]);
+    return Response.json({id:"fixture"});
+  }
+
   const url = new URL(req.url);
   if (url.hostname === "s3.us-east-005.backblazeb2.com") {
     b2Calls++;
@@ -114,6 +120,7 @@ const mf = new Miniflare({
     assets: { directory: resolve(".open-next/assets"), binding: "ASSETS",
       routerConfig: { has_user_worker: true } },
     bindings: {
+      RESEND_API_KEY: "fixture",
       ADMIN_SECRET: admin, PAID_ACCESS: "internal",
       PAID_INTERNAL_EMAILS: "xp-one@example.invalid",
       XPIVOT_ENABLED: "true", XPIVOT_ADMISSION: "open",
@@ -142,13 +149,19 @@ async function request(path, status = 200, data, cookie = "", extra = {}) {
   if (r.status !== status) throw Error(path + " expected " + status + " got " + r.status);
   return r;
 }
+const inbox = new Map();
 async function account(name) {
   const email = name + "@example.invalid", login = { email, password };
   await request("/api/auth/register", 202, login);
-  const mail = await first("SELECT body_text FROM mail_jobs WHERE to_email=?", email);
-  const token = mail?.body_text.match(/token=([a-f0-9]+)/)?.[1];
-  assert.ok(token);
-  await request("/api/auth/verify-email", 200, { token });
+  await request("/api/auth/login", 401, login);
+  await request("/api/auth/resend-verification", 429, {email});
+  const code = inbox.get(email);
+  assert.match(code, /^\d{6}$/);
+  assert.equal((await first("SELECT body_text FROM mail_jobs WHERE to_email=?", email)).body_text, "");
+  const verified = await request("/api/auth/verify-email", 200, {...login, code});
+  assert.equal(verified.headers.get("set-cookie"), null);
+  await request("/api/auth/verify-email", 400, {...login, code});
+
   const res = await request("/api/auth/login", 200, login);
   return res.headers.get("set-cookie").split(";")[0];
 }

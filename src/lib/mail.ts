@@ -67,7 +67,7 @@ export async function mailSendStats(
 }
 
 async function trySendViaResend(
-  to: string, subject: string, text: string,
+  to: string, subject: string, text: string, purpose: MailPurpose,
 ): Promise<{ ok: boolean; error?: string }> {
   const key = process.env.RESEND_API_KEY?.trim();
   if (!key) return { ok: false, error: "RESEND_API_KEY 未配置" };
@@ -78,6 +78,7 @@ async function trySendViaResend(
       body: JSON.stringify({ from: mailFrom(), to: [to], subject, text }),
     });
     if (!res.ok) {
+      if (purpose === "verify") return { ok: false, error: `Resend ${res.status}` };
       const detail = (await res.text().catch(() => "")).slice(0, 300);
       return { ok: false, error: `Resend ${res.status}: ${detail}` };
     }
@@ -101,7 +102,7 @@ export async function enqueueMail(
     `INSERT INTO mail_jobs (id,to_email,purpose,subject,body_text,status,attempts,last_error,created_at,sent_at)
      VALUES (?,?,?,?,?,?,?,?,?,NULL)`,
   ).bind(
-    id, to, purpose, subject, bodyText,
+    id, to, purpose, subject, purpose === "verify" ? "" : bodyText,
     configured ? "pending" : "pending_no_key", 0,
     configured ? null : "RESEND_API_KEY 未配置，待填密钥后发送", now,
   ).run();
@@ -109,7 +110,7 @@ export async function enqueueMail(
     console.warn(`[mail] 未配置 RESEND_API_KEY，邮件待发 job=${id} purpose=${purpose}`);
     return { status: "pending_no_key" };
   }
-  const r = await trySendViaResend(to, subject, bodyText);
+  const r = await trySendViaResend(to, subject, bodyText, purpose);
   // On success the body (which contains the verify/reset link) is wiped
   // in the same update; only the status record is retained.
   await db.prepare(
@@ -122,18 +123,18 @@ export async function enqueueMail(
   return { status: r.ok ? "sent" : "failed" };
 }
 
-/** 后台重试：发送所有待发/失败任务（最多 20 封）。无密钥直接返回。 */
+/** 后台重试：发送待发/失败的重置邮件（验证码不保存正文，请用户重新获取）（最多 20 封）。无密钥直接返回。 */
 export async function retryPendingMail(): Promise<{ ok: boolean; error?: string; sent?: number; failed?: number }> {
   if (!isMailConfigured()) return { ok: false, error: "RESEND_API_KEY 未配置，先在 Cloudflare Secret 填好并验证发信域名" };
   const db = await getDb();
   if (!db) return { ok: false, error: "数据库未连接" };
   await ensureMailTable();
   const { results } = await db.prepare(
-    "SELECT id,to_email,subject,body_text FROM mail_jobs WHERE status IN ('pending','pending_no_key','failed') ORDER BY created_at ASC LIMIT 20",
+    "SELECT id,to_email,subject,body_text FROM mail_jobs WHERE purpose='reset' AND status IN ('pending','pending_no_key','failed') ORDER BY created_at ASC LIMIT 20",
   ).all<{ id: string; to_email: string; subject: string; body_text: string }>();
   let sent = 0, failed = 0;
   for (const job of results ?? []) {
-    const r = await trySendViaResend(job.to_email, job.subject, job.body_text);
+    const r = await trySendViaResend(job.to_email, job.subject, job.body_text, "reset");
     await db.prepare(
       "UPDATE mail_jobs SET status=?, attempts=attempts+1, last_error=?, sent_at=?, body_text=CASE WHEN ? THEN '' ELSE body_text END WHERE id=?",
     ).bind(

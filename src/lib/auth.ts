@@ -3,7 +3,7 @@ import {touchActivity} from '@/lib/activity';
 // 密码：PBKDF2-SHA256 加盐哈希，绝不明文存储。
 // 会话：随机 token 放 httpOnly cookie，数据库只存 token 的 SHA-256 哈希，30 天过期；
 //       会话带 auth_version，改密/重置后版本+1 并删全部会话，旧 cookie 立即失效。
-// 邮箱验证（24h）/找回密码（15min）：32 字节随机 token，库里只存 SHA-256，
+// 旧邮箱验证链接（24h）/找回密码（15min）：32 字节随机 token，库里只存 SHA-256，
 //       一次性消费（POST 才消费，GET 页面不消费，防邮件扫描器预取）；
 //       重发冷却 60s，验证 3封/小时、6封/天，找回 3封/小时、5封/天；
 //       注册/重发/找回统一 202 防枚举，登录统一 401，token 无效统一 400。
@@ -13,12 +13,12 @@ import {touchActivity} from '@/lib/activity';
 
 import { roundCredits } from "@/lib/credits";
 import { batchChanges, getDb, getDatabaseKind, runBatch } from "@/lib/db";
-import { enqueueMail, mailSendStats, siteUrl, type MailPurpose } from "@/lib/mail";
+import { isMailConfigured, enqueueMail, mailSendStats, siteUrl, type MailPurpose } from "@/lib/mail";
 
 export const SESSION_COOKIE = "i2v-session";
 const SESSION_DAYS = 30;
 const PBKDF2_ITERATIONS = 100_000;
-const VERIFY_TTL_MS = 24 * 3600_000;
+
 const RESET_TTL_MS = 15 * 60_000;
 const RESEND_COOLDOWN_MS = 60_000;
 
@@ -117,6 +117,10 @@ export function ensureAuthSchema(): Promise<void> {
     const db = await getDb();
     if (!db || (await getDatabaseKind()) === "d1") return; // D1 schema changes are migration-only.
     const stmts = [
+      `CREATE TABLE IF NOT EXISTS registration_codes (
+        email TEXT PRIMARY KEY, reservation TEXT NOT NULL, reserved_at INTEGER NOT NULL,
+        salt TEXT, digest TEXT, expires_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0,
+        consumed TEXT, requests TEXT NOT NULL);`,
       "ALTER TABLE users ADD COLUMN email_verified_at TEXT",
       "ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
       "ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1",
@@ -279,38 +283,73 @@ async function loginKeys(ip: string, email: string): Promise<{ pair: string; ipK
 
 // ---------- 注册 / 登录 ----------
 
-/**
- * 注册：统一 202 防枚举（新邮箱/已注册/已验证响应一致），不再自动登录。
- * 新账号未验证，验证邮件入队；已注册未验证则按限额重发验证信。
- */
-export async function registerUser(email: string, password: string): Promise<{ status: number }> {
+// 先占用发信窗口，Resend 接受后才替换上一枚验证码。密码只在完成注册时生效。
+export async function registerUser(email: string) {
   const db = await getDb();
-  if (!db) return { status: 503 };
+  if (!db || !isMailConfigured()) return { status: 503 };
   await ensureAuthSchema();
-  const existing = await findUserByEmail(email);
-  if (existing) {
-    if (!existing.email_verified_at) {
-      await issueTokenAndMail(existing, "verify").catch(() => {});
-    }
-    return { status: 202 };
-  }
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  // 同一邮箱的所有请求共享额度，包括已验证邮箱。只保留最近一天的时间戳。
+  const previous = await db.prepare("SELECT requests FROM registration_codes WHERE email=?")
+    .bind(email).first<{ requests: string }>();
+  const recent = (JSON.parse(previous?.requests ?? "[]") as number[])
+    .filter(time => time > now - 86400000);
+  if (recent.filter(time => time > now - 3600000).length >= MAIL_LIMITS.verify.perHour ||
+      recent.length >= MAIL_LIMITS.verify.perDay) return { status: 429 };
+  const reserved = await db.prepare(
+    `INSERT INTO registration_codes(email,reservation,reserved_at,requests) VALUES(?,?,?,?)
+     ON CONFLICT(email) DO UPDATE SET reservation=excluded.reservation,
+       reserved_at=excluded.reserved_at,requests=excluded.requests
+     WHERE reserved_at<=? AND requests=?`,
+  ).bind(email, id, now, JSON.stringify([...recent, now]), now - RESEND_COOLDOWN_MS,
+    previous?.requests ?? "").run();
+  if (batchChanges(reserved) !== 1) return { status: 429 };
+  if ((await findUserByEmail(email))?.email_verified_at) return { status: 202 };
+
+  const random = new Uint32Array(1);
+  do { crypto.getRandomValues(random); } while (random[0] >= 4294000000);
+  const code = String(random[0] % 1000000).padStart(6, "0");
   const salt = randomHex(16);
-  const passwordHash = await hashPassword(password, salt);
-  const user: UserRow = {
-    id: crypto.randomUUID(), email, password_hash: passwordHash, salt,
-    credits: 0, created_at: new Date().toISOString(),
-    email_verified_at: null, auth_version: 1,
-  };
-  try {
-    await db
-      .prepare("INSERT INTO users (id,email,password_hash,salt,credits,created_at,email_verified_at,auth_version) VALUES (?,?,?,?,0,?,NULL,1)")
-      .bind(user.id, user.email, passwordHash, salt, user.created_at)
-      .run();
-  } catch {
-    return { status: 202 }; // 并发撞唯一约束也统一 202
-  }
-  await issueTokenAndMail(user, "verify").catch(() => {});
-  return { status: 202 };
+  const digest = await hashPassword(code, salt);
+  const result = await enqueueMail(email, "verify", "Keylife 注册验证码",
+    `你的 Keylife 注册验证码为 ${code}，10 分钟内有效。请勿向他人透露。如非本人操作，请忽略此邮件。`);
+  if (result.status !== "sent") return { status: 503 };
+  const active = await db.prepare(
+    `UPDATE registration_codes SET salt=?,digest=?,expires_at=?,attempts=0,consumed=NULL
+     WHERE email=? AND reservation=?`,
+  ).bind(salt, digest, Date.now() + 600000, email, id).run();
+  return { status: batchChanges(active) === 1 ? 202 : 503 };
+}
+
+export async function completeRegistration(email: string, password: string, code: string) {
+  if (!isValidEmail(email) || !/^\d{6}$/.test(code) || password.length < 8 || password.length > 128) return false;
+  const db = await getDb();
+  if (!db) return false;
+  await ensureAuthSchema();
+  // 先扣次数，避免并发请求绕过五次限制。
+  const row = await db.prepare(
+    `UPDATE registration_codes SET attempts=attempts+1 WHERE email=? AND consumed IS NULL
+     AND expires_at>? AND attempts<5 RETURNING salt,digest`,
+  ).bind(email, Date.now()).first<{ salt: string; digest: string }>();
+  if (!row || !safeEqual(await hashPassword(code, row.salt), row.digest)) return false;
+  const salt = randomHex(16);
+  const hash = await hashPassword(password, salt);
+  const marker = crypto.randomUUID();
+  const now = new Date().toISOString();
+  // 仅允许本批次成功消费验证码的请求创建账号或接管旧的未验证账号。
+  const results = await runBatch(db, [
+    db.prepare(`UPDATE registration_codes SET consumed=?,digest=NULL WHERE email=? AND digest=?
+      AND consumed IS NULL AND expires_at>?`).bind(marker, email, row.digest, Date.now()),
+    db.prepare(`INSERT INTO users(id,email,password_hash,salt,credits,created_at,email_verified_at,auth_version)
+      SELECT ?,email,?,?,0,?,?,1 FROM registration_codes WHERE email=? AND consumed=?
+      ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash,salt=excluded.salt,
+        email_verified_at=excluded.email_verified_at,auth_version=users.auth_version+1
+      WHERE users.email_verified_at IS NULL`).bind(crypto.randomUUID(), hash, salt, now, now, email, marker),
+    db.prepare(`UPDATE auth_tokens SET used_at=? WHERE used_at IS NULL AND user_id IN
+      (SELECT id FROM users WHERE email=? AND salt=?)`).bind(now, email, salt),
+  ]);
+  return batchChanges(results[1]) === 1;
 }
 
 export async function loginUser(
@@ -353,7 +392,7 @@ const MAIL_LIMITS: Record<MailPurpose, { perHour: number; perDay: number }> = {
 };
 
 /** 发 token 邮件；超冷却/限额静默跳过（外层统一 202，不泄露）。 */
-async function issueTokenAndMail(user: UserRow, purpose: MailPurpose): Promise<void> {
+async function issueTokenAndMail(user: UserRow, purpose: "reset"): Promise<void> {
   const stats = await mailSendStats(user.email, purpose);
   const limits = MAIL_LIMITS[purpose];
   if (stats.lastAt && Date.now() - stats.lastAt < RESEND_COOLDOWN_MS) return;
@@ -362,7 +401,7 @@ async function issueTokenAndMail(user: UserRow, purpose: MailPurpose): Promise<v
   if (!db) return;
   await ensureAuthSchema();
   const token = randomHex(32);
-  const ttl = purpose === "verify" ? VERIFY_TTL_MS : RESET_TTL_MS;
+  const ttl = RESET_TTL_MS;
   const now = new Date();
   // 新 token 使旧的未用 token 失效
   await db.prepare(
@@ -374,25 +413,12 @@ async function issueTokenAndMail(user: UserRow, purpose: MailPurpose): Promise<v
     crypto.randomUUID(), user.id, purpose, await sha256Hex(token),
     new Date(now.getTime() + ttl).toISOString(), now.toISOString(),
   ).run();
-  const link = purpose === "verify"
-    ? `${siteUrl()}/auth/verify?token=${token}`
-    : `${siteUrl()}/auth/reset?token=${token}`;
-  const subject = purpose === "verify" ? "验证你的 keylife 邮箱" : "重置你的 keylife 密码";
-  const body = purpose === "verify"
-    ? `你好，\n\n点击下面的链接验证邮箱（24 小时内有效，只能用一次）：\n${link}\n\n如果不是你本人注册，请忽略这封邮件。\nkeylife.cyou`
-    : `你好，\n\n点击下面的链接重置密码（15 分钟内有效，只能用一次）：\n${link}\n\n如果不是你本人操作，请忽略这封邮件，你的密码不会改变。\nkeylife.cyou`;
+  const link = `${siteUrl()}/auth/reset?token=${token}`;
+  const subject = "重置你的 keylife 密码";
+  const body = `你好，\n\n点击下面的链接重置密码（15 分钟内有效，只能用一次）：\n${link}\n\n如果不是你本人操作，请忽略这封邮件，你的密码不会改变。\nkeylife.cyou`;
   await enqueueMail(user.email, purpose, subject, body);
 }
 
-/** 重发验证信：统一 202。 */
-export async function resendVerification(email: string): Promise<void> {
-  const user = await findUserByEmail(email).catch(() => null);
-  if (user && !user.email_verified_at) {
-    await issueTokenAndMail(user, "verify").catch(() => {});
-  }
-}
-
-/** 找回密码：统一 202。 */
 export async function requestPasswordReset(email: string): Promise<void> {
   const user = await findUserByEmail(email).catch(() => null);
   if (user) await issueTokenAndMail(user, "reset").catch(() => {});
@@ -581,7 +607,7 @@ export async function getCurrentUser(req: Request): Promise<AuthUser | null> {
 export function requireVerified(user: AuthUser | null): { error: string; status: number; code: string } | null {
   if (!user) return { error: "请先登录并验证邮箱后再使用真实模型", status: 401, code: "login_required" };
   if (!user.emailVerified) {
-    return { error: "邮箱未验证：请先点验证邮件里的链接，再使用真实模型/付费功能", status: 403, code: "email_unverified" };
+    return { error: "邮箱未验证：请先用邮箱验证码完成注册，再使用真实模型/付费功能", status: 403, code: "email_unverified" };
   }
   return null;
 }

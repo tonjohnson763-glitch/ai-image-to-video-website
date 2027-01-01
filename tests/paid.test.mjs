@@ -46,7 +46,7 @@ function setup(t) {
     "0015_seedance25_720_price",
     "0016_redeem90_cny",
     "0017_seedance25_tiers",
-    "0018_seedance25_duration_aspect", "0030_wan_prompt",
+    "0018_seedance25_duration_aspect", "0030_wan_prompt", "0038_registration_codes",
   ])
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   db.exec(`INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at,credits)
@@ -220,7 +220,7 @@ const stubs = {
   "@/lib/auth": `export const getCurrentUser=async req=>req.headers.has("guest")?null:({id:req.headers.get("user")||"a",verified:!req.headers.has("unverified")});
     export const requireVerified=u=>!u?{status:401,error:"login"}:u.verified?null:{status:403,error:"verify"}`,
   "@/lib/mail":
-    "export const enqueueMail=async(e,p,s,b)=>{globalThis.mail=b},siteUrl=()=>'https://local.invalid',mailSendStats=async()=>({lastHour:0,lastDay:0}),listMailJobs=()=>[], mailQueueStats=()=>null, retryPendingMail=()=>null",
+    "export const isMailConfigured=()=>true,enqueueMail=async(e,p,s,b)=>{globalThis.mail=b;return {status:globalThis.failMail?'failed':'sent'}},siteUrl=()=>'https://local.invalid',mailSendStats=async()=>({lastHour:0,lastDay:0}),listMailJobs=()=>[], mailQueueStats=()=>null, retryPendingMail=()=>null",
   "@/lib/db": `export const getDb=async()=>globalThis.fixture.DB,getDatabaseKind=()=>"d1",listUserTasks=async()=>[],listModerationLogs=()=>[], saveTaskToDb=async()=>{},saveModerationLog=async()=>{},
     getTaskFromDb=async()=>null,updateTaskInDb=async()=>{},hasDatabase=async()=>true,runBatch=async(db,ss)=>{if(typeof db.batch==="function")return db.batch(ss);const o=[];for(const s of ss)o.push(await s.run());return o},batchChanges=r=>r?.meta?.changes??r?.changes`,
   "@/lib/mj": "export const isMjConfigured=()=>false",
@@ -723,12 +723,14 @@ test("registered account starts at zero, login throttle, verification, reset and
   const email = "account@example.invalid",
     password = "fixture-password";
   const token = () => globalThis.mail.match(/token=([a-f0-9]+)/)[1];
-  assert.equal((await auth.registerUser(email, password)).status, 202);
+  assert.equal((await auth.registerUser(email)).status, 202);
+  assert.equal((await auth.loginUser(email, password, "ip")).status, 401);
+  const code = globalThis.mail.match(/\d{6}/)[0];
+  assert.equal(await auth.completeRegistration(email, password, code), true);
+  assert.equal(await auth.completeRegistration(email, password, code), false);
   const before = await auth.loginUser(email, password, "ip");
   assert.equal(before.user.credits, 0);
-  assert.equal(auth.requireVerified(before.user).status, 403);
-  assert.ok((await auth.verifyEmailToken(token())).ok);
-  assert.equal((await auth.verifyEmailToken(token())).status, 400);
+  assert.equal(auth.requireVerified({...before.user, emailVerified:false}).status, 403);
   assert.equal((await auth.loginUser(email, password, "ip")).user.emailVerified, true);
   await auth.createSession(before.user.id);
   await auth.requestPasswordReset(email);
@@ -2463,8 +2465,8 @@ test("A31 0036 upgrade preserves history and balances, incomplete database refus
     }
   };
   db.exec("create table d1_migrations(name text primary key)");
-  const latest = files.pop();
-  assert.equal(latest, "0037_admin_users.sql");
+  const latest = files.splice(36);
+  assert.deepEqual(latest.slice(0, 2), ["0037_admin_users.sql", "0038_registration_codes.sql"]);
   migrate();
   db.exec(
     "insert into users(id,email,password_hash,salt,created_at) values('old','old@example.invalid','','','2025-01-01');insert into credit_ledger(user_id,ref,kind,amount,reason) values('old','seed','grant',91.8,'seed')",
@@ -2476,13 +2478,13 @@ test("A31 0036 upgrade preserves history and balances, incomplete database refus
       )
       .all();
   const before = snapshot();
-  files.push(latest);
+  files.push(...latest);
   migrate();
   migrate();
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(db.prepare("pragma foreign_key_check").all(), []);
   assert.equal(db.prepare("select last_seen_at from users").get().last_seen_at, null);
-  assert.equal(db.prepare("select count(*) n from d1_migrations").get().n, 37);
+  assert.equal(db.prepare("select count(*) n from d1_migrations").get().n, files.length);
   const fx = await userFixture(t);
   const body = await fx.intent("1");
   fx.db.exec("drop index users_activity_page;alter table users drop column last_seen_at");
@@ -2794,4 +2796,73 @@ test("A20 disable after dispatch keeps the original settlement and blocks new ho
   assert.equal(calls.filter(([,opts])=>opts.method==="POST").length,1);
   assert.equal(db.prepare("select count(*) n from wan_jobs").get().n,1);
   reconcile(db);
+});
+
+test("registration code cooldown, failed delivery, rotation, attempts, expiry and concurrency", async t => {
+  const {env, db} = setup(t);
+  globalThis.fixture = env;
+  const {registerUser, completeRegistration} = await import("../src/lib/auth.ts");
+  const email = "fixture@qq.com";
+  const send = async () => {
+    db.exec("UPDATE registration_codes SET reserved_at=0,requests='[]'");
+    assert.equal((await registerUser(email)).status, 202);
+    return globalThis.mail.match(/\d{6}/)[0];
+  };
+  const finish = code => completeRegistration(email, "test-password", code);
+  const original = await send();
+  assert.equal((await registerUser(email)).status, 429);
+  assert.equal(await completeRegistration("other@qq.com", "test-password", original), false);
+  assert.equal(await finish("12345"), false);
+  const current = await send();
+  if (current !== original) assert.equal(await finish(original), false);
+  for (let i=0; i<5; i++) assert.equal(await finish(current === "000000" ? "000001" : "000000"), false);
+  assert.equal(await finish(current), false);
+  const expired = await send();
+  db.exec("UPDATE registration_codes SET expires_at=0");
+  assert.equal(await finish(expired), false);
+  const valid = await send();
+  db.exec("UPDATE registration_codes SET reserved_at=0,requests='[]'");
+  globalThis.failMail = true;
+  try { assert.equal((await registerUser(email)).status, 503); }
+  finally { globalThis.failMail = false; }
+  assert.deepEqual((await Promise.all([finish(valid), finish(valid)])).sort(), [false,true]);
+  assert.equal(db.prepare("SELECT count(*) n FROM sessions").get().n, 0);
+});
+
+test("legacy registration replaces only unverified credentials and invalidates the old session", async t => {
+  const {env, db} = setup(t);
+  globalThis.fixture = env;
+  const auth = await import("../src/lib/auth.ts");
+  const email = "legacy@example.invalid";
+  db.prepare("INSERT INTO users(id,email,password_hash,salt,created_at) VALUES('legacy',?,'old','','')").run(email);
+  const session = await auth.createSession("legacy");
+  assert.ok(session);
+  await auth.registerUser(email);
+  const code = globalThis.mail.match(/\d{6}/)[0];
+  assert.ok(await auth.completeRegistration(email, "new-password", code));
+  const req = new Request("https://local.invalid", {headers:{cookie:auth.SESSION_COOKIE+"="+session}});
+  assert.equal(await auth.getCurrentUser(req), null);
+  db.exec("UPDATE registration_codes SET reserved_at=0,requests='[]'");
+  globalThis.mail = "";
+  assert.equal((await auth.registerUser(email)).status, 202);
+  assert.equal(globalThis.mail, "");
+  assert.equal(await auth.completeRegistration(email, "wrong-password", code), false);
+  assert.equal((await auth.loginUser(email,"new-password","ip")).user.id, "legacy");
+});
+
+test("registration rolling quotas apply equally to new and verified addresses", async t => {
+  const {env, db} = setup(t);
+  globalThis.fixture = env;
+  const {registerUser} = await import("../src/lib/auth.ts");
+  db.exec("UPDATE users SET email='existing@qq.com' WHERE id='a'");
+  for (const email of ["existing@qq.com","new@qq.com"]) {
+    for (let i=0; i<3; i++) {
+      assert.equal((await registerUser(email)).status,202);
+      db.exec("UPDATE registration_codes SET reserved_at=0");
+    }
+    assert.equal((await registerUser(email)).status,429);
+    const earlier = Date.now() - 7200000;
+    db.prepare("UPDATE registration_codes SET requests=? WHERE email=?").run(JSON.stringify(Array(6).fill(earlier)),email);
+    assert.equal((await registerUser(email)).status,429);
+  }
 });
