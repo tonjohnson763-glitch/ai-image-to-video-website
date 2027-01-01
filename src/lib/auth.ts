@@ -6,7 +6,7 @@ import {touchActivity} from '@/lib/activity';
 // 邮箱验证（24h）/找回密码（15min）：32 字节随机 token，库里只存 SHA-256，
 //       一次性消费（POST 才消费，GET 页面不消费，防邮件扫描器预取）；
 //       重发冷却 60s，验证 3封/小时、6封/天，找回 3封/小时、5封/天；
-//       注册/重发/找回统一 202 防枚举，登录统一 401，token 无效统一 400。
+//       注册/找回统一 202 防枚举，登录统一 401，token 无效统一 400。
 // 登录限流（D1/SQLite）：IP+邮箱失败阶梯 5次/15min→限30s、8次→5min、12次→15min，
 //       blocked_until 期间不延长；另有 IP 维度计数（30次/15min→限15min）。
 // Turnstile：配了 TURNSTILE_SECRET_KEY 才校验，未配代码就绪但不阻断登录。
@@ -352,14 +352,14 @@ const MAIL_LIMITS: Record<MailPurpose, { perHour: number; perDay: number }> = {
   reset: { perHour: 3, perDay: 5 },
 };
 
-/** 发 token 邮件；超冷却/限额静默跳过（外层统一 202，不泄露）。 */
-async function issueTokenAndMail(user: UserRow, purpose: MailPurpose): Promise<void> {
+/** 发 token 邮件；返回限额或邮件队列状态。 */
+async function issueTokenAndMail(user: UserRow, purpose: MailPurpose) {
   const stats = await mailSendStats(user.email, purpose);
   const limits = MAIL_LIMITS[purpose];
-  if (stats.lastAt && Date.now() - stats.lastAt < RESEND_COOLDOWN_MS) return;
-  if (stats.lastHour >= limits.perHour || stats.lastDay >= limits.perDay) return;
+  if (stats.lastAt && Date.now() - stats.lastAt < RESEND_COOLDOWN_MS) return "cooldown";
+  if (stats.lastHour >= limits.perHour || stats.lastDay >= limits.perDay) return "limited";
   const db = await getDb();
-  if (!db) return;
+  if (!db) return "no_db";
   await ensureAuthSchema();
   const token = randomHex(32);
   const ttl = purpose === "verify" ? VERIFY_TTL_MS : RESET_TTL_MS;
@@ -413,15 +413,14 @@ async function issueTokenAndMail(user: UserRow, purpose: MailPurpose): Promise<v
     + `<p style="color:#5b7268;font-size:13px">按钮打不开时复制链接到浏览器：<br>${link}</p>`
     + (purpose === "verify" ? `<p style="color:#5b7268;font-size:13px">没找到这封邮件时，请查看垃圾箱/广告邮件文件夹。</p>` : "")
     + `<p style="color:#5b7268;font-size:13px">如果不是你本人操作，请忽略这封邮件。keylife.cyou</p></div>`;
-  await enqueueMail(user.email, purpose, subject, body, html);
+  return (await enqueueMail(user.email, purpose, subject, body, html)).status;
 }
 
-/** 重发验证信：统一 202。 */
-export async function resendVerification(email: string): Promise<void> {
-  const user = await findUserByEmail(email).catch(() => null);
-  if (user && !user.email_verified_at) {
-    await issueTokenAndMail(user, "verify").catch(() => {});
-  }
+export async function resendVerification(email: string) {
+  const user = await findUserByEmail(email);
+  if (!user) return "unknown";
+  if (user.email_verified_at) return "verified";
+  return issueTokenAndMail(user, "verify");
 }
 
 const CODE_THRESHOLDS = [{ count: 5, blockSec: 15 * 60 }];
