@@ -32,6 +32,17 @@ export function openAuth(tab: "login" | "register" = "login") {
   window.dispatchEvent(new CustomEvent("keylife:open-auth", { detail: { tab } }));
 }
 
+type Delivery = "accepted" | "provider" | "failed" | "queued" | null;
+
+function codeHint(email: string, delivery: Delivery) {
+  if (!email.trim()) return "请输入注册邮箱和6位验证码";
+  if (delivery === "provider") return "邮件服务商已接收验证码邮件，请查收并输入6位验证码。";
+  if (delivery === "accepted") return "注册请求已受理，尚未确认邮件服务商接收。";
+  if (delivery === "queued") return "验证码邮件排队中，尚未交给邮件服务商。";
+  if (delivery === "failed") return "未能确认发送成功，请稍后重试。";
+  return "请先提交注册。如果已申请验证码，请直接输入收到的6位验证码。";
+}
+
 export default function AuthBar({
   user,
   onAuthChange,
@@ -47,6 +58,7 @@ export default function AuthBar({
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"login" | "register" | "forgot" | "code">("login");
   const [code, setCode] = useState("");
+  const [delivery, setDelivery] = useState<Delivery>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -254,7 +266,7 @@ export default function AuthBar({
         signal: controller.signal,
       });
       const data = (await res.json().catch(() => ({}))) as {
-        user?: AuthUserInfo; error?: string; message?: string; turnstileRequired?: boolean;
+        user?: AuthUserInfo; error?: string; message?: string; delivery?: Delivery; turnstileRequired?: boolean;
       };
       return { res, data };
     } catch (e) {
@@ -265,14 +277,24 @@ export default function AuthBar({
     }
   }
 
+  function changeEmail(value: string) {
+    pendingResend.current = false;
+    setResendChallenge(false);
+    setEmail(value);
+    setCode("");
+    setDelivery(null);
+    setNotice(null);
+    setError(null);
+  }
+
   async function submit() {
     if (busy) return;
     if (!email.trim()) {
       setNotice(null);
-      setError("请先填写邮箱");
+      setError(tab === "code" ? "请输入注册邮箱和6位验证码" : "请先填写邮箱");
       return;
     }
-    if (waitingForVerification) return;
+    if (waitingForVerification || (tab === "code" && code.length !== 6)) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       if (tab === "forgot") {
@@ -281,9 +303,10 @@ export default function AuthBar({
         return;
       }
       if (tab === "register") {
+        setDelivery(null);
         const { res, data } = await post("/api/auth/register", { email: email.trim(), password });
         if (!res.ok) { setError(data.error ?? "操作失败，请重试"); return; }
-        setNotice("注册请求已提交，请查收邮箱验证码。");
+        setDelivery(data.delivery === "provider" ? "provider" : "accepted");
         setTab("code"); setPassword(""); setCode("");
         return;
       }
@@ -291,7 +314,7 @@ export default function AuthBar({
         const { res, data } = await post("/api/auth/verify-code", { email: email.trim(), code: code.trim() });
         if (!res.ok) { setError(data.error ?? "验证码错误或已过期，请重新获取"); return; }
         setNotice("注册完成，请重新登录账号");
-        setTab("login"); setCode(""); setPassword("");
+        setTab("login"); setDelivery(null); setCode(""); setPassword("");
         return;
       }
       const { res, data } = await post("/api/auth/login", { email: email.trim(), password });
@@ -316,8 +339,9 @@ export default function AuthBar({
   }
 
   async function resendVerify() {
-    const target = user?.email ?? email.trim();
-    if (!target) { setNotice(null); setError("请先填写邮箱"); return; }
+    if (busy) return;
+    const target = (user?.email ?? email).trim();
+    if (!target) { setNotice(null); setError(tab === "code" ? "请输入注册邮箱和6位验证码" : "请先填写邮箱"); return; }
     if (!user && siteKey !== null && !turnstileToken) {
       pendingResend.current = true;
       setResendChallenge(true);
@@ -327,11 +351,22 @@ export default function AuthBar({
     }
     setBusy(true); setError(null); setNotice(null);
     try {
+      setDelivery(null);
       const { res, data } = await post("/api/auth/resend-verification", { email: target });
-      if (!res.ok || !data.message) setError(data.error ?? "重发失败，请稍后重试");
-      else setNotice(data.message);
-    } catch (e) { setError(e instanceof Error && e.message.includes("超时") ? e.message : "网络出错，请检查后重试"); }
-    finally {
+      if (!res.ok || !data.message) {
+        setDelivery(data.delivery === "queued" ? "queued" : "failed");
+        setError(data.error ?? "重发失败，请稍后重试");
+      } else {
+        if (data.delivery === "provider") {
+          setDelivery("provider");
+          setCode("");
+        }
+        setNotice(tab === "code" && data.delivery === "provider" ? null : data.message);
+      }
+    } catch (e) {
+      setDelivery("failed");
+      setError(e instanceof Error && e.message.includes("超时") ? e.message : "网络出错，请检查后重试");
+    } finally {
       setBusy(false);
       setResendChallenge(false);
       setTurnstileToken("");
@@ -405,7 +440,7 @@ export default function AuthBar({
               className="min-h-11 rounded-full bg-[#007F62] px-4 py-2 text-sm text-white hover:bg-[#009B78] disabled:bg-[#1E4439]">
               完成验证
             </button>
-            <button type="button" onClick={resendVerify} disabled={busy}
+            <button type="button" onClick={resendVerify} disabled={busy || !user.email.trim()}
               className="min-h-11 rounded-full bg-[#14332B] px-4 py-2 text-sm text-[#C4DCD2] hover:bg-[#1E4439]">
               重发验证码
             </button>
@@ -468,20 +503,25 @@ export default function AuthBar({
             </div>
             <p className="mb-4 text-xs leading-relaxed text-[#9DBFAF]">
               {tab === "register"
-                ? "支持 QQ 邮箱注册。注册后验证码发到邮箱，输入验证码完成注册，再重新登录；新账号 0 积分。"
+                ? "支持 QQ 邮箱注册。请先提交注册，收到邮件后输入验证码完成注册，再重新登录；新账号 0 积分。"
                 : tab === "code"
-                  ? "请填写注册邮箱和收到的验证码（15 分钟内有效）。未收到验证码可检查垃圾箱或点击重发。"
+                  ? (error || notice) && email.trim() ? "请输入注册邮箱和6位验证码" : codeHint(email, delivery)
                   : tab === "forgot"
                     ? "填注册邮箱，重置链接 15 分钟内有效。"
                     : "登录后生成记录保存在云端，换手机、换电脑也能查看。"}
             </p>
+            {(tab === "register" || tab === "code") && (
+              <p className="mb-3 text-xs text-[#9DBFAF]">
+                验证码 15 分钟内有效。未收到请检查垃圾箱或广告邮件。两次发送至少间隔 60 秒，每小时最多 3 封，每天最多 6 封。
+              </p>
+            )}
             <label className="mb-3 block text-xs text-[#9DBFAF]">
               邮箱
               <input type="email" autoComplete="email" value={email}
-                onChange={(e) => { setEmail(e.target.value); setNotice(null); setError(null); }} placeholder="支持 QQ 邮箱，如 123456@qq.com"
+                disabled={busy} onChange={(e) => changeEmail(e.target.value)} placeholder="支持 QQ 邮箱，如 123456@qq.com"
                 className="mt-1 min-h-11 w-full rounded-xl border border-[#2A5246] bg-[#14332B] p-3 text-base text-[#EAF6F0] outline-none focus:border-[#83E3BF]" />
               {/^\d{5,12}$/.test(email.trim()) && (
-                <button type="button" onClick={() => setEmail(`${email.trim()}@qq.com`)}
+                <button type="button" disabled={busy} onClick={() => changeEmail(`${email.trim()}@qq.com`)}
                   className="mt-2 block min-h-11 text-left text-xs text-[#83E3BF] hover:underline">
                   你输入的是 QQ 号，点这里补全为 {email.trim()}@qq.com
                 </button>
@@ -536,10 +576,12 @@ export default function AuthBar({
                   className="text-[#5ED6AC] hover:underline">忘记密码</button>
               )}
               {tab !== "code" && (
-                <button type="button" onClick={() => { setTab("code"); setError(null); setNotice(null); }}
+                <button type="button" onClick={() => {
+                    setTab("code"); setError(null); setNotice(null);
+                  }}
                   className="text-[#5ED6AC] hover:underline">输入验证码完成注册</button>
               )}
-              <button type="button" onClick={resendVerify} disabled={busy}
+              <button type="button" onClick={resendVerify} disabled={busy || !email.trim()}
                 className="text-[#5ED6AC] hover:underline">重发验证码</button>
             </div>
           </div>

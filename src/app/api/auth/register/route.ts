@@ -5,7 +5,7 @@ import { isValidEmail, normalizeEmail, qqEmailHint, registerUser, verifyTurnstil
 
 export const dynamic = "force-dynamic";
 
-const ACCEPTED = { ok: true, message: "如果该邮箱可以注册，验证邮件已发送（或待发），请查收后验证再登录使用付费功能" };
+const ACCEPTED = { ok: true, delivery: "accepted", message: "注册请求已受理，尚未确认邮件服务商接收。" };
 
 async function handlePOST(req: NextRequest) {
   try {
