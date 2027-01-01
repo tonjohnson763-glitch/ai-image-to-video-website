@@ -22,6 +22,7 @@ export const MODEL_LIMITS: Record<string,string> = {
  "eva-img-gemini-3.1-flash-lite-image": "提示词≤5000字(本站) · 参考图≤14张 · 每次1张",
  "eva-img-gemini-nano-banana-2.1": "提示词≤5000字(本站) · 参考图≤14张 · 每次1张",
  "eva-img-gemini-nano-banana-3": "提示词≤5000字(本站) · 参考图≤14张 · 每次1张",
+ "eva-img-soul-2-hd": "未真测 · 纯文生图 · 720P · 每次1张",
  "eva-img-gpt-image-2": "提示词≤5000字(本站)",
  "eva-img-gpt-image-2-fast": "提示词≤5000字(本站)",
  "eva-img-gpt-image-2.5": "提示词≤5000字(本站)",

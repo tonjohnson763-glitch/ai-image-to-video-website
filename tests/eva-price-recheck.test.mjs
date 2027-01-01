@@ -6,9 +6,9 @@ const pub = readFileSync("src/lib/eva-public-catalog.ts", "utf8");
 const llm = readFileSync("src/lib/eva-llm.ts", "utf8");
 const chat = readFileSync("src/app/api/gen/chat/route.ts", "utf8");
 
-test("EVA recheck: all 44 language + 27 image prices known", () => {
+test("EVA recheck: all 44 language + 28 image prices known", () => {
   assert.equal((catalog.match(/eva-llm-/g) || []).length, 44);
-  assert.equal((catalog.match(/eva-img-/g) || []).length, 27);
+  assert.equal((catalog.match(/eva-img-/g) || []).length, 28);
   assert.doesNotMatch(catalog, /价格待核实|yuanPerImage:null/);
   assert.doesNotMatch(pub, /priceKnown:false/);
   // Spot checks vs EVA pricing page 2026-12-28

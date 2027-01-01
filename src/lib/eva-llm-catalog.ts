@@ -55,6 +55,7 @@ export const EVA_LLM_CATALOG: EvaLlmModel[] = [
  {id:"eva-llm-minimax-m4",upstream:"minimax-m4",name:"MiniMax M4",family:"minimax",priceText:"输入¥1.59/百万·输出¥6.35/百万",inputYuanPerM:1.59,outputYuanPerM:6.35,yuanPerCall:null},
 ];
 export const EVA_IMAGE_CATALOG: EvaImageModel[] = [
+ {id:"eva-img-soul-2-hd",upstream:"soul-2-standard",name:"Soul 2 HD",family:"Soul",priceText:"¥0.01/张",yuanPerImage:0.01},
  {id:"eva-img-seedream-5.0-pro",upstream:"seedream-5.0-pro",name:"seedream-5.0-pro",family:"seedream",priceText:"¥0.0154/张起",yuanPerImage:0.0154},
  {id:"eva-img-gemini-3.1-flash-image",upstream:"gemini-3.1-flash-image",name:"gemini-3.1-flash-image",family:"gemini",priceText:"¥0.12/张起",yuanPerImage:0.12},
  {id:"eva-img-seedream-5.5",upstream:"seedream-5.5",name:"seedream-5.5",family:"seedream",priceText:"¥0.025/张起",yuanPerImage:0.025},
