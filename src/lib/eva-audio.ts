@@ -15,7 +15,7 @@ export function evaAudioBilledCredits(actualSec: number, holdCredits: number): n
   return Math.min(holdCredits, Math.max(0.1, billed));
 }
 export function evaAudioKey(): string {
-  return (process.env.EVA_AUDIO_API_KEY || process.env.EVA_IMAGE_API_KEY || "").trim();
+  return (process.env.EVA_AUDIO_API_KEY || "").trim(); // 必须专用音频密钥，图片密钥分组不含 Seed Audio，兜底只会失败
 }
 export function evaAudioRealEnabled(): boolean {
   if (process.env.EVA_AUDIO_ENABLED === "false") return false;

@@ -285,7 +285,7 @@ export default function AuthBar({
         const { res, data } = await post("/api/auth/register", { email: email.trim(), password });
         if (!res.ok) { setError(data.error ?? "操作失败，请重试"); return; }
         setCodeSentEmail(email.trim().toLowerCase());
-        setNotice("验证码已发送到邮箱（没收到请看垃圾箱/广告邮件），输入验证码完成注册");
+        setNotice("验证码已发送到邮箱（15 分钟内有效，请用最新一封；没收到请查垃圾箱/广告邮件并搜索 Keylife），输入验证码完成注册");
         setTab("code"); setPassword(""); setCode("");
         return;
       }
@@ -473,10 +473,10 @@ export default function AuthBar({
             </div>
             <p className="mb-4 text-xs leading-relaxed text-[#9DBFAF]">
               {tab === "register"
-                ? "支持 QQ 邮箱注册。注册后验证码发到邮箱，输入验证码完成注册，再重新登录；新账号 0 积分。"
+                ? "支持 QQ 邮箱注册。验证码 15 分钟内有效，请用最新一封；没收到请查垃圾箱/广告邮件并搜索 Keylife。每 60 秒可重发，每小时最多 3 封、24 小时最多 6 封。完成注册后重新登录；新账号 0 积分。"
                 : tab === "code"
                   ? codeSentEmail && codeSentEmail === email.trim().toLowerCase()
-                    ? "验证码已发送到邮箱（15 分钟内有效，没收到请看垃圾箱/广告邮件）。输入验证码完成注册，然后重新登录账号。"
+                    ? "验证码已发送到邮箱（15 分钟内有效，请用最新一封；没收到请查垃圾箱/广告邮件并搜索 Keylife）。每 60 秒可重发，每小时最多 3 封。输入验证码完成注册，然后重新登录账号。"
                     : "请填写已提交注册的邮箱，并输入邮箱中的 6 位验证码（15 分钟内有效，没收到请看垃圾箱/广告邮件，或点下方“重发验证码”）。完成注册后重新登录账号。"
                   : tab === "forgot"
                     ? "填注册邮箱，重置链接 15 分钟内有效。"

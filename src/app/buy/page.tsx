@@ -148,6 +148,11 @@ export default function BuyPage() {
           </p>
         </div>}
 
+        <section id="support" className="mt-6 rounded-2xl border border-[#DDEEE5] bg-white p-5 shadow-sm">
+          <h2 className="font-bold">客服与申诉</h2>
+          <p className="mt-2 text-sm leading-6 text-[#5F8577]">生成失败确认后积分自动退回；状态为待核账时请勿重复提交。退款、积分未到账、模型失败申诉，请保留注册邮箱、订单号或生成记录时间，通过抖音私信联系管理员处理。</p>
+        </section>
+
         {orders.length > 0 && (
           <div className="mt-6 space-y-3">
             <h2 className="font-bold">我的订单</h2>
