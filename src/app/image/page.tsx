@@ -3,9 +3,8 @@ import { upgradeMessage, RequestKeys, submitImage } from "@/lib/generation-clien
 import { FallbackDialog } from "@/components/FallbackDialog";
 import { safeStorage } from "@/lib/browser-compat";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EVA_IMAGE_PUBLIC } from "@/lib/eva-public-catalog";
+import type { ImageModelPublic } from "@/lib/public-models";
 import { formatCredits } from "@/lib/credits";
-import { modelLimit, stabilityNote } from "@/lib/model-limits";
 import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import { userStorageKey } from "@/lib/user-storage";
@@ -25,7 +24,7 @@ interface ImgTask {
   demo: boolean;
 }
 const KEY = "image-history-v2"; // suffixed per account via userStorageKey
-// Same-origin attachment download: EVA originals are cross-origin signed
+// Same-origin attachment download: originals are cross-origin signed
 // URLs where the browser ignores `download` and only opens the image.
 const downloadHref = (taskId: string, index: number) =>
   `/api/image/download/${encodeURIComponent(taskId)}?index=${index}`;
@@ -40,9 +39,8 @@ function readLocal(userId: string | null): ImgTask[] {
 
 const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"];
 const names = ["手机竖屏", "横屏", "方形", "竖版", "横版", "宽银幕", "竖版", "横版", "竖版", "横版"];
-const families = ["全部", ...Array.from(new Set(EVA_IMAGE_PUBLIC.map((m) => m.family)))];
-type Model = (typeof EVA_IMAGE_PUBLIC)[number];
-const ready = (m: Model) => Boolean(m.available && m.priceKnown && m.creditsPerImage != null);
+type Model = ImageModelPublic;
+const ready = (m: Model) => Boolean(m.available && m.creditsPerImage != null);
 const tile = "min-h-11 rounded-xl bg-[#14332B] px-3 text-sm text-[#DDEEE5] hover:bg-[#1E4439]";
 const panel = "min-w-0 rounded-2xl border border-white/10 bg-[#0E2A24] p-4 sm:p-5";
 
@@ -59,10 +57,12 @@ function Ratio({ value }: { value: string }) {
 }
 
 function ModelPicker({
+  models: catalog,
   current,
   choose,
   disabled,
 }: {
+  models: Model[];
   current?: Model;
   choose: (id: string) => void;
   disabled: boolean;
@@ -75,7 +75,8 @@ function ModelPicker({
   };
   const [family, setFamily] = useState("全部");
   const [query, setQuery] = useState("");
-  const models = EVA_IMAGE_PUBLIC.filter(
+  const families = ["全部", ...Array.from(new Set(catalog.map((m) => m.family)))];
+  const models = catalog.filter(
     (m) => (family === "全部" || family === m.family) && m.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
   const panel = (
@@ -189,9 +190,9 @@ function ModelPicker({
 }
 
 export default function ImagePage() {
-  const [evaId, setEvaId] = useState<string>(
-    EVA_IMAGE_PUBLIC.find((m) => m.id === "eva-img-gemini-nano-banana-2.1" && m.available)?.id ?? EVA_IMAGE_PUBLIC.find((m) => m.available)?.id ?? EVA_IMAGE_PUBLIC[0]?.id ?? "",
-  );
+  const [imageModels, setImageModels] = useState<Model[]>([]);
+  const [modelId, setModelId] = useState<string>("img-gemini-nano-banana-2.1");
+  useEffect(() => { let live = true; fetch("/api/mode?scope=image", { cache: "no-store" }).then((r) => r.json()).then((d) => { if (!live || !Array.isArray(d.imageModels)) return; setImageModels(d.imageModels); setModelId((cur) => d.imageModels.some((m: Model) => m.id === cur && ready(m)) ? cur : (d.imageModels.find((m: Model) => m.id === "img-gemini-nano-banana-2.1" && ready(m))?.id ?? d.imageModels.find(ready)?.id ?? d.imageModels[0]?.id ?? "")); }).catch(() => {}); return () => { live = false; }; }, []);
   const [accountOpen, setAccountOpen] = useState(false);
   const [more, setMore] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -241,7 +242,7 @@ export default function ImagePage() {
         setPrompt("");
         setAspect("9:16");
         setMore(false);
-        setEvaId(EVA_IMAGE_PUBLIC.find(ready)?.id ?? "");
+        setModelId(imageModels.find(ready)?.id ?? "");
       }
     }
     setUser(next);
@@ -371,12 +372,12 @@ export default function ImagePage() {
   );
 
   async function generate() {
-    if (pending.current || !evaModel || !ready(evaModel) || prompt.trim().length > 5000) return;
+    if (pending.current || !selectedModel || !ready(selectedModel) || prompt.trim().length > 5000) return;
     if (!prompt.trim()) {
       setError("请填写提示词");
       return;
     }
-    if (EVA_IMAGE_PUBLIC.find((m) => m.id === evaId)?.family === "midjourney" && prompt.trim().length > 1024) {
+    if (imageModels.find((m) => m.id === modelId)?.family === "midjourney" && prompt.trim().length > 1024) {
       setError("Midjourney提示词最多1024字，请删减后重试（未扣积分）");
       return;
     }
@@ -393,10 +394,10 @@ export default function ImagePage() {
     await submitImage(
       async () => {
         try {
-          const body = JSON.stringify({ model: evaId, prompt: prompt.trim(), aspect_ratio: aspect, expectedUserId: userId });
+          const body = JSON.stringify({ model: modelId, prompt: prompt.trim(), aspect_ratio: aspect, expectedUserId: userId });
           const intent = await requests.current.acquire("image", body);
           if (session !== epoch.current) return false;
-          const r = await fetch("/api/eva-image/generate", {
+          const r = await fetch("/api/gen/image", {
             method: "POST",
             headers: { "Content-Type": "application/json", "Idempotency-Key": intent.key },
             body,
@@ -408,7 +409,7 @@ export default function ImagePage() {
             openAuth("login");
             return false;
           }
-          if ((r.ok && d.id) || d.code === "MODEL_UPSTREAM_FAILED") intent.accept();
+          if ((r.ok && d.id) || d.code === "MODEL_FAILED") intent.accept();
           if (r.status === 202 && d.id) {
             setStatusText("生成中…");
             poll(d.id, (t) => {
@@ -422,9 +423,9 @@ export default function ImagePage() {
               id: d.id,
               prompt: prompt.trim(),
               aspect,
-              speed: d.model ?? EVA_IMAGE_PUBLIC.find((m) => m.id === evaId)?.name ?? "eva",
+              speed: d.model ?? imageModels.find((m) => m.id === modelId)?.name ?? "model",
               action: "generate",
-              mode: "eva",
+              mode: "real",
               status: "succeeded",
               images: d.images,
               error: null,
@@ -450,12 +451,12 @@ export default function ImagePage() {
     );
   }
 
-  const evaModel = EVA_IMAGE_PUBLIC.find((m) => m.id === evaId);
-  const limit = evaModel?.family === "midjourney" ? 1024 : 5000;
+  const selectedModel = imageModels.find((m) => m.id === modelId);
+  const limit = selectedModel?.family === "midjourney" ? 1024 : 5000;
   const length = prompt.trim().length;
-  const enabled = evaModel && ready(evaModel);
+  const enabled = selectedModel && ready(selectedModel);
   const [w, h] = aspect.split(":").map(Number);
-  const modelNote = modelLimit(evaId)
+  const modelNote = (selectedModel?.limit ?? "")
     .split(" · ")
     .filter((t) => !/参考图|每组|每次|提示词/.test(t))
     .join(" · ");
@@ -528,22 +529,23 @@ export default function ImagePage() {
               className={`mt-1 flex flex-wrap justify-between gap-1 text-xs ${length > limit ? "text-red-300" : "text-[#9DBFAF]"}`}
             >
               <span>
-                {length > limit ? `已超过上限 ${length - limit} 字，请删减或换模型` : `模型限制：${evaModel?.family === "midjourney" ? "Midjourney 上限 1024 字 · " : ""}${modelNote || "文字生成图片"}`}
+                {length > limit ? `已超过上限 ${length - limit} 字，请删减或换模型` : `模型限制：${selectedModel?.family === "midjourney" ? "Midjourney 上限 1024 字 · " : ""}${modelNote || "文字生成图片"}`}
               </span>
               <span>
                 {length} / {limit}
               </span>
             </div>
-            <h2 className="mt-5 mb-2 text-sm font-medium">生图模型 · {EVA_IMAGE_PUBLIC.length} 个</h2>
+            <h2 className="mt-5 mb-2 text-sm font-medium">生图模型 · {imageModels.length} 个</h2>
             <ModelPicker
+              models={imageModels}
               disabled={busy}
-              current={evaModel}
+              current={selectedModel}
               choose={(id) => {
-                setEvaId(id);
+                setModelId(id);
                 setError(null);
               }}
             />
-            {stabilityNote(evaId) && <p className="mt-2 text-xs text-[#83E3BF]">{stabilityNote(evaId)}</p>}
+            {selectedModel?.note && <p className="mt-2 text-xs text-[#83E3BF]">{selectedModel.note}</p>}
             <div className="mt-3 flex items-center justify-between">
               <h2 className="text-sm font-medium">画面比例</h2>
               <button
@@ -608,7 +610,7 @@ export default function ImagePage() {
                   ? (statusText ?? "生成中…")
                   : !enabled
                     ? "请选择可用模型"
-                    : `${userId ? "生成图片" : "登录后生成"} · ${evaModel.creditsPerImage} 积分/次（约 ¥${((evaModel.creditsPerImage ?? 0)/10).toFixed(2)}）`}
+                    : `${userId ? "生成图片" : "登录后生成"} · ${selectedModel.creditsPerImage} 积分/次（约 ¥${((selectedModel.creditsPerImage ?? 0)/10).toFixed(2)}）`}
               </button>
               <div className="mt-1 flex items-start justify-between gap-2 text-xs text-[#9DBFAF]">
                 <details className="flex-1">
@@ -625,7 +627,7 @@ export default function ImagePage() {
             <div className="mb-3 flex min-h-11 items-center justify-between gap-2">
               <h2 className="font-semibold">{busy ? "生成进度" : task ? "生成结果" : "画幅预览"}</h2>
               <span className="min-w-0 truncate text-sm text-[#C4DCD2]">
-                {!busy && task ? task.speed : evaModel?.name} · {!busy && task ? task.aspect : aspect}
+                {!busy && task ? task.speed : selectedModel?.name} · {!busy && task ? task.aspect : aspect}
               </span>
             </div>
             <div role="status" className="sr-only">

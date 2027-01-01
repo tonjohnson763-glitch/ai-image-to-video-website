@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 test("SPEED-B stream", () => {
   const llm = readFileSync("src/lib/eva-llm.ts", "utf8");
-  const route = readFileSync("src/app/api/eva-assistant/chat/route.ts", "utf8");
+  const route = readFileSync("src/app/api/gen/chat/route.ts", "utf8");
   const page = readFileSync("src/app/language/page.tsx", "utf8");
   const reader = readFileSync("src/lib/language-stream.ts", "utf8");
   assert.match(llm, /stream: true/);

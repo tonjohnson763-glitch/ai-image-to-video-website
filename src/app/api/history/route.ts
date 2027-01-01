@@ -5,6 +5,7 @@ import { deleteUserVideoHistory } from "@/lib/history-delete";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { listUserTasks } from "@/lib/db";
+import { publicModelId } from "@/lib/public-model";
 
 export const dynamic = "force-dynamic";
 
@@ -47,8 +48,8 @@ async function handleGET(req: NextRequest) {
             : null,
         duration: t.duration,
         aspect: t.aspect,
-        mode: t.provider === "xpivot" ? "XuanShu" : t.provider === "eva" ? "EVA" : "HappyWan",
-        model: t.provider === "eva" ? t.model_id : t.provider === "xpivot" ? (t.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : t.model_id?.startsWith("xpivot-seedance25-") ? t.model_id : "xpivot-seedance-480") : t.resolution === "720P" ? "happywan-720" : "happywan480",
+        mode: "real",
+        model: publicModelId(t.provider === "xpivot" ? (t.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : t.model_id?.startsWith("xpivot-seedance25-") ? t.model_id : "xpivot-seedance-480") : t.provider === "eva" ? t.model_id : t.resolution === "720P" ? "happywan-720" : "happywan480"),
         prompt: t.prompt ?? "",
         status: t.state,
       })),
@@ -59,8 +60,8 @@ async function handleGET(req: NextRequest) {
           prompt: t.prompt,
           duration: t.duration,
           aspect: t.aspect,
-          mode: t.mode,
-          model: t.model ?? null,
+          mode: t.mode === "mock" ? "mock" : "real",
+          model: t.model ? publicModelId(t.model) : null,
           status: t.status,
           progress: t.progress,
           videoUrl: t.videoUrl,

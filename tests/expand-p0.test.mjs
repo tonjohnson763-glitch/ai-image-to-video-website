@@ -43,8 +43,8 @@ test("0025 eva_calls atomic: idempotent, spec, budget, ledger",()=>{
 test("routes: spec gates, empty llm refund, usage saved, pages available-first",()=>{
  assert.match(read("src/app/api/generate/route.ts"),/evaVideoSpecVerified/);
  assert.match(read("src/lib/paid.ts"),/Queue-side spec re-check/);
- assert.match(read("src/app/api/eva-image/generate/route.ts"),/evaImageSpecVerified/);
- const chat=read("src/app/api/eva-assistant/chat/route.ts");
+ assert.match(read("src/app/api/gen/image/route.ts"),/evaImageSpecVerified/);
+ const chat=read("src/app/api/gen/chat/route.ts");
  assert.match(chat,/empty_result/); assert.match(chat,/prompt_tokens/); assert.match(chat,/INSERT INTO eva_calls/);
  assert.match(read("src/app/language/page.tsx"),/available/);
  assert.match(read("src/app/image/page.tsx"),/available/);

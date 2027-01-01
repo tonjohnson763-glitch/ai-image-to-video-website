@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const lib = readFileSync("src/lib/eva-audio.ts", "utf8");
-const gen = readFileSync("src/app/api/eva-audio/generate/route.ts", "utf8");
-const status = readFileSync("src/app/api/eva-audio/status/[id]/route.ts", "utf8");
+const gen = readFileSync("src/app/api/gen/audio/route.ts", "utf8");
+const status = readFileSync("src/app/api/gen/audio/status/[id]/route.ts", "utf8");
 const page = readFileSync("src/app/audio/page.tsx", "utf8");
 const nav = readFileSync("src/components/Nav.tsx", "utf8");
 const mig = readFileSync("migrations/0036_eva_audio.sql", "utf8");
@@ -23,7 +23,7 @@ test("hold settle refund wiring", () => {
 });
 test("audio page and nav visible", () => {
   assert.match(page, /Seed Audio 1\.5/);
-  assert.match(page, /\/api\/eva-audio\/generate/);
+  assert.match(page, /\/api\/gen\/audio/);
   assert.match(nav, /\/audio/);
   assert.match(mig, /eva-audio-seed-1\.5/);
 });

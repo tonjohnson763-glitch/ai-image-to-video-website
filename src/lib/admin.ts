@@ -128,8 +128,8 @@ export async function adminOverview() {
     mode: top.mode,
     label: top.label,
     // Status only; never expose key values or allowlist contents.
-    xpivotStatus,
-    xpivotStatusLabel: XPIVOT_STATUS_LABELS[xpivotStatus],
+    channelStatus: xpivotStatus,
+    channelStatusLabel: XPIVOT_STATUS_LABELS[xpivotStatus],
     providers: {
       seedance: false,
       apimodels: false,

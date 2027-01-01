@@ -498,15 +498,15 @@ async function paidFlow(a, b) {
     assert.equal(posts, 3);
     const image = {model:"eva-img-gemini-2.5-flash-image", prompt:"sunrise", aspect_ratio:"9:16"};
     const imageKey = {"idempotency-key":crypto.randomUUID()};
-    const task = await (await request("/api/eva-image/generate",202,image,a,imageKey)).json();
+    const task = await (await request("/api/gen/image",202,image,a,imageKey)).json();
     for (let i=0; i<80; i++) {
       if ((await first("SELECT status FROM image_tasks WHERE id=?",task.id)).status==="succeeded") break;
       await sleep(250);
     }
-    const replay = await (await request("/api/eva-image/generate",200,image,a,imageKey)).json();
+    const replay = await (await request("/api/gen/image",200,image,a,imageKey)).json();
     assert.equal(replay.id,task.id);
     assert.ok(Buffer.from(await (await request(replay.images[0],200,null,a)).arrayBuffer()).equals(frame));
-    const chatPath = "/api/eva-assistant/chat";
+    const chatPath = "/api/gen/chat";
     const chatKey = {"idempotency-key":crypto.randomUUID()};
     const prompt = {model:"eva-llm-kimi-k3-1-pro-261024", message:"hello"};
     const lookup = {model:prompt.model, lookupMessage:prompt.message, checkOnly:true, stream:false};
@@ -542,13 +542,13 @@ async function paidFlow(a, b) {
     await request("/api/credits",401,{code:"invalid"},a)
     await request("/api/buy/orders/test/redeem",401,{},a)
     await request("/api/image/generate",401,{prompt:"demo"},a)
-    await request("/api/eva-audio/generate",401,{prompt:"demo"},a)
+    await request("/api/gen/audio",401,{prompt:"demo"},a)
     await request(chatPath,401,prompt,a,chatKey)
     const demo=form();demo.set("mode","demo");await request("/api/generate",401,demo,a)
     assert.equal((await first("select count(*) n from sessions where user_id=?",uid)).n,0)
     await request("/api/credits",400,{code:"invalid"},b)
     await request("/api/auth/login",401,{ email, password });
-    await request("/api/eva-image/generate",401,image,a,imageKey);
+    await request("/api/gen/image",401,image,a,imageKey);
     await request("/api/generate",401,form(),a,headers);
     await status("user-enable")
     await request("/api/credits",401,{code:"invalid"},a)

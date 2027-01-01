@@ -20,9 +20,9 @@ test("EVA-03 public catalog: 44 llm + 27 image, sale credits only", () => {
 });
 
 test("EVA-03 pages: image integrates EVA, language page exists, home cleaned", () => {
-  assert.match(image, /EVA_IMAGE_PUBLIC/);
-  assert.match(image, /生图模型 · \{EVA_IMAGE_PUBLIC\.length\} 个/);
-  assert.match(language, /EVA_LLM_PUBLIC/);
+  assert.match(image, /imageModels/);
+  assert.match(image, /生图模型 · \{imageModels\.length\} 个/);
+  assert.match(language, /llmModels/);
   assert.match(language, /提示词优化/);
   assert.match(language, /发送到图片页/);
   assert.doesNotMatch(home, /语言助手项目（EVA/);

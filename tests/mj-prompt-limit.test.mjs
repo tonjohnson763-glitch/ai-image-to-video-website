@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
 test("MJ上限1024且服务端冻结前拦截", () => {
   assert.equal(MJ_PROMPT_LIMIT, 1024);
-  const route = read("src/app/api/eva-image/generate/route.ts");
+  const route = read("src/app/api/gen/image/route.ts");
   assert.match(route, /family === "midjourney" && prompt\.length > MJ_PROMPT_LIMIT/);
   assert.match(route, /MJ_PROMPT_TOO_LONG/);
   assert.ok(route.indexOf("MJ_PROMPT_LIMIT") < route.indexOf("INSERT INTO eva_calls"));

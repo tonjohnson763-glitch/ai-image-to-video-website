@@ -18,13 +18,12 @@ test("161个模型全部有限制说明", () => {
 });
 test("已知上限标注正确", () => {
   assert.match(modelLimit("eva-img-midjourney-v9"), /提示词≤1024字/);
-  assert.match(modelLimit("eva-seedance-2-6-second-line-v"), /上游上限15000/);
+  assert.match(modelLimit("eva-seedance-2-6-second-line-v"), /模型上限15000/);
   assert.match(modelLimit("eva-seedance-2-6-second-line-v"), /4-30秒/);
 });
 test("三页展示选中模型限制", () => {
-  for (const p of ["src/app/page.tsx", "src/app/language/page.tsx"]) {
-    assert.match(read(p), /模型限制：\{modelLimit\(/);
-  }
+  assert.match(read("src/app/page.tsx"), /limitText\(selectedModel/);
+  assert.match(read("src/app/language/page.tsx"), /模型限制：\{model\.limit\}/);
   assert.match(read("src/app/image/page.tsx"), /模型限制：/);
-  assert.match(read("src/app/image/page.tsx"), /modelLimit\(evaId\)/);
+  assert.match(read("src/app/image/page.tsx"), /selectedModel\?\.limit/);
 });

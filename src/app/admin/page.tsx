@@ -193,7 +193,7 @@ export default function AdminPage() {
       {tab === "概览" && <UserStats expired={expired} open={f=>{setFilters(f);setTab("用户")}}/>}
       {tab === "概览" && (
         <div className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
-          <div className="rounded-xl bg-[#0E2A24] p-4">模式<br /><b>{o.label ?? (o.mode === "mock" ? "演示模式" : o.mode)}</b>{o.xpivotStatusLabel ? <><br />玄枢：{o.xpivotStatusLabel}</> : null}</div>
+          <div className="rounded-xl bg-[#0E2A24] p-4">模式<br /><b>{o.label ?? (o.mode === "mock" ? "演示模式" : o.mode)}</b>{o.channelStatusLabel ? <><br />线路：{o.channelStatusLabel}</> : null}</div>
           <div className="rounded-xl bg-[#0E2A24] p-4">数据库<br /><b>{o.database ?? "未连接"}</b></div>
           {Object.entries(o.counts).map(([k, v]) => (
             <div key={k} className="rounded-xl bg-[#0E2A24] p-4">{k}<br /><b>{v ?? "—"}</b></div>

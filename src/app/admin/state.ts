@@ -5,8 +5,8 @@ interface Data {
   overview: {
     mode: string;
     label?: string;
-    xpivotStatus?: string;
-    xpivotStatusLabel?: string;
+    channelStatus?: string;
+    channelStatusLabel?: string;
     providers: Record<string, boolean>;
     database: string | null;
     counts: Record<string, number | null>;

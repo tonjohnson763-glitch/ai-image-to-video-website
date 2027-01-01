@@ -15,6 +15,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { owns } from "@/lib/ownership";
 import { deliveryReady, resources, storage } from "@/lib/paid-env";
 import { getTaskFromDb, updateTaskInDb } from "@/lib/db";
+import { publicModelId } from "@/lib/public-model";
 
 const KLING_TIMEOUT_MS = 600_000; // 10 分钟
 
@@ -28,7 +29,7 @@ function failedError(reason: string | null): string {
     .replace(/Bearer\s+\S+/gi, "")
     .trim()
     .slice(0, 160);
-  return detail ? `${base}（上游：${detail}）` : base;
+  return detail ? `${base}（${detail}）` : base;
 }
 
 function respond(task: Task) {
@@ -41,8 +42,8 @@ function respond(task: Task) {
     prompt: task.prompt,
     duration: task.duration,
     aspect: task.aspect,
-    mode: task.mode,
-    model: task.model ?? null,
+    mode: task.mode === "mock" ? "mock" : "real",
+    model: task.model ? publicModelId(task.model) : null,
     createdAt: task.createdAt,
   });
 }
@@ -112,8 +113,8 @@ async function handleGET(_req: NextRequest, { params }: { params: Promise<{ id: 
     }
     return NextResponse.json({
       id,
-      mode: job.provider === "xpivot" ? "xpivot" : job.provider === "eva" ? "eva" : "bailian",
-      model: job.provider === "eva" ? job.model_id : job.provider === "xpivot" ? (job.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : job.model_id?.startsWith("xpivot-seedance25-") ? job.model_id : "xpivot-seedance-480") : job.resolution === "720P" ? "happywan-720" : "happywan480",
+      mode: "real",
+      model: publicModelId(job.provider === "xpivot" ? (job.model_id === "xpivot-seedance-mini" ? "xpivot-seedance-mini-480" : job.model_id?.startsWith("xpivot-seedance25-") ? job.model_id : "xpivot-seedance-480") : job.provider === "eva" ? job.model_id : job.resolution === "720P" ? "happywan-720" : "happywan480"),
       duration: job.duration,
       aspect: job.aspect,
       status:

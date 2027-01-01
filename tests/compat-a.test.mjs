@@ -207,7 +207,7 @@ test("language JSON fallback, double click, lost reply and foreground lookup use
   const results = [new Response("{"), Response.json({error:"login"}, {status:401}),
     Response.json({error:"pending"}, {status:409}), Response.json({text:"已完成"})];
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    assert.equal(url,"/api/eva-assistant/chat");
+    assert.equal(url,"/api/gen/chat");
     calls.push({key:init.headers["Idempotency-Key"], ...JSON.parse(init.body)});
     return results.shift();
   });

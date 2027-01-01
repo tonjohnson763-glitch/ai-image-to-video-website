@@ -4,8 +4,7 @@ import { copyText, safeStorage, supportsFetchStream } from "@/lib/browser-compat
 import { readChat } from "@/lib/language-stream";
 import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generation-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EVA_LLM_PUBLIC, type EvaLlmPublicModel } from "@/lib/eva-public-catalog";
-import { modelLimit } from "@/lib/model-limits";
+import type { LlmModelPublic } from "@/lib/public-models";
 import { CLOSED_NOTICE, CREDIT_SHOP_URL } from "@/lib/shop";
 import AuthBar, { openAuth, type AuthUserInfo } from "@/components/AuthBar";
 import Markdown from "@/components/Markdown";
@@ -26,9 +25,9 @@ const PRESETS = [
   { label: "分镜生成", text: "把下面这个故事拆成分镜表，每镜包含景别、动作、时长和画面描述：\n" },
   { label: "文案创作", text: "帮我写一段短视频发布文案，简洁有吸引力，主题是：\n" },
 ];
-const saleText = (m: EvaLlmPublicModel) => m.creditsPerCall !== null
+const saleText = (m: LlmModelPublic) => m.creditsPerCall !== null
   ? `${m.creditsPerCall} ⚡/次`
-  : m.priceKnown ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token` : "价格待核实";
+  : m.inputCreditsPerM !== null ? `输入 ${m.inputCreditsPerM} ⚡/百万Token · 输出 ${m.outputCreditsPerM} ⚡/百万Token` : "价格待核实";
 
 export default function LanguagePage() {
   const [user, setUser] = useState<AuthUserInfo | null>(null);
@@ -44,7 +43,9 @@ function OwnedLanguage({ user, setUser }: {
   const userId = user?.id ?? null;
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeId, setActiveId] = useState<string>("");
-  const [modelId, setModelId] = useState(EVA_LLM_PUBLIC.find((m) => m.id === "eva-llm-grok-4.6" && m.available)?.id ?? EVA_LLM_PUBLIC.find((m) => m.available)?.id ?? EVA_LLM_PUBLIC[0]?.id ?? "");
+  const [llmModels, setLlmModels] = useState<LlmModelPublic[]>([]);
+  const [modelId, setModelId] = useState("llm-grok-4.6");
+  useEffect(() => { let live = true; fetch("/api/mode?scope=language", { cache: "no-store" }).then((r) => r.json()).then((d) => { if (!live || !Array.isArray(d.llmModels)) return; setLlmModels(d.llmModels); setModelId((cur) => d.llmModels.some((m: LlmModelPublic) => m.id === cur && m.available) ? cur : (d.llmModels.find((m: LlmModelPublic) => m.id === "llm-grok-4.6" && m.available)?.id ?? d.llmModels.find((m: LlmModelPublic) => m.available)?.id ?? d.llmModels[0]?.id ?? "")); }).catch(() => {}); return () => { live = false; }; }, []);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
   const [input, setInput] = useState("");
@@ -89,7 +90,7 @@ function OwnedLanguage({ user, setUser }: {
   usePanelFocus(modelMenu, ".language-picker.lang-menu", '.language-page button[aria-expanded="true"]');
   const active = sessions.find((s) => s.id === activeId) ?? null;
   const msgs = useMemo(() => active?.msgs ?? [], [active]);
-  const model = EVA_LLM_PUBLIC.find((m) => m.id === modelId) ?? null;
+  const model = llmModels.find((m) => m.id === modelId) ?? null;
 
   useEffect(() => () => {
     loadedFor.current = undefined;
@@ -108,7 +109,7 @@ function OwnedLanguage({ user, setUser }: {
       const prefs = parsePrefs(safeStorage.getItem(userStorageKey(PREFS_KEY, userId)));
       // eslint-disable-next-line react-hooks/set-state-in-effect -- load per-account local data on account change
       setFavorites(prefs.favorites); setRecent(prefs.recent);
-      if (prefs.modelId && EVA_LLM_PUBLIC.some((m) => m.id === prefs.modelId && m.available)) setModelId(prefs.modelId);
+      if (prefs.modelId && llmModels.some((m) => m.id === prefs.modelId && m.available)) setModelId(prefs.modelId);
       setInput(safeStorage.getItem(userStorageKey("language-draft-v2", userId)) ?? "");
     } catch { /* storage unavailable */ }
     if (!list.length) list = [newSession()];
@@ -169,7 +170,7 @@ function OwnedLanguage({ user, setUser }: {
     if (t) patchSession(id, (s) => ({ ...s, title: t.slice(0, 60) }));
   }
   function pickModel(id: string) {
-    if (!EVA_LLM_PUBLIC.find((m) => m.id === id)?.available) return;
+    if (!llmModels.find((m) => m.id === id)?.available) return;
     setModelId(id); setRecent((r) => touchRecent(r, id)); closeModelMenu();
   }
   async function copyMessage(text: string, mark: string) {
@@ -194,7 +195,7 @@ function OwnedLanguage({ user, setUser }: {
     const deadline = checkOnly ? setTimeout(() => ac.abort(), 15000) : undefined;
     const slow = setTimeout(() => !stale() && setNotice("模型正在回复，请勿重复发送"), 8000);
     const received = () => { clearTimeout(slow); setNotice(null); };
-    const modelName = EVA_LLM_PUBLIC.find(m => m.id === model)?.name ?? model;
+    const modelName = llmModels.find(m => m.id === model)?.name ?? model;
     const writeAssistant = (content: string) => {
       if (ac.signal.aborted || stale()) return;
       received();
@@ -202,7 +203,7 @@ function OwnedLanguage({ user, setUser }: {
         msgs: [...messages, { role: "assistant", content, model: modelName, ts: Date.now() }] }));
     };
     try {
-      const r = await fetch("/api/eva-assistant/chat", {
+      const r = await fetch("/api/gen/chat", {
         method: "POST", signal: ac.signal,
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({
@@ -220,7 +221,7 @@ function OwnedLanguage({ user, setUser }: {
       const rejected = !checkOnly && ([400, 401, 402, 403, 413, 429].includes(r.status)
         || ["MODEL_UNVERIFIED", "MODEL_LLM_PRICE_UNKNOWN", "MODEL_LLM_DISABLED"].includes(result.code ?? ""));
       const deliveredPending = result.code === "REVIEW_PENDING" && !!result.text?.trim();
-      if ((result.text && !result.error) || deliveredPending || result.code === "MODEL_UPSTREAM_FAILED" || rejected) {
+      if ((result.text && !result.error) || deliveredPending || result.code === "MODEL_FAILED" || rejected) {
         resolved.current.add(intent);
         if (checkOnly && abortRef.current && activeKey.current === key) abortRef.current.abort();
         if (safeStorage.getItem(storageKey) === JSON.stringify(intent)) safeStorage.removeItem(storageKey);
@@ -244,7 +245,7 @@ function OwnedLanguage({ user, setUser }: {
       if (checkOnly) checking.current = false;
       else { abortRef.current = null; setBusy(false); }
     }
-  }, [userId]);
+  }, [userId, llmModels]);
 
   const original = pending[activeId];
   useEffect(() => {
@@ -299,23 +300,23 @@ function OwnedLanguage({ user, setUser }: {
     void send(text, msgs.slice(0, idx));
   }
 
-  const families = useMemo(() => ["全部", ...Array.from(new Set(EVA_LLM_PUBLIC.map((m) => m.family)))], []);
-  const filtered = EVA_LLM_PUBLIC.filter((m) =>
+  const families = useMemo(() => ["全部", ...Array.from(new Set(llmModels.map((m) => m.family)))], [llmModels]);
+  const filtered = llmModels.filter((m) =>
     (family === "全部" || m.family === family) &&
     (m.name.toLowerCase().includes(query.trim().toLowerCase()) || m.family.toLowerCase().includes(query.trim().toLowerCase())));
-  const byId = (id: string) => EVA_LLM_PUBLIC.find((m) => m.id === id);
+  const byId = (id: string) => llmModels.find((m) => m.id === id);
   const histFiltered = sessions.filter((s) => !histQuery.trim() || s.title.toLowerCase().includes(histQuery.trim().toLowerCase())
     || s.msgs.some((m) => m.content.toLowerCase().includes(histQuery.trim().toLowerCase())));
   const isMobile = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
 
-  const modelRow = (m: EvaLlmPublicModel) => (
+  const modelRow = (m: LlmModelPublic) => (
     <div key={m.id} className={`flex items-center gap-2 rounded-xl px-3 py-2 transition hover:bg-white/5 ${modelId === m.id ? "bg-[#83E3BF]/10" : ""}`}>
       <button type="button" onClick={() => pickModel(m.id)} disabled={!m.available} className="min-h-11 flex-1 text-left disabled:cursor-not-allowed disabled:opacity-50">
         <span className="block text-sm font-medium text-[#E6F4EE]">{m.name} {m.available
           ? <span className="text-xs text-emerald-300">可用</span>
           : <span className="text-xs text-[#A7C4B8]">暂不可用</span>}</span>
         <span className="block text-xs text-[#A7C4B8]">{m.family} · {m.creditsPerCall !== null ? "按次计费" : "按 Token 计费"} · {saleText(m)}</span>
-        {modelLimit(m.id) && <span className="block text-xs text-[#A7C4B8]/80">{modelLimit(m.id)}</span>}
+        {m.limit && <span className="block text-xs text-[#A7C4B8]/80">{m.limit}</span>}
       </button>
       <button type="button" aria-label={favorites.includes(m.id) ? "取消收藏" : "收藏模型"}
         onClick={() => setFavorites((f) => f.includes(m.id) ? f.filter((x) => x !== m.id) : [m.id, ...f])}
@@ -331,7 +332,7 @@ function OwnedLanguage({ user, setUser }: {
         <button key={f} type="button" aria-pressed={family === f} onClick={() => setFamily(f)}
           className={`min-h-11 shrink-0 rounded-full px-3 text-xs transition active:scale-95 ${family === f ? "bg-[#83E3BF] text-[#0A211C]" : "bg-white/5 text-[#A7C4B8]"}`}>{f}</button>))}</div>
       <div className="flex min-h-11 shrink-0 items-center justify-between px-2 text-xs text-[#A7C4B8]">
-        <span role="status">匹配 {filtered.length} / 共 {EVA_LLM_PUBLIC.length} 个模型</span>
+        <span role="status">匹配 {filtered.length} / 共 {llmModels.length} 个模型</span>
         <button type="button" className="min-h-11 px-2 text-[#83E3BF] disabled:text-[#6B8F81]"
           disabled={!query && family === "全部"} onClick={clearModelFilters}>清空筛选</button>
       </div>
@@ -412,7 +413,7 @@ function OwnedLanguage({ user, setUser }: {
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#83E3BF] text-lg font-bold text-[#0A211C] transition hover:brightness-110 active:scale-95 disabled:opacity-30">↑</button>}
         </div>
       </div>
-      {model && modelLimit(model.id) && <p className="mt-1 px-2 text-xs text-[#A7C4B8]/80">模型限制：{modelLimit(model.id)}</p>}
+      {model?.limit && <p className="mt-1 px-2 text-xs text-[#A7C4B8]/80">模型限制：{model.limit}</p>}
     </div>
   );
 

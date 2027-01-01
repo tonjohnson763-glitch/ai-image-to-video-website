@@ -19,15 +19,16 @@ async function handlePOST(req: NextRequest) {
   const user = await getCurrentUser(req).catch(() => null);
     if(!user && /(?:^|;\s*)i2v-session=/.test(req.headers.get('cookie')??''))return Response.json({error:'请重新登录'},{status:401});
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const model = String(body.model ?? "");
+  let model = String(body.model ?? "");
   // Older servers require "message". A lookup must fail closed during a rollback.
   const checkOnly = body.checkOnly === true;
   const message = String((checkOnly ? body.lookupMessage : body.message) ?? "").trim();
   if (!evaLlmModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
   if (!message || message.length > 4000) return NextResponse.json({ error: "消息为空或过长" }, { status: 400 });
   const def = evaLlmModel(model)!;
+  model = def.id;
   if (evaLlmUpstreamUnavailable(model))
-    return NextResponse.json({ error: "该模型暂不可用，未扣积分", code: "MODEL_LLM_UPSTREAM_UNAVAILABLE" }, { status: 503 });
+    return NextResponse.json({ error: "该模型暂不可用，未扣积分", code: "MODEL_UNAVAILABLE" }, { status: 503 });
   if (!evaLlmVerified(model))
     return NextResponse.json({ error: "该模型协议待核实，暂未开放真实生成，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
   if (!evaLlmPriceKnown(def))
@@ -54,7 +55,7 @@ async function handlePOST(req: NextRequest) {
   const sendMessages = preset ? [{ role: "system", content: preset.system }, ...baseMessages] : baseMessages;
   const mod = moderatePrompt(sendMessages.map((m) => m.content).join("\n"));
   if (mod.blocked) {
-    if (!checkOnly) await saveModerationLog(mod.category!, "eva-assistant-chat", message);
+    if (!checkOnly) await saveModerationLog(mod.category!, "gen-chat", message);
     return NextResponse.json({ error: mod.message, code: "moderation_blocked", category: mod.category, categoryLabel: mod.categoryLabel }, { status: 400 });
   }
   // Only freeze a ceiling. UTF-8 bytes plus chat framing give headroom
@@ -83,7 +84,7 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: "回复已送达，积分待核对，可继续聊天", code: "REVIEW_PENDING", text: deliveredText, delivered: !!deliveredText, settlement: "pending" }, { status: 409 });
     }
     if (existing.state === "failed_refunded")
-      return NextResponse.json({ error: "上游调用失败，已退积分", code: "MODEL_UPSTREAM_FAILED" }, { status: 502 });
+      return NextResponse.json({ error: "生成失败，已退积分", code: "MODEL_FAILED" }, { status: 502 });
     return NextResponse.json({ error: "相同请求处理中，请勿重复提交", code: "duplicate_in_progress" }, { status: 409 });
   }
   // A lookup miss (including unavailable storage) must never fall through to a hold.
@@ -151,8 +152,8 @@ async function handlePOST(req: NextRequest) {
   const failed = async (e?: unknown) => {
     const detail = sanitizeUpstreamDetail(e instanceof Error ? e.message : String(e ?? ""));
     const refunded = await refundCall(db, ref, detail ? `upstream_failed:${detail}`.slice(0, 280) : "upstream_failed");
-    return { error: refunded ? "上游调用失败，已退积分" : "上游调用失败，退款待核对",
-      code: refunded ? "MODEL_UPSTREAM_FAILED" : "REFUND_PENDING" };
+    return { error: refunded ? "生成失败，已退积分" : "生成失败，退款待核对",
+      code: refunded ? "MODEL_FAILED" : "REFUND_PENDING" };
   };
 
   if (body.stream === true) {

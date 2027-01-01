@@ -10,9 +10,9 @@ const image = read("../src/app/image/page.tsx");
 test("清晰度按键: 480/720/1080/2K/4K, unsupported greyed, tier switch", () => {
   assert.match(models, /RESOLUTION_TIERS = \["480P", "720P", "1080P", "2K", "4K"\]/);
   assert.match(models, /"720P":"xpivot-seedance25-720","1080P":"xpivot-seedance25-1080","2K":"xpivot-seedance25-2k","4K":"xpivot-seedance25-4k"/);
-  assert.match(home, /resolutionOptions\(modelId, duration\)/);
+  assert.match(home, /resolutionOptions\(catalog, modelId, duration\)/);
   assert.match(home, /disabled=\{!o\.enabled\}/);
-  assert.match(canvas, /resolutionOptions\(node\.data\.model/);
+  assert.match(canvas, /resolutionOptions\(catalog, node\.data\.model/);
   assert.match(canvas, /form\.append\("resolution"/);
   assert.match(canvas, /form\.append\("expectedCredits"/);
   assert.match(canvas, /Idempotency-Key/);
@@ -30,5 +30,5 @@ test("MJ 两项取消: image page + canvas + catalog", () => {
     assert.doesNotMatch(src, /MJ V8\.2|mj-relax|mj-fast|Relax/);
   }
   assert.match(models, /IMAGE_MODELS: ImageModel\[\] = \[\]/);
-  assert.match(image, /生图模型 · \{EVA_IMAGE_PUBLIC\.length\} 个/);
+  assert.match(image, /生图模型 · \{imageModels\.length\} 个/);
 });

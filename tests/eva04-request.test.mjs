@@ -31,7 +31,7 @@ test("EVA按次报价 x1.8 向上取整到0.1, 首页画布并列展示", () => 
   assert.match(models, /EVA_REQUEST_MODELS/);
   assert.match(models, /Math\.ceil\(price\*180/);
   assert.match(models, /billing: "request"/);
-  assert.match(home, /按次模型 \{EVA_REQUEST_MODELS\.length\} 个 \+ 其他线路/);
+  assert.match(home, /按次模型 \{requestModels\.length\} 个 \+ 其他模型/);
   assert.match(home, /按次计费时长不加价/);
   assert.match(canvas, /按次计费/);
 });

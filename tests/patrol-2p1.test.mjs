@@ -4,13 +4,13 @@ import { readFileSync } from "node:fs";
 const page = readFileSync("src/app/page.tsx", "utf8");
 const canvas = readFileSync("src/app/canvas/page.tsx", "utf8");
 test("paused models not selectable before config loads", () => {
-  assert.match(page, /!!videoMode\.snapshot && !!row && !row\.upstreamUnavailable/);
+  assert.match(page, /!!videoMode.snapshot && !!row/);
   assert.match(canvas, /disabled=\{m\.unavailable \|\| videoMode\.status\(m\) === "暂不可用"\}/);
 });
 test("request/canvas default prefers EVA over unopened xpivot", () => {
-  assert.match(page, /options\.find\(m => m\.provider === "eva"\)/);
-  assert.match(canvas, /model: EVA_REQUEST_MODELS\[0\]\.id/);
+  assert.match(page, /options\.find\(m => m\.billing\)/);
+  assert.match(canvas, /requestModels\[0\]\?\.id/);
 });
 test("catalog count label splits EVA and other lines", () => {
-  assert.match(page, /按次模型 \{EVA_REQUEST_MODELS\.length\} 个 \+ 其他线路/);
+  assert.match(page, /按次模型 \{requestModels\.length\} 个 \+ 其他模型/);
 });

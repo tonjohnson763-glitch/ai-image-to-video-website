@@ -22,8 +22,8 @@ test("内容审核覆盖全部生成入口且拦截记日志", () => {
   const entries = {
     "src/app/api/generate/route.ts": "video-generate",
     "src/app/api/image/generate/route.ts": "image-generate",
-    "src/app/api/eva-image/generate/route.ts": "eva-image-generate",
-    "src/app/api/eva-assistant/chat/route.ts": "eva-assistant-chat",
+    "src/app/api/gen/image/route.ts": "gen-image",
+    "src/app/api/gen/chat/route.ts": "gen-chat",
   };
   for (const [path, entry] of Object.entries(entries)) {
     const src = read(path);

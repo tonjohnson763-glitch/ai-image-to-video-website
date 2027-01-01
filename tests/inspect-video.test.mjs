@@ -52,7 +52,7 @@ test("MODEL-INFO-01 advisories leave H3 and Seedream available", async () => {
   for (const m of h3) {
     // 2026-12-30: 7 catalog-missing H3 lines carry the targeted warning.
     if (["eva-req-h3-20s-landscape","eva-req-h3-20s-portrait","eva-req-h3-30s-portrait","eva-req-h3-dialogue","eva-req-h3-enhance","eva-req-h3-enhance-fast","eva-req-h3-text-2k"].includes(m.id))
-      assert.match(stabilityNote(m.id), /未在上游模型目录中找到/);
+      assert.match(stabilityNote(m.id), /近期可用性待核实/);
     else
       assert.match(stabilityNote(m.id), /失败.*稳定性待确认/);
     assert.ok(!m.unavailable);
