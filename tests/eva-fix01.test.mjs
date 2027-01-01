@@ -9,9 +9,9 @@ const eva = await import("../src/lib/eva.ts");
 const budget = await import("../src/lib/eva-budget.ts");
 
 // EVA-VERIFY-01 / EVA-FIX-01 behaviour tests (GPT 2026-12-28).
-test("open-all: every catalog model verified, none paused (Jordan 2026-12-28)", () => {
+test("legacy approval excludes new review candidates (Jordan 2026-12-28)", () => {
   for (const m of [...eva.EVA_CATALOG, ...eva.EVA_REQUEST_CATALOG]) {
-    assert.equal(eva.evaVideoVerified(m.id), true, m.id);
+    assert.equal(eva.evaVideoVerified(m.id), !["eva-kling-45-preview-02", "eva-req-seedance-25-regular-02", "eva-req-seedance-26-regular-01"].includes(m.id), m.id);
     assert.equal(eva.evaUpstreamUnavailable(m.id),
       ["eva-kling-4-5-preview-a", "eva-seedance-2-0-mini-second-special", "eva-magi-2"].includes(m.id), m.id); // 2026-12-30/31: EVA下架标暂不可用
     assert.equal(eva.evaRequestUpstreamUnavailable(m.id), m.unavailable === true, m.id); // 2026-12-29: 5个上游ID消失标暂不可用
