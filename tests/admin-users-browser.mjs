@@ -18,6 +18,16 @@ const id = crypto.randomUUID();
 db.prepare(
   "insert into users(id,email,password_hash,salt,created_at) values(?,?,'','',datetime('now'))",
 ).run(id, "a".repeat(60) + "@example.invalid");
+const marker =
+  "private-probe@example.invalid https://example.invalid/?token=kl-sentinel";
+db.prepare(
+  "insert into image_tasks(id,user_id,prompt,error,mode,created_at,updated_at) values('isolation',?,?,?,'real',datetime('now'),datetime('now'))",
+).run(id, marker, marker);
+const forbidden = /private-probe|kl-sentinel/;
+let leaked = false;
+const inspect = (value) => {
+  if (forbidden.test(String(value))) leaked = true;
+};
 const server = spawn(
   "node",
   ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "3177"],
@@ -30,9 +40,11 @@ const server = spawn(
       ADMIN_USERS_MODE: "write",
       SQLITE_PATH: file,
     },
-    stdio: "inherit",
+    stdio: ["ignore", "pipe", "pipe"],
   },
 );
+server.stdout.on("data", inspect);
+server.stderr.on("data", inspect);
 let browser;
 try {
   const url = "http://127.0.0.1:3177/admin";
@@ -53,6 +65,8 @@ try {
   ]) {
     if (process.env.RACE_ONLY) break;
     const page = await browser.newPage({ viewport: { width, height } });
+    page.on("console", (m) => inspect(m.text()));
+    page.on("pageerror", inspect);
     page.setDefaultTimeout(12000);
     await page.route("**/*", (route) =>
       route.request().url().startsWith("http://127.0.0.1:3177/")
@@ -123,9 +137,12 @@ try {
         .getByText(name, { exact: true })
         .click();
       await page.locator(".kl-drawer [aria-busy]").waitFor({ state: "hidden" });
+      inspect(await page.content());
       assert.equal(await page.locator(".kl-drawer [role=alert]").count(), 0);
       assert.equal(await overflow(), false);
     }
+    inspect(await page.content());
+    assert.equal(leaked, false);
     await click("关闭");
     await page.close();
     console.log(width, height, "PASS");

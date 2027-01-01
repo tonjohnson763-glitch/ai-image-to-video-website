@@ -2776,3 +2776,22 @@ test("A24 A26 two origins one intent, account audit failure restores sessions", 
   assert.deepEqual(Object.values(db.prepare("select disabled,auth_version from users").get()), [0, 1]);
   assert.equal(db.prepare("select count(*) n from sessions where token_hash='keep'").get().n, 1);
 });
+
+test("A20 disable after dispatch keeps the original settlement and blocks new holds and redemption", async (t) => {
+  const { env, db, due, balances, calls } = setup(t);
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  assert.equal(row(db).state, "polling");
+  db.prepare("insert into redemption_codes(id,code_hash,credits,created_at) values('disabled-code',?,75,'')").run(await digest("blocked"));
+  db.exec("update users set disabled=1 where id='a'");
+  await redeem(env.DB, "a", "blocked").catch(() => null);
+  assert.equal(db.prepare("select used_by from redemption_codes where id='disabled-code'").get().used_by,null);
+  due();
+  await processJob(env,id);
+  assert.equal(row(db).state,"completed");
+  assert.deepEqual(balances(),[425,0]);
+  await assert.rejects(order(env,"a",key+"2",input));
+  assert.equal(calls.filter(([,opts])=>opts.method==="POST").length,1);
+  assert.equal(db.prepare("select count(*) n from wan_jobs").get().n,1);
+  reconcile(db);
+});
