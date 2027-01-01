@@ -283,16 +283,17 @@ async function loginKeys(ip: string, email: string): Promise<{ pair: string; ipK
  * 注册：统一 202 防枚举（新邮箱/已注册/已验证响应一致），不再自动登录。
  * 新账号未验证，验证邮件入队；已注册未验证则按限额重发验证信。
  */
-export async function registerUser(email: string, password: string): Promise<{ status: number }> {
+export async function registerUser(email: string, password: string): Promise<{ status: number; state: string }> {
   const db = await getDb();
-  if (!db) return { status: 503 };
+  if (!db) return { status: 503, state: "no_db" };
   await ensureAuthSchema();
   const existing = await findUserByEmail(email);
   if (existing) {
-    if (!existing.email_verified_at) {
-      await issueTokenAndMail(existing, "verify").catch(() => {});
-    }
-    return { status: 202 };
+    // Jordan 2027-01-01: already-verified email must say so, not claim a
+    // code was sent. Resend already did this; register did not.
+    if (existing.email_verified_at) return { status: 200, state: "verified" };
+    const state = await issueTokenAndMail(existing, "verify").catch(() => "failed");
+    return { status: 202, state: String(state) };
   }
   const salt = randomHex(16);
   const passwordHash = await hashPassword(password, salt);
@@ -307,10 +308,10 @@ export async function registerUser(email: string, password: string): Promise<{ s
       .bind(user.id, user.email, passwordHash, salt, user.created_at)
       .run();
   } catch {
-    return { status: 202 }; // 并发撞唯一约束也统一 202
+    return { status: 202, state: "accepted" }; // 并发撞唯一约束也统一 202
   }
-  await issueTokenAndMail(user, "verify").catch(() => {});
-  return { status: 202 };
+  const state = await issueTokenAndMail(user, "verify").catch(() => "failed");
+  return { status: 202, state: String(state) };
 }
 
 export async function loginUser(

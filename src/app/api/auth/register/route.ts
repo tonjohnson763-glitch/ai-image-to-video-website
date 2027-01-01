@@ -19,8 +19,19 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: "人机验证未通过，请重试" }, { status: 400 });
     }
     const r = await registerUser(email, password);
+    if (r.state === "verified") {
+      return NextResponse.json({ ok: true, state: "verified", message: "\u8be5\u90ae\u7bb1\u5df2\u9a8c\u8bc1\u6210\u529f\uff0c\u65e0\u9700\u518d\u6b21\u53d1\u9001\u9a8c\u8bc1\u7801\uff0c\u8bf7\u76f4\u63a5\u767b\u5f55" }, { status: 200 });
+    }
+    if (r.state === "cooldown" || r.state === "limited" || r.state === "pending_no_key" || r.state === "failed") {
+      const message = r.state === "cooldown"
+        ? "\u9a8c\u8bc1\u7801\u53d1\u9001\u592a\u9891\u7e41\uff0c\u8bf7 60 \u79d2\u540e\u518d\u8bd5\uff1b\u5df2\u6536\u5230\u7684\u9a8c\u8bc1\u7801\u4ecd\u53ef\u4f7f\u7528"
+        : r.state === "limited"
+          ? "\u5df2\u8fbe\u5230\u53d1\u9001\u4e0a\u9650\uff08\u6bcf\u5c0f\u65f6 3 \u5c01\uff0c\u6bcf\u5929 6 \u5c01\uff09\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\uff1b\u5df2\u6536\u5230\u7684\u9a8c\u8bc1\u7801\u4ecd\u53ef\u4f7f\u7528"
+          : "\u90ae\u4ef6\u6392\u961f\u4e2d\uff0c\u53d1\u9001\u670d\u52a1\u6682\u4e0d\u53ef\u7528\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u6216\u8054\u7cfb\u7ba1\u7406\u5458";
+      return NextResponse.json({ ok: true, state: r.state, message }, { status: 202 });
+    }
     if (r.status === 503) return NextResponse.json({ error: "账号服务暂不可用，请稍后重试" }, { status: 503 });
-    return NextResponse.json(ACCEPTED, { status: 202 });
+    return NextResponse.json({ ...ACCEPTED, state: r.state || "sent" }, { status: 202 });
   } catch (e) {
     console.error("POST /api/auth/register 出错：", e);
     return NextResponse.json({ error: "服务器出错，请稍后重试" }, { status: 500 });

@@ -19,9 +19,9 @@ async function handlePOST(req: NextRequest) {
   }
   const result = await resendVerification(email).catch(() => "failed");
   switch (result) {
-    case "verified": return NextResponse.json({ ok: true, message: "该邮箱已验证成功，无需再次发送验证码" });
-    case "sent": return NextResponse.json({ ok: true, message: "验证码已交给邮件服务商，请检查收件箱和垃圾箱" });
-    case "unknown": return NextResponse.json({ ok: true, message: "请核对邮箱并确认已提交注册" }, { status: 202 });
+    case "verified": return NextResponse.json({ ok: true, state: "verified", message: "该邮箱已验证成功，无需再次发送验证码" });
+    case "sent": return NextResponse.json({ ok: true, state: "sent", message: "验证码已交给邮件服务商，请检查收件箱和垃圾箱" });
+    case "unknown": return NextResponse.json({ ok: true, state: "unknown", message: "请核对邮箱并确认已提交注册" }, { status: 202 });
     case "cooldown": return fail("两次发送需间隔 60 秒，请稍后重试", 429);
     case "limited": return fail("已达到发送上限（每小时 3 封，每天 6 封），请稍后重试", 429);
     case "pending_no_key": return fail("邮件排队中，发送服务暂不可用，请联系管理员", 503);
