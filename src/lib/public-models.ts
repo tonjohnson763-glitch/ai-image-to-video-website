@@ -100,3 +100,18 @@ export function limitText(model: { limit?: string } | undefined, firstLast?: boo
   current.push(firstLast ? "本站可上传首帧、尾帧各 1 张" : "本站仅可上传 1 张参考图");
   return current.join(" · ");
 }
+
+// Saved preferences from before the public-id switch may hold legacy model
+// ids. Migrate by trying neutral-prefix candidates against the live
+// catalog, so no legacy naming needs to ship in client code.
+export function migrateLegacyModelId(catalogIds: ReadonlySet<string>, id: string | undefined): string | undefined {
+  if (!id || catalogIds.has(id)) return id;
+  const parts = id.split("-");
+  if (parts.length < 2) return id;
+  const candidates = [`v-${parts.slice(1).join("-")}`];
+  if (parts.length > 2) {
+    const rest = parts.slice(2).join("-");
+    candidates.push(`vr-${rest}`, `img-${rest}`, `llm-${rest}`);
+  }
+  return candidates.find((c) => catalogIds.has(c)) ?? id;
+}

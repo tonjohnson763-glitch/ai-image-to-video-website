@@ -12,10 +12,10 @@ test("channel aliases neutralized, base name kept", () => {
   assert.ok(cleanDisplayName("Seedance 2.6 线路L").startsWith("Seedance 2.6"));
   assert.ok(!/EVA/.test(cleanDisplayName("HappyWan (EVA)")));
 });
-test("sanitize drops internal fields and rounds prices", () => {
+test("sanitize drops internal fields, keeps per-second price precision", () => {
   const out = sanitizePublicModel({ id: "eva-x", name: "X 线路J", desc: "EVA按秒", provider: "eva", upstreamUnavailable: true, testSpec: null, priceKnown: true, creditsPerSecond: 1.6074, creditsPerSecondByResolution: { "720P": 0.9396 } });
-  assert.equal(out.id, "v-x"); assert.equal(out.creditsPerSecond, 1.6);
-  assert.equal(out.creditsPerSecondByResolution["720P"], 0.9);
+  assert.equal(out.id, "v-x"); assert.equal(out.creditsPerSecond, 1.6074);
+  assert.equal(out.creditsPerSecondByResolution["720P"], 0.9396);
   for (const k of ["provider", "upstreamUnavailable", "testSpec", "priceKnown"]) assert.ok(!(k in out), k);
   assert.ok(!/EVA/.test(out.desc));
 });
