@@ -150,7 +150,9 @@ export default function AuthBar({
     const render = () => {
       if (!active || widgetId.current !== null) return;
       const current = ++generation;
+      let renderFailed = false;
       const fail = (message: string) => {
+        renderFailed = true;
         if (current !== generation) return;
         setTurnstileToken("");
         setVerificationError(message);
@@ -168,6 +170,7 @@ export default function AuthBar({
           "timeout-callback": () => fail("验证超时"),
           "error-callback": (code?: string) => {
             if (current !== generation) return;
+            renderFailed = true;
             // Tablet / in-app browsers often fail the first challenge load
             // (network to challenges.cloudflare.com). Retry twice before
             // giving up, and surface the error code for diagnosis.
@@ -185,6 +188,9 @@ export default function AuthBar({
             fail(code ? verificationFailure + "（错误码 " + code + "）" : verificationFailure);
           },
         });
+        // A successful retry renders the checkbox before a token exists.
+        // Clear the previous "retrying" notice so it does not linger beside it.
+        if (current === generation && !renderFailed) setVerificationError("");
       } catch { fail(verificationFailure); }
     };
     const observer = new ResizeObserver(() => {
