@@ -9,14 +9,14 @@ import { bindings } from "@/lib/paid-env";
 import { creditsToCostFen } from "@/lib/eva-budget";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
 import { refundCall } from "@/lib/eva-settlement.ts";
-import { EVA_AUDIO_MODEL_ID, EVA_AUDIO_CAPS, evaAudioHoldCredits, evaAudioRealEnabled, evaAudioCreate } from "@/lib/eva-audio";
+import { EVA_AUDIO_MODEL_ID, evaAudioSeconds, evaAudioHoldCredits, evaAudioRealEnabled, evaAudioCreate } from "@/lib/eva-audio";
 export const dynamic = "force-dynamic";
 async function handlePOST(req: NextRequest) {
   const user = await getCurrentUser(req).catch(() => null);
     if(!user && /(?:^|;\s*)i2v-session=/.test(req.headers.get('cookie')??''))return Response.json({error:'请重新登录'},{status:401});
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const prompt = String(body.prompt ?? "").trim();
-  const cap = EVA_AUDIO_CAPS.includes(Number(body.capSeconds)) ? Number(body.capSeconds) : 30;
+  const cap = evaAudioSeconds(body.seconds ?? body.capSeconds);
   if (!prompt || prompt.length > 10000) return NextResponse.json({ error: "提示词为空或过长" }, { status: 400 });
   if (!evaAudioRealEnabled()) return NextResponse.json({ error: "音频待开启，未扣积分", code: "MODEL_AUDIO_DISABLED" }, { status: 503 });
   if(user)await touchActivity(user.id);
@@ -62,13 +62,13 @@ async function handlePOST(req: NextRequest) {
     return NextResponse.json({error:"账号不可用"},{status:403});
   }
   try {
-    const taskId = await evaAudioCreate(prompt);
+    const taskId = await evaAudioCreate(prompt, cap);
     await db.prepare("UPDATE eva_calls SET upstream_task_id=?,updated_at=? WHERE id=? AND state='held'")
       .bind(taskId, new Date().toISOString(), ref).run();
   } catch {
     await refundCall(db, ref, "audio_submit_failed");
     return NextResponse.json({ error: "生成提交失败，已退积分" }, { status: 502 });
   }
-  return NextResponse.json({ id: ref, status: "processing", credits, capSeconds: cap, pollAfterSeconds: 5 }, { status: 202 });
+  return NextResponse.json({ id: ref, status: "processing", credits, seconds: cap, capSeconds: cap, pollAfterSeconds: 5 }, { status: 202 });
 }
 export const POST = privateApi(handlePOST);
