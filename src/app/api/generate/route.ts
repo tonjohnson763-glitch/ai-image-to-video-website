@@ -17,6 +17,7 @@ import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
+import { validateReferences } from "@/lib/video-references";
 import { firstLastFrameError } from "@/lib/first-last-frame";
 import { internalModelCandidates, publicModelId } from "@/lib/public-model";
 
@@ -99,6 +100,9 @@ async function handlePOST(req: NextRequest) {
     if (!(image instanceof File) || image.size === 0) {
       return NextResponse.json({ error: "请先上传一张图片" }, { status: 400 });
     }
+    const referenceIssue = await validateReferences(form, modelDef.provider === "eva"
+      ? (evaReq ? evaRequestModel(modelId) : evaModel(modelId))?.upstream : undefined, frameMime);
+    if (referenceIssue) return NextResponse.json({ error: referenceIssue }, { status: 400 });
     // 真首尾帧：尾帧图仅支持模型可带（EVA 描述判定），单传尾帧
     // 除明示可独立尾帧的模型外拒绝；计费/幂等不变。
     const hasLast = lastImage instanceof File && lastImage.size > 0;
