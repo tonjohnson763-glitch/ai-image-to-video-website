@@ -347,6 +347,9 @@ export default function Home() {
   const urlPrompt = useRef(prompt);
   useEffect(() => {
     if (loadedOwner === draftUserId || (!authResolved && urlPrompt.current)) return;
+    let live = true;
+    queueMicrotask(() => {
+    if (!live) return;
     const initial = urlPrompt.current || readVideoPromptDraft(safeStorage, draftUserId);
     // 语言页预设带参导入：只建草稿不自动生成，规格回显待用户选对应模型/补图
     try { const q = new URLSearchParams(window.location.search);
@@ -358,6 +361,8 @@ export default function Home() {
     urlPrompt.current = "";
     setPrompt(initial);
     setLoadedOwner(draftUserId);
+    });
+    return () => { live = false; };
   }, [loadedOwner, draftUserId, authResolved]);
 
   const pendingDraft = useRef<(() => void) | null>(null);

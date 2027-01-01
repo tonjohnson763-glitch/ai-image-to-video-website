@@ -1,5 +1,16 @@
+import { operations, mode, failure } from "@/lib/admin-user-write";
+import {
+  cookie,
+  currentKey,
+  digest,
+  lifetime,
+  principal,
+  session,
+  limited,
+  userRateAllowed,
+} from "@/lib/admin-session";
 import { privateApi } from "@/lib/private-api";
-import { createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   adminAction,
@@ -13,33 +24,13 @@ import { adminAuditReady, paidSchemaReady, resources } from "@/lib/paid-env";
 import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
-const cookieName = "__Host-keylife-admin";
-const lifetime = 1800;
-const principal = "admin:console";
-function cookie(token = "") {
-  return `${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${token ? lifetime : 0}`;
-}
-// Separate key space from user SHA-256 digests. Rotation invalidates existing sessions.
-function digest(token: string) {
-  return (
-    "admin:" +
-    createHmac("sha256", process.env.ADMIN_SECRET!.trim())
-      .update(token)
-      .digest("hex")
-  );
-}
-function currentKey(req: Request) {
-  const token = req.headers
-    .get("cookie")
-    ?.split(";")
-    .map((x) => x.trim())
-    .find((x) => x.startsWith(cookieName + "="))
-    ?.slice(cookieName.length + 1);
-  return token && /^[a-f0-9]{64}$/.test(token) ? digest(token) : null;
-}
 function upgradePending() {
   return NextResponse.json(
-    { ok: false, code: "DATABASE_UPGRADE_PENDING", error: "数据库升级待完成，高影响管理员操作暂不可用" },
+    {
+      ok: false,
+      code: "DATABASE_UPGRADE_PENDING",
+      error: "数据库升级待完成，高影响管理员操作暂不可用",
+    },
     { status: 503 },
   );
 }
@@ -57,18 +48,6 @@ function loginRequired() {
     { configured: true, error: "请登录管理员账号" },
     { status: 401 },
   );
-}
-async function session(req: Request) {
-  const key = currentKey(req);
-  if (!key) return null;
-  const db = await getDb();
-  if (!db) throw Error("storage");
-  return db
-    .prepare(
-      "SELECT expires_at FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?",
-    )
-    .bind(key, principal, new Date().toISOString())
-    .first<{ expires_at: string }>();
 }
 async function handleGET(req: Request) {
   if (!adminConfigured()) return unconfigured();
@@ -102,7 +81,12 @@ async function handlePOST(req: Request) {
   )
     return NextResponse.json({ error: "来源校验失败" }, { status: 403 });
 
-  const body = await req.json().catch(() => null);
+  const body = await limited(
+    req,
+    req.headers.get("x-keylife-admin-form") === "hot" ? 65536 : 16384,
+  );
+  if (body === 413)
+    return NextResponse.json({ error: "请求过大" }, { status: 413 });
   if (!body || typeof body.action !== "string")
     return NextResponse.json({ error: "请求格式错误" }, { status: 400 });
   try {
@@ -134,7 +118,7 @@ async function handlePOST(req: Request) {
         if (!allowed)
           return NextResponse.json(
             { error: "登录尝试过多，请稍后重试" },
-            { status: 429 },
+            { status: 429, headers: { "Retry-After": "900" } },
           );
         if (!valid) return loginRequired();
       }
@@ -175,18 +159,31 @@ async function handlePOST(req: Request) {
     }
     if (!(await session(req))) return loginRequired();
     const highImpact =
-      /^(wan-|xpivot-|credits-|code-|hot-|order-|mail-retry$)/.test(body.action);
+      /^(wan-|xpivot-|credits-|code-|hot-|order-|mail-retry$)/.test(
+        body.action,
+      );
     if (highImpact) {
       const db = await getDb();
       if (!(await adminAuditReady(db as never).catch(() => false)))
         return upgradePending();
       if (
         /^(wan-|xpivot-|credits-|code-)/.test(body.action) &&
-        !(await paidSchemaReady(resources().DB))
+        !(await paidSchemaReady(
+          body.action === "credits-adjust" ? (db as never) : resources().DB,
+        ))
       )
         return upgradePending();
     }
-    const result = await adminAction(body);
+    if (
+      operations.includes(body.action) &&
+      mode() === "write" &&
+      !(await userRateAllowed(req, true))
+    )
+      return NextResponse.json(failure(429, "RATE_LIMIT", "稍后重试"), {
+        status: 429,
+        headers: { "Retry-After": "60" },
+      });
+    const result = await adminAction(body, currentKey(req) ?? undefined);
     return NextResponse.json(result, {
       status: result.ok ? 200 : (result.status ?? 400),
     });

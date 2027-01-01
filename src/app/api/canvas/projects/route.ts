@@ -1,3 +1,4 @@
+import {touchActivity} from "@/lib/activity";
 import { privateApi } from "@/lib/private-api";
 import { resources } from "@/lib/paid-env";
 import { NextRequest, NextResponse } from "next/server";
@@ -75,7 +76,8 @@ async function handlePUT(req: NextRequest) {
         { status: 409 },
       );
     }
-    return NextResponse.json({ ok: true, version: 1, updatedAt: now });
+    if(body.manual===true)await touchActivity(user.id);
+  return NextResponse.json({ ok: true, version: 1, updatedAt: now });
   }
   const upd = await db
     .prepare(
@@ -93,6 +95,7 @@ async function handlePUT(req: NextRequest) {
       { status: 409 },
     );
   }
+  if(body.manual===true)await touchActivity(user.id);
   return NextResponse.json({ ok: true, version: baseVersion + 1, updatedAt: now });
 }
 

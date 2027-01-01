@@ -1,3 +1,4 @@
+import {touchActivity} from '@/lib/activity';
 import { privateApi } from "@/lib/private-api";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
@@ -15,7 +16,9 @@ import { ASTRA_ID, inputPad, lengthBillingEnabled, outputCap } from "@/lib/eva-l
 import { seedance26Preset } from "@/lib/seedance26-preset.ts";
 export const dynamic = "force-dynamic";
 async function handlePOST(req: NextRequest) {
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const user = await getCurrentUser(req).catch(() => null);
+    if(!user && /(?:^|;\s*)i2v-session=/.test(req.headers.get('cookie')??''))return Response.json({error:'请重新登录'},{status:401});
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const model = String(body.model ?? "");
   // Older servers require "message". A lookup must fail closed during a rollback.
   const checkOnly = body.checkOnly === true;
@@ -30,7 +33,7 @@ async function handlePOST(req: NextRequest) {
   if (!evaLlmPriceKnown(def))
     return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "MODEL_LLM_PRICE_UNKNOWN" }, { status: 503 });
   if (!evaLlmRealEnabled()) return NextResponse.json({ error: "语言助手待开启，未扣积分", code: "MODEL_LLM_DISABLED" }, { status: 503 });
-  const user = await getCurrentUser(req).catch(() => null);
+  if(user&&!checkOnly)await touchActivity(user.id);
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
   if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
@@ -95,10 +98,15 @@ async function handlePOST(req: NextRequest) {
     if (msg.includes("unverified")) return NextResponse.json({ error: "该模型未开放或次数已用完，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
     if (msg.includes("budget")) return NextResponse.json({ error: "预算已用完，未扣积分", code: "MODEL_BUDGET" }, { status: 429 });
     if (msg.includes("balance")) return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 });
-    console.error(JSON.stringify({ event: "eva_llm_insert_failed", error: msg.slice(0, 200) }));
+    console.error("eva_llm_insert_failed");
     return NextResponse.json({ error: "提交结果待确认，请使用原请求重试", code: "MODEL_DB_UNAVAILABLE" }, { status: 503 });
   }
 
+  const eligible=await db.prepare("SELECT id FROM users WHERE id=? AND disabled=0 AND email_verified_at IS NOT NULL").bind(user.id).first();
+  if(!eligible){
+    await refundCall(db,ref,"account_disabled");
+    return NextResponse.json({error:"账号不可用"},{status:403});
+  }
   type Usage = { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
   const pending = async (reason: string, text: string) => {
     await db.prepare(`UPDATE eva_calls SET state='delivery_pending',error=COALESCE(first_error,?),first_error=COALESCE(first_error,?),last_error=?,usage_status=?,delivery_status='partial',result_json=?,updated_at=?,revision=revision+1

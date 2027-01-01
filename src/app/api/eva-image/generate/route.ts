@@ -1,3 +1,4 @@
+import {touchActivity} from '@/lib/activity';
 import { privateApi } from "@/lib/private-api";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
@@ -14,7 +15,9 @@ import { evaImageModel, EVA_IMAGE_UNAVAILABLE, evaImageQuoteCredits, evaImageRea
 export const dynamic = "force-dynamic";
 const ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"];
 async function handlePOST(req: NextRequest) {
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const user = await getCurrentUser(req).catch(() => null);
+    if(!user && /(?:^|;\s*)i2v-session=/.test(req.headers.get('cookie')??''))return Response.json({error:'请重新登录'},{status:401});
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const model = String(body.model ?? "");
   const prompt = String(body.prompt ?? "").trim();
   const aspect = ASPECTS.includes(String(body.aspect_ratio)) ? String(body.aspect_ratio) : "1:1";
@@ -29,7 +32,7 @@ async function handlePOST(req: NextRequest) {
   if (evaImageQuoteCredits(model) === null)
     return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "MODEL_IMAGE_PRICE_UNKNOWN" }, { status: 503 });
   if (!evaImageRealEnabled()) return NextResponse.json({ error: "生图待开启，未扣积分", code: "MODEL_IMAGE_DISABLED", credits: evaImageQuoteCredits(model) }, { status: 503 });
-  const user = await getCurrentUser(req).catch(() => null);
+  if(user)await touchActivity(user.id);
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
   if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });

@@ -1,0 +1,36 @@
+[ 'SEARCH users' ]
+[ 'SCAN users USING INDEX users_registered_page' ]
+[
+  'CO-ROUTINE (subquery-28)',
+  'COMPOUND QUERY',
+  'LEFT-MOST SUBQUERY',
+  'SEARCH t USING INDEX wan_history (user_id=?)',
+  'LIST SUBQUERY 21',
+  'MATERIALIZE page',
+  'SCAN 20 CONSTANT ROWS',
+  'SCAN page',
+  'UNION ALL',
+  'SEARCH t USING INDEX idx_tasks_user (user_id=?)',
+  'LIST SUBQUERY 23',
+  'SCAN page',
+  'UNION ALL',
+  'SEARCH t USING INDEX eva_history (user_id=?)',
+  'LIST SUBQUERY 25',
+  'SCAN page',
+  'UNION ALL',
+  'SEARCH t USING INDEX idx_image_tasks_user (user_id=?)',
+  'LIST SUBQUERY 27',
+  'SCAN page',
+  'SCAN (subquery-28)',
+  'USE TEMP B-TREE FOR GROUP BY'
+]
+0 3 14.794225000000097 200
+1 6 5.518829000000551 200
+2 9 14.082165999992867 200
+3 12 34.08342700000503 200
+4 15 8.511071000015363 200
+5 18 21.22495899995556 200
+✔ A30 synthetic indexed user search (301061.846954ms)
+
+Miniflare D1 synthetic 10k/100k query meta (business SQL only)
+A30 D1 rows_read [ 1, 21, 579 ]

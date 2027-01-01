@@ -11,5 +11,5 @@ export function adminOriginAllowed(host: string, origin: string | null): boolean
     return origin === "http://" + host;
   if (firstPartyHosts.includes(host))
     return firstPartyHosts.some((h) => origin === "https://" + h);
-  return origin === "https://" + host;
+  return false;
 }

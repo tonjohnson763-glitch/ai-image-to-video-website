@@ -366,3 +366,13 @@ test("05/06 refund ledger error leaves visible pending status until credit actua
   assert.deepEqual(balance(), [90,0]);
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test("A20 verified login snapshot cannot cross disable and re-enable",async t=>{
+  const {db,headers,one}=await fixture(t);
+  const version=one("SELECT auth_version FROM users WHERE id='u'").auth_version;
+  db.exec("UPDATE users SET disabled=1; UPDATE users SET disabled=0,auth_version=auth_version+1");
+  assert.equal(await createSession("u",version),null);
+  assert.equal(await getCurrentUser(new Request("https://local.invalid",{headers})),null);
+  assert.ok(await createSession("u",version+2));
+  assert.equal(one("SELECT count(*) n FROM sessions").n,1);
+});

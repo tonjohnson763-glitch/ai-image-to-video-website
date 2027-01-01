@@ -1,3 +1,4 @@
+import {touchActivity} from '@/lib/activity';
 import { privateApi } from "@/lib/private-api";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
@@ -11,12 +12,14 @@ import { refundCall } from "@/lib/eva-settlement.ts";
 import { EVA_AUDIO_MODEL_ID, EVA_AUDIO_CAPS, evaAudioHoldCredits, evaAudioRealEnabled, evaAudioCreate } from "@/lib/eva-audio";
 export const dynamic = "force-dynamic";
 async function handlePOST(req: NextRequest) {
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const user = await getCurrentUser(req).catch(() => null);
+    if(!user && /(?:^|;\s*)i2v-session=/.test(req.headers.get('cookie')??''))return Response.json({error:'请重新登录'},{status:401});
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const prompt = String(body.prompt ?? "").trim();
   const cap = EVA_AUDIO_CAPS.includes(Number(body.capSeconds)) ? Number(body.capSeconds) : 30;
   if (!prompt || prompt.length > 10000) return NextResponse.json({ error: "提示词为空或过长" }, { status: 400 });
   if (!evaAudioRealEnabled()) return NextResponse.json({ error: "音频待开启，未扣积分", code: "MODEL_AUDIO_DISABLED" }, { status: 503 });
-  const user = await getCurrentUser(req).catch(() => null);
+  if(user)await touchActivity(user.id);
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
   if (!paidAccessAllowed(user)) return NextResponse.json({ error: "内测白名单外" }, { status: 403 });
@@ -52,6 +55,11 @@ async function handlePOST(req: NextRequest) {
     if (msg.includes("balance")) return NextResponse.json({ error: "可用积分不足", credits }, { status: 402 });
     if (msg.includes("budget") || msg.includes("unverified")) return NextResponse.json({ error: "音频预算/额度未开放，未扣积分" }, { status: 503 });
     return NextResponse.json({ error: "提交结果待确认，请使用原请求重试" }, { status: 503 });
+  }
+  const eligible=await db.prepare("SELECT id FROM users WHERE id=? AND disabled=0 AND email_verified_at IS NOT NULL").bind(user.id).first();
+  if(!eligible){
+    await refundCall(db,ref,"account_disabled");
+    return NextResponse.json({error:"账号不可用"},{status:403});
   }
   try {
     const taskId = await evaAudioCreate(prompt);

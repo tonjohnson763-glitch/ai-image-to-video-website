@@ -1,3 +1,4 @@
+import {touchActivity} from '@/lib/activity';
 // 账号系统：邮箱+密码，WebCrypto 原生实现（Workers 与 Node 双环境）。
 // 密码：PBKDF2-SHA256 加盐哈希，绝不明文存储。
 // 会话：随机 token 放 httpOnly cookie，数据库只存 token 的 SHA-256 哈希，30 天过期；
@@ -299,7 +300,7 @@ export async function registerUser(email: string, password: string): Promise<{ s
 
 export async function loginUser(
   email: string, password: string, ip: string,
-): Promise<{ user: AuthUser } | { error: string; status: number; retryAfterSec?: number }> {
+): Promise<{ user: AuthUser; version:number } | { error: string; status: number; retryAfterSec?: number }> {
   const db = await getDb();
   if (!db) return { error: "账号服务暂不可用，请稍后重试", status: 503 };
   await ensureAuthSchema();
@@ -326,7 +327,7 @@ export async function loginUser(
     return { error: "邮箱或密码错误", status: 401 };
   }
   await rateClear(keys.pair);
-  return { user: toAuthUser(row) };
+  return { user: toAuthUser(row),version:row.auth_version??1 };
 }
 
 // ---------- 验证 / 找回 token ----------
@@ -492,7 +493,7 @@ export async function changePassword(
 // ---------- 会话 ----------
 
 /** 创建会话，返回明文 token（只进 cookie，库里存哈希 + auth_version）。 */
-export async function createSession(userId: string): Promise<string | null> {
+export async function createSession(userId: string,version?:number): Promise<string | null> {
   const db = await getDb();
   if (!db) return null;
   await ensureAuthSchema();
@@ -502,10 +503,10 @@ export async function createSession(userId: string): Promise<string | null> {
   const token = randomHex(32);
   const now = new Date();
   const expires = new Date(now.getTime() + SESSION_DAYS * 24 * 3600 * 1000);
-  await db
-    .prepare("INSERT INTO sessions (token_hash,user_id,expires_at,created_at,auth_version) VALUES (?,?,?,?,?)")
-    .bind(await sha256Hex(token), userId, expires.toISOString(), now.toISOString(), user?.auth_version ?? 1)
-    .run();
+  const inserted=await db.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at,auth_version) SELECT ?,id,?,?,auth_version FROM users WHERE id=? AND "+(user.disabled===undefined?"":"disabled=0 AND ")+"auth_version=? RETURNING user_id")
+    .bind(await sha256Hex(token),expires.toISOString(),now.toISOString(),userId,version??user.auth_version??1).first();
+  if(!inserted)return null;
+  await touchActivity(userId);
   return token;
 }
 

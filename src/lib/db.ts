@@ -226,24 +226,30 @@ export async function hasDatabase(): Promise<boolean> {
   return (await getBackend()) !== null;
 }
 
-export async function saveTaskToDb(task: Task, userId?: string | null): Promise<void> {
+export async function saveTaskToDb(task: Task, userId?: string | null, admission=false): Promise<boolean> {
   try {
     const db = await getDb();
-    if (!db) return;
-    await db
+    if (!db) return false;
+    const owner=userId ?? task.userId;
+    const guarded=admission && owner && !owner.startsWith("guest:");
+    const modern=guarded && await db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='disabled'").bind().first();
+    const clause=guarded?" WHERE EXISTS(SELECT 1 FROM users WHERE id=?"+(modern?" AND disabled=0":"")+")": " WHERE 1";
+    const extra=guarded?[owner]:[];
+    const result=await db
       .prepare(
         `INSERT OR REPLACE INTO generation_tasks
          (id,prompt,duration,aspect,mode,model,status,progress,video_url,image_name,provider_task_id,error,created_at,updated_at,user_id)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${clause}`,
       )
       .bind(
         task.id, task.prompt, task.duration, task.aspect, task.mode,
         task.model ?? null, task.status, task.progress, task.videoUrl,
         task.imageName, task.providerTaskId, task.error,
-        task.createdAt, task.updatedAt, userId ?? task.userId ?? null,
+        task.createdAt, task.updatedAt, userId ?? task.userId ?? null,...extra,
       )
       .run();
-  } catch {
+    return batchChanges(result)===1;
+  } catch {return false;
     // 数据库不可用不影响生成主流程
   }
 }
@@ -455,14 +461,19 @@ function mapImageTask(row: ImageTaskRow): ImageTask {
   };
 }
 
-export async function saveImageTask(t: ImageTask): Promise<void> {
+export async function saveImageTask(t: ImageTask, admission=false): Promise<boolean> {
   try {
     const db = await getDb();
-    if (!db) return;
-    await db.prepare(
+    if (!db) return false;
+    const owner=t.userId;
+    const guarded=admission && owner && !owner.startsWith("guest:");
+    const modern=guarded && await db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='disabled'").bind().first();
+    const clause=guarded?" WHERE EXISTS(SELECT 1 FROM users WHERE id=?"+(modern?" AND disabled=0":"")+")": " WHERE 1";
+    const extra=guarded?[owner]:[];
+    const result=await db.prepare(
       `INSERT INTO image_tasks
        (id,prompt,aspect,speed,action,source_task_id,source_index,mode,status,provider_task_id,images_json,error,user_id,created_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${clause}
        ON CONFLICT(id) DO UPDATE SET prompt=excluded.prompt,aspect=excluded.aspect,speed=excluded.speed,
         action=excluded.action,source_task_id=excluded.source_task_id,source_index=excluded.source_index,
         mode=excluded.mode,status=excluded.status,provider_task_id=excluded.provider_task_id,
@@ -470,8 +481,9 @@ export async function saveImageTask(t: ImageTask): Promise<void> {
         updated_at=excluded.updated_at`,
     ).bind(t.id, t.prompt, t.aspect, t.speed, t.action, t.sourceTaskId, t.sourceIndex,
       t.mode, t.status, t.providerTaskId, JSON.stringify(t.images), t.error, t.userId,
-      t.createdAt, t.updatedAt).run();
-  } catch { /* 数据库不可用不影响出图主流程 */ }
+      t.createdAt, t.updatedAt,...extra).run();
+    return batchChanges(result)===1;
+  } catch {return false; /* 数据库不可用不影响出图主流程 */ }
 }
 
 export async function getImageTask(id: string): Promise<ImageTask | null> {

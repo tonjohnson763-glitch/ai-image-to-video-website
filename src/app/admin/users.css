@@ -1,0 +1,235 @@
+.kl-users {
+  margin: 1.25rem 0;
+  min-width: 0;
+  font-size: 14px;
+  color: #d8f5eb;
+  overflow-wrap: anywhere;
+}
+.kl-users h2,
+.kl-users h3 {
+  font-weight: 650;
+  font-size: 18px;
+  margin: 12px 0;
+}
+.kl-users :is(button, select, input:not([type="checkbox"]), textarea) {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #153b32;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.kl-users button {
+  cursor: pointer;
+}
+.kl-users button:is(:hover, [aria-pressed="true"]) {
+  background: #08684f;
+}
+.kl-users button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.kl-users :is(input:not([type="checkbox"]), textarea, select) {
+  border: 1px solid #467264;
+  background: #09271f;
+  margin-left: 4px;
+}
+.kl-users :is(small, dt, summary) {
+  color: #9dc9bb;
+}
+.kl-line,
+.kl-form,
+.kl-users header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+.kl-line label {
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.kl-line input {
+  min-width: 0;
+}
+.kl-users article,
+.kl-stats > * {
+  background: #0e2a24;
+  padding: 14px;
+  border-radius: 14px;
+  margin: 8px 0;
+}
+.kl-stats {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+.kl-stats strong {
+  display: block;
+  font-size: 24px;
+  color: #8bf1cf;
+}
+.kl-users article {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: 2fr 1fr 1fr;
+}
+.kl-users article:has(dl) {
+  display: block;
+}
+.kl-users dl > div {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  padding: 6px;
+  border-bottom: 1px solid #215044;
+}
+.kl-users dialog {
+  background: #081f1a;
+  color: inherit;
+  width: min(460px, 96vw);
+  padding: 20px;
+  max-height: 96dvh;
+  margin: auto;
+  border-radius: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.kl-users dialog::backdrop {
+  background: #00130fbf;
+}
+.kl-users .kl-drawer {
+  width: min(680px, 100vw);
+  max-width: 100%;
+  max-height: 100dvh;
+  height: 100dvh;
+  margin: 0 0 0 auto;
+  border-radius: 0;
+  padding: 0 18px calc(32px + env(safe-area-inset-bottom));
+}
+.kl-users header {
+  position: sticky;
+  top: 0;
+  justify-content: space-between;
+  background: #081f1a;
+  z-index: 2;
+  padding: 8px 0;
+  margin: 0;
+}
+.kl-users nav {
+  display: flex;
+  overflow: auto;
+  white-space: nowrap;
+  gap: 4px;
+}
+.kl-form textarea {
+  width: 100%;
+  min-height: 96px;
+}
+.kl-form button:last-of-type {
+  background: #007456;
+}
+.kl-form p {
+  width: 100%;
+  margin: 8px 0;
+}
+.kl-users summary {
+  cursor: pointer;
+}
+@media (max-width: 1023px) {
+  .kl-stats {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .kl-users article {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 767px) {
+  .kl-users article {
+    display: block;
+  }
+  .kl-users article > * {
+    margin: 8px 0;
+  }
+  .kl-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .kl-users .kl-drawer {
+    width: 100vw;
+  }
+  .kl-users :is(input, textarea, select) {
+    font-size: 16px;
+  }
+  .kl-users .kl-filter {
+    border-block: 1px solid #22493f;
+    padding: 10px 0;
+  }
+}
+.kl-heading {
+  display: none;
+}
+@media (min-width: 1024px) {
+  main:has(.kl-heading) {
+    max-width: 1440px;
+  }
+  .kl-heading,
+  .kl-users:has(.kl-heading) > article {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 1.5fr 1.2fr 100px;
+    align-items: center;
+    gap: 8px;
+    padding: 14px;
+  }
+  .kl-heading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #123b31;
+    color: #9dc9bb;
+  }
+  .kl-users:has(.kl-heading) > article > div > button {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kl-users:has(.kl-heading) > article > button {
+    position: sticky;
+    right: 0;
+  }
+}
+.kl-mobile {
+  display: none;
+}
+@media (max-width: 767px) {
+  .kl-users .kl-filter {
+    display: none;
+  }
+  .kl-users .kl-mobile {
+    display: flex;
+  }
+  .kl-users .kl-sheet {
+    position: fixed;
+    margin: auto auto 0;
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 85dvh;
+    padding-top: 0;
+    border-radius: 18px 18px 0 0;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+  .kl-users footer.kl-mobile {
+    position: sticky;
+    bottom: 0;
+    justify-content: space-between;
+    background: #081f1a;
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+  }
+  .kl-drawer :is(input, textarea, select) {
+    scroll-margin-block: 84px;
+  }
+}

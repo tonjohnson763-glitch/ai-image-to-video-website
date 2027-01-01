@@ -1,3 +1,4 @@
+import {touchActivity} from '@/lib/activity';
 import { privateApi } from "@/lib/private-api";
 // HappyWan orders require verified accounts. Other video models remain demos.
 import { NextRequest, NextResponse } from "next/server";
@@ -32,6 +33,8 @@ async function handlePOST(req: NextRequest) {
 
     // 登录用户任务绑定 user_id 进云端历史；游客保持原样（每天 3 次浏览器限额）
     const user = await getCurrentUser(req).catch(() => null);
+    if(!user && /(?:^|;\s*)i2v-session=/.test(req.headers.get('cookie')??''))return Response.json({error:'请重新登录'},{status:401});
+    if(user)await touchActivity(user.id);
     const form = await req.formData();
     // The browser may have switched accounts in another tab mid-batch.
     if (form.has("expectedUserId") && form.get("expectedUserId") !== user?.id)
@@ -269,7 +272,7 @@ async function handlePOST(req: NextRequest) {
     });
     const identity = await demoIdentity(req, user);
     task.userId = identity.id;
-    await saveTaskToDb(task, task.userId);
+    if(await saveTaskToDb(task,task.userId,true)===false)return NextResponse.json({error:"无法保存任务，请重新登录"},{status:403});
     const response = NextResponse.json({ id: task.id, mode, model: modelDef.id, status: task.status });
     if (identity.cookie) response.headers.append("Set-Cookie", identity.cookie);
     return response;

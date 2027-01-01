@@ -1,14 +1,11 @@
 // Shared guard for /api/admin/todos|changelog|events|notes|ops-import.
 // Reuses the existing admin session cookie (same digest + sessions row
 // as /api/admin); does not introduce a second credential.
-import { createHmac } from "node:crypto";
+import {session} from "@/lib/admin-session";
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+
 import { adminOriginAllowed } from "@/lib/admin-origin";
 import { bodyTooLarge, opsMode, type OpsMode } from "@/lib/admin-ops";
-
-const cookieName = "__Host-keylife-admin";
-const principal = "admin:console";
 
 export function json(body: unknown, status = 200) {
   return NextResponse.json(body, {
@@ -22,30 +19,8 @@ export function methodNotAllowed() {
   return json({ ok: false, error: "历史记录永久保留，不支持删除；请归档/停止/更正" }, 405);
 }
 
-function digest(token: string) {
-  return (
-    "admin:" +
-    createHmac("sha256", process.env.ADMIN_SECRET!.trim()).update(token).digest("hex")
-  );
-}
-
-async function hasSession(req: Request): Promise<boolean> {
-  if (!process.env.ADMIN_SECRET?.trim()) return false;
-  const token = req.headers
-    .get("cookie")
-    ?.split(";")
-    .map((x) => x.trim())
-    .find((x) => x.startsWith(cookieName + "="))
-    ?.slice(cookieName.length + 1);
-  if (!token || !/^[a-f0-9]{64}$/.test(token)) return false;
-  const db = await getDb();
-  if (!db) return false;
-  const row = await db
-    .prepare("SELECT expires_at FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?")
-    .bind(digest(token), principal, new Date().toISOString())
-    .first<{ expires_at: string }>()
-    .catch(() => null);
-  return Boolean(row);
+async function hasSession(req:Request) {
+ return Boolean(process.env.ADMIN_SECRET?.trim() && await session(req).catch(()=>null))
 }
 
 export type OpsGuard =
