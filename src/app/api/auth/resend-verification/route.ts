@@ -17,7 +17,7 @@ async function handlePOST(req: NextRequest) {
     await resendVerification(email).catch(() => {});
   }
   return NextResponse.json(
-    { ok: true, message: "如果该邮箱待验证，验证邮件已发送（或待发），请查收" },
+    { ok: true, message: "如果该邮箱待验证，验证邮件已发送（或待发），请查收；没收到请看垃圾箱/广告邮件" },
     { status: 202 },
   );
 }

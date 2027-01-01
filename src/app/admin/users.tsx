@@ -112,6 +112,7 @@ const names: Filters = {
   "user-disable": "禁用",
   "user-enable": "启用",
   "sessions-reset": "重置会话",
+  "user-verify-email": "手动标记已验证",
   "credits-adjust": "调积分",
   delivery_pending: "待交付",
   refund_pending: "退款中",
@@ -667,6 +668,7 @@ function Actions({
           "credits-adjust",
           r.disabled ? "user-enable" : "user-disable",
           "sessions-reset",
+          ...(r.verified ? [] : ["user-verify-email"]),
         ].map((a) => (
           <option key={a} value={a}>
             {names[a]}
@@ -733,7 +735,9 @@ function Actions({
               points(r.availableT) +
               " → " +
               points(after)
-            : "将撤销该用户全部会话"}
+            : action === "user-verify-email"
+              ? "将手动标记该邮箱已验证（邮件收不到时用），不影响积分与登录"
+              : "将撤销该用户全部会话"}
           ，冻结保持 {points(r.frozenT)}
         </p>
         <p>{reason}</p>

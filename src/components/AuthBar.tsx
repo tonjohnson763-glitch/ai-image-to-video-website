@@ -45,7 +45,8 @@ export default function AuthBar({
 }) {
   const [session, setSession] = useState<"pending" | "ready" | "failed">("pending");
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"login" | "register" | "forgot">("login");
+  const [tab, setTab] = useState<"login" | "register" | "forgot" | "code">("login");
+  const [code, setCode] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -124,7 +125,7 @@ export default function AuthBar({
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [open, siteKey, attempt]);
 
-  const needVerification = tab !== "login" || loginChallenge;
+  const needVerification = tab === "register" || tab === "forgot" || loginChallenge;
 
   useEffect(() => {
     if (!open || !needVerification || !siteKey || !turnstileRef.current) return;
@@ -261,8 +262,15 @@ export default function AuthBar({
       if (tab === "register") {
         const { res, data } = await post("/api/auth/register", { email: email.trim(), password });
         if (!res.ok) { setError(data.error ?? "操作失败，请重试"); return; }
-        setNotice(data.message ?? "验证邮件已发送（或待发），验证后登录");
-        setTab("login"); setPassword("");
+        setNotice("验证码已发送到邮箱（没收到请看垃圾箱/广告邮件），输入验证码完成注册");
+        setTab("code"); setPassword(""); setCode("");
+        return;
+      }
+      if (tab === "code") {
+        const { res, data } = await post("/api/auth/verify-code", { email: email.trim(), code: code.trim() });
+        if (!res.ok) { setError(data.error ?? "验证码错误或已过期，请重新获取"); return; }
+        setNotice("注册完成，请重新登录账号");
+        setTab("login"); setCode(""); setPassword("");
         return;
       }
       const { res, data } = await post("/api/auth/login", { email: email.trim(), password });
@@ -292,7 +300,7 @@ export default function AuthBar({
     setBusy(true); setError(null); setNotice(null);
     try {
       const { data } = await post("/api/auth/resend-verification", { email: target });
-      setNotice(data.message ?? "如果该邮箱待验证，验证邮件已发送（或待发）");
+      setNotice(data.message ?? "如果该邮箱待验证，验证邮件已发送（或待发），没收到请看垃圾箱/广告邮件");
     } catch { setError("网络出错，请检查后重试"); }
     finally { setBusy(false); }
   }
@@ -333,10 +341,30 @@ export default function AuthBar({
           {formatCredits(user.credits)} ⚡
         </span>
         {!user.emailVerified && (
-          <button type="button" onClick={resendVerify} disabled={busy}
-            className="min-h-11 rounded-full bg-[#007F62] px-4 py-2 text-sm text-white hover:bg-[#007F62] disabled:bg-[#1E4439]">
-            重发验证信
-          </button>
+          <>
+            <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              placeholder="6位验证码" aria-label="邮箱验证码"
+              className="min-h-11 w-28 rounded-full border border-[#2A5246] bg-[#14332B] px-3 py-2 text-base text-[#EAF6F0] outline-none focus:border-[#83E3BF]" />
+            <button type="button" disabled={busy || code.length !== 6}
+              onClick={async () => {
+                setBusy(true); setError(null); setNotice(null);
+                try {
+                  const { res, data } = await post("/api/auth/verify-code", { email: user.email, code });
+                  if (!res.ok) { setNotice(data.error ?? "验证码错误或已过期，请重新获取"); return; }
+                  setNotice("验证完成，请退出后重新登录账号");
+                  setCode("");
+                } catch { setNotice("网络出错，请检查后重试"); }
+                finally { setBusy(false); }
+              }}
+              className="min-h-11 rounded-full bg-[#007F62] px-4 py-2 text-sm text-white hover:bg-[#009B78] disabled:bg-[#1E4439]">
+              完成验证
+            </button>
+            <button type="button" onClick={resendVerify} disabled={busy}
+              className="min-h-11 rounded-full bg-[#14332B] px-4 py-2 text-sm text-[#C4DCD2] hover:bg-[#1E4439]">
+              重发验证码
+            </button>
+          </>
         )}
         <button type="button" onClick={changePassword}
           className="min-h-11 rounded-full bg-[#14332B] px-4 py-2 text-sm text-[#C4DCD2] hover:bg-[#1E4439]">
@@ -386,7 +414,7 @@ export default function AuthBar({
             onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold">
-                {tab === "login" ? "登录账号" : tab === "register" ? "注册账号" : "找回密码"}
+                {tab === "login" ? "登录账号" : tab === "register" ? "注册账号" : tab === "code" ? "输入验证码" : "找回密码"}
               </h2>
               <button type="button" onClick={() => setOpen(false)}
                 className="flex h-11 w-11 items-center justify-center rounded-full bg-[#14332B] text-sm text-[#C4DCD2] hover:bg-[#1E4439]"
@@ -394,10 +422,12 @@ export default function AuthBar({
             </div>
             <p className="mb-4 text-xs leading-relaxed text-[#9DBFAF]">
               {tab === "register"
-                ? "支持 QQ 邮箱注册。注册后需点验证邮件里的链接验证邮箱（QQ 邮箱请查收件箱/垃圾箱），才能使用真实模型/付费功能；新账号 0 积分。"
-                : tab === "forgot"
-                  ? "填注册邮箱，重置链接 15 分钟内有效。"
-                  : "登录后生成记录保存在云端，换手机、换电脑也能查看。"}
+                ? "支持 QQ 邮箱注册。注册后验证码发到邮箱，输入验证码完成注册，再重新登录；新账号 0 积分。"
+                : tab === "code"
+                  ? "验证码已发送到邮箱（15 分钟内有效，没收到请看垃圾箱/广告邮件）。输入验证码完成注册，然后重新登录账号。"
+                  : tab === "forgot"
+                    ? "填注册邮箱，重置链接 15 分钟内有效。"
+                    : "登录后生成记录保存在云端，换手机、换电脑也能查看。"}
             </p>
             <label className="mb-3 block text-xs text-[#9DBFAF]">
               邮箱
@@ -411,7 +441,17 @@ export default function AuthBar({
                 </button>
               )}
             </label>
-            {tab !== "forgot" && (
+            {tab === "code" && (
+              <label className="mb-4 block text-xs text-[#9DBFAF]">
+                邮箱验证码
+                <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
+                  placeholder="6位数字验证码"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-[#2A5246] bg-[#14332B] p-3 text-center text-2xl tracking-[0.5em] text-[#EAF6F0] outline-none focus:border-[#83E3BF]" />
+              </label>
+            )}
+            {tab !== "forgot" && tab !== "code" && (
               <label className="mb-4 block text-xs text-[#9DBFAF]">
                 密码{tab === "register" ? "（至少 8 位）" : ""}
                 <input type="password"
@@ -432,9 +472,9 @@ export default function AuthBar({
             {error && <p className="mb-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">{error}</p>}
             {notice && <p className="mb-3 rounded-lg bg-emerald-500/15 px-3 py-2 text-sm text-emerald-300">{notice}</p>}
             <button type="button" onClick={submit}
-              disabled={busy || waitingForVerification || !email.trim() || (tab !== "forgot" && !password)}
+              disabled={busy || waitingForVerification || !email.trim() || (tab === "code" ? code.length !== 6 : tab !== "forgot" && !password)}
               className="w-full rounded-xl bg-[#007F62] py-3 text-sm font-semibold text-white transition hover:bg-[#009B78] disabled:cursor-not-allowed disabled:bg-[#1E4439] disabled:text-[#9DBFAF]">
-              {busy ? "请稍候…" : tab === "login" ? "登录" : tab === "register" ? "注册并发送验证信" : "发送重置邮件"}
+              {busy ? "请稍候…" : tab === "login" ? "登录" : tab === "register" ? "注册并发送验证码" : tab === "code" ? "完成注册" : "发送重置邮件"}
             </button>
             <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-[#9DBFAF]">
               {tab !== "login" && (
@@ -449,8 +489,12 @@ export default function AuthBar({
                 <button type="button" onClick={() => { setTab("forgot"); setError(null); }}
                   className="text-[#5ED6AC] hover:underline">忘记密码</button>
               )}
+              {tab !== "code" && (
+                <button type="button" onClick={() => { setTab("code"); setError(null); setNotice(null); }}
+                  className="text-[#5ED6AC] hover:underline">输入验证码完成注册</button>
+              )}
               <button type="button" onClick={resendVerify} disabled={busy}
-                className="text-[#5ED6AC] hover:underline">重发验证信</button>
+                className="text-[#5ED6AC] hover:underline">重发验证码</button>
             </div>
           </div>
           </div>

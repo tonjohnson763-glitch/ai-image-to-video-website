@@ -320,7 +320,7 @@ export default function AdminPage() {
             onClick={() => { if (guard("重试发送邮件")) void act({ action: "mail-retry" }); }}>
             重试发送待发邮件
           </button>
-          {table(data.mailJobs ?? [], ["created_at", "to_email", "purpose", "status", "attempts", "last_error", "sent_at"])}
+          {table(data.mailJobs ?? [], ["created_at", "to_email", "purpose", "status", "attempts", "last_error", "sent_at", "provider_id"])}
         </div>
       )}
 
