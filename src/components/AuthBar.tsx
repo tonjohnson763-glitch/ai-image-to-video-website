@@ -255,7 +255,7 @@ export default function AuthBar({
         signal: controller.signal,
       });
       const data = (await res.json().catch(() => ({}))) as {
-        user?: AuthUserInfo; error?: string; message?: string; turnstileRequired?: boolean;
+        user?: AuthUserInfo; error?: string; message?: string; state?: string; turnstileRequired?: boolean;
       };
       return { res, data };
     } catch (e) {
@@ -283,7 +283,19 @@ export default function AuthBar({
       }
       if (tab === "register") {
         const { res, data } = await post("/api/auth/register", { email: email.trim(), password });
+        if (data.state === "verified") {
+          setCodeSentEmail(""); setCode(""); setPassword("");
+          setNotice(data.message ?? "\u8be5\u90ae\u7bb1\u5df2\u9a8c\u8bc1\u6210\u529f\uff0c\u65e0\u9700\u518d\u6b21\u53d1\u9001\u9a8c\u8bc1\u7801\uff0c\u8bf7\u76f4\u63a5\u767b\u5f55");
+          setTab("login");
+          return;
+        }
         if (!res.ok) { setError(data.error ?? "操作失败，请重试"); return; }
+        if (data.state && data.state !== "sent" && data.state !== "accepted") {
+          setCodeSentEmail("");
+          setNotice(data.message ?? "");
+          setTab("code"); setPassword(""); setCode("");
+          return;
+        }
         setCodeSentEmail(email.trim().toLowerCase());
         setNotice("验证码已发送到邮箱（15 分钟内有效，请用最新一封；没收到请查垃圾箱/广告邮件并搜索 Keylife），输入验证码完成注册");
         setTab("code"); setPassword(""); setCode("");
@@ -331,7 +343,11 @@ export default function AuthBar({
     try {
       const { res, data } = await post("/api/auth/resend-verification", { email: target });
       if (!res.ok || !data.message) setError(data.error ?? "重发失败，请稍后重试");
-      else {
+      else if (data.state === "verified") {
+        setCodeSentEmail(""); setCode("");
+        setNotice(data.message);
+        setTab("login");
+      } else {
         if (data.message.includes("已交给邮件服务商")) setCodeSentEmail(target.trim().toLowerCase());
         setNotice(data.message);
       }
