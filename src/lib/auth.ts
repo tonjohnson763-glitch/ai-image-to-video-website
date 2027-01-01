@@ -585,6 +585,45 @@ export async function changePassword(
   return { ok: true };
 }
 
+/** 自助注销：验密码后删个人数据并匿名化账号；积分流水/审计按财务留痕保留（不可删触发器）。 */
+export async function deleteAccount(
+  userId: string, password: string,
+): Promise<{ ok: true } | { error: string; status: number }> {
+  const db = await getDb();
+  if (!db) return { error: "账号服务暂不可用，请稍后重试", status: 503 };
+  await ensureAuthSchema();
+  const row = await db.prepare(
+    "SELECT id,email,password_hash,salt,credits,frozen,created_at,email_verified_at,auth_version FROM users WHERE id=?",
+  ).bind(userId).first<UserRow & { frozen?: number }>().catch(() => null);
+  if (!row || !safeEqual(await hashPassword(password, row.salt), row.password_hash)) {
+    return { error: "密码错误，未注销", status: 401 };
+  }
+  if ((row.frozen ?? 0) > 0) {
+    return { error: "有进行中的任务冻结积分，完成或失败退款后再注销", status: 409 };
+  }
+  const tombstone = `deleted-${row.id}@deleted.invalid`;
+  try {
+    await runBatch(db, [
+      db.prepare("INSERT INTO admin_audit(request_id,action,user_id,amount,reason,actor) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(), "delete_account", row.id, null,
+          "用户自助注销账号：个人数据删除、积分清零，积分流水与审计保留", "user"),
+      db.prepare("DELETE FROM sessions WHERE user_id=?").bind(row.id),
+      db.prepare("DELETE FROM auth_tokens WHERE user_id=?").bind(row.id),
+      db.prepare("DELETE FROM canvas_projects WHERE user_id=?").bind(row.id),
+      db.prepare("DELETE FROM generation_tasks WHERE user_id=?").bind(row.id),
+      db.prepare("DELETE FROM image_tasks WHERE user_id=?").bind(row.id),
+      db.prepare("DELETE FROM mail_jobs WHERE to_email=?").bind(row.email),
+      db.prepare(`UPDATE users SET email=?, password_hash=?, salt=?, credits=0, frozen=0,
+        disabled=1, email_verified_at=NULL, last_seen_at=NULL,
+        auth_version=COALESCE(auth_version,1)+1 WHERE id=? AND password_hash=?`)
+        .bind(tombstone, randomHex(32), randomHex(16), row.id, row.password_hash),
+    ]);
+  } catch {
+    return { error: "注销失败，请稍后重试", status: 503 };
+  }
+  return { ok: true };
+}
+
 // ---------- 会话 ----------
 
 /** 创建会话，返回明文 token（只进 cookie，库里存哈希 + auth_version）。 */
