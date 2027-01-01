@@ -1,3 +1,4 @@
+import {mutate,operations} from '@/lib/admin-user-write';
 // 管理员后台：口令校验（env ADMIN_SECRET）+ 后台数据读写。
 // 未设 ADMIN_SECRET 时后台锁定，不暴露任何数据。口令只在 Cloudflare Secret 里填，勿发聊天/勿提交 Git。
 import { getDb, getDatabaseKind, listModerationLogs } from "@/lib/db";
@@ -170,6 +171,7 @@ export async function adminOverview() {
   };
 }
 
+function mailMask(input:unknown){const [name,host]=String(input??"").split("@");return host?name.slice(0,1)+"***@"+host:"—"}
 export async function adminLists() {
   const db = await getDb();
   if (!db)
@@ -191,46 +193,45 @@ export async function adminLists() {
     }
   };
   return {
-    users: await q(
-      "SELECT id,email,credits,created_at,email_verified_at FROM users ORDER BY created_at DESC LIMIT 100",
-    ),
+    users: [],
     wanHealth: (await q("SELECT failures,paused,pause_version FROM wan_health WHERE id=1"))[0],
     xpivotHealth: (await q("SELECT failures,paused,pause_version FROM xpivot_health WHERE id=1"))[0],
     wanJobs: await q(`SELECT id,provider,provider_id,state,resolution,day,
       CASE WHEN state IN ('completed','failed') THEN 0 ELSE credits END frozen,
-      reserved_cost_fen,actual_cost_fen,cost_status,review_host,reason,
+      reserved_cost_fen,actual_cost_fen,cost_status,review_host,NULL reason,
       CASE WHEN state='copying' THEN unixepoch()-copy_started_at END copy_seconds
       FROM wan_jobs ORDER BY (state IN ('unknown','copying')) DESC,created DESC LIMIT 100`),
     tasks: await q(
-      "SELECT id,prompt,model,mode,status,progress,error,user_id,created_at FROM generation_tasks ORDER BY created_at DESC LIMIT 50",
+      "SELECT id,printf('内容已隐藏 · %d 字',length(prompt)) prompt,model,mode,status,progress,NULL error,user_id,created_at FROM generation_tasks ORDER BY created_at DESC LIMIT 50",
     ),
     imageTasks: await q(
-      "SELECT id,prompt,aspect,speed,mode,status,error,user_id,created_at FROM image_tasks ORDER BY created_at DESC LIMIT 50",
+      "SELECT id,printf('内容已隐藏 · %d 字',length(prompt)) prompt,aspect,speed,mode,status,NULL error,user_id,created_at FROM image_tasks ORDER BY created_at DESC LIMIT 50",
     ),
     hotPrompts: await q(
       "SELECT id,rank,title,category,prompt,tag,uses,model_id,duration,aspect,enabled,author,code FROM hot_prompts ORDER BY rank ASC LIMIT 100",
     ),
     codes: await q(
-      "SELECT id,tail,credits,used_by,used_at,created_at FROM redemption_codes ORDER BY created_at DESC LIMIT 100",
+      "SELECT id,substr(tail,-4) tail,credits,used_by,used_at,created_at FROM redemption_codes ORDER BY created_at DESC LIMIT 100",
     ),
-    purchaseOrders: await adminListOrders(db as never).catch(() => []),
-    mailJobs: await listMailJobs(50),
+    purchaseOrders: (await adminListOrders(db as never).catch(() => [])).map(o=>({id:o.id,email:mailMask(o.email),user_id:o.user_id,package_id:o.package_id,status:o.status,credits:o.credits,amount_fen:o.amount_fen,created_at:o.created_at,transaction_tail:o.transaction_tail,payment_channel:o.payment_channel,refunded_fen:o.refunded_fen})),
+    mailJobs: (await listMailJobs(50)).map(m=>({id:m.id,to_email:mailMask(m.to_email),purpose:m.purpose,status:m.status,attempts:m.attempts,created_at:m.created_at,sent_at:m.sent_at})),
     moderationLogs: (await listModerationLogs(50)).map((l) => ({
       created_at: l.createdAt,
       category: l.category,
       entry: l.entry,
-      prompt_preview: l.promptPreview,
+      prompt_preview: "内容已隐藏",
       prompt_length: l.promptLength,
     })),
   };
 }
 
 export async function adminAction(
-  body: Record<string, unknown>,
-): Promise<{ ok: boolean; error?: string; code?: string; status?: number }> {
+  body: Record<string, unknown>, adminKey?:string,
+): Promise<{ ok: boolean; error?: string; code?: string; status?: number; data?:unknown }> {
   const db = await getDb();
   if (!db) return { ok: false, error: "数据库未连接" };
   const action = String(body.action ?? "");
+  if(operations.includes(action))return mutate(db,body,adminKey);
   try {
     const reason = typeof body.reason === "string" ? body.reason.trim() : "";
     const ref = String(body.requestId ?? "");
@@ -238,7 +239,7 @@ export async function adminAction(
       return { ok: false, error: "请填写核查原因和有效请求编号" };
     const highImpact = [
       "wan-resume", "xpivot-resume", "hot-create", "hot-update", "hot-delete", "mail-retry",
-      "credits-adjust", "wan-refund", "wan-cost", "wan-recheck", "code-create",
+      "wan-refund", "wan-cost", "wan-recheck", "code-create",
       "order-confirm", "order-issue", "order-refund",
     ].includes(action);
     if (highImpact && !(await adminAuditReady(db as never).catch(() => false)))
@@ -340,20 +341,9 @@ export async function adminAction(
       await db.prepare("DELETE FROM hot_prompts WHERE id=?").bind(Number(body.id)).run();
       return { ok: true };
     }
-    if (["credits-adjust", "wan-refund", "wan-cost", "wan-recheck"].includes(action)) {
+    if (["wan-refund", "wan-cost", "wan-recheck"].includes(action)) {
       const job = String(body.jobId ?? "");
-      if (action === "credits-adjust") {
-        const delta = Number(body.delta);
-        if (!body.userId || !Number.isSafeInteger(delta) || !delta)
-          return { ok: false, error: "调账无效" };
-        await db
-          .prepare(
-            `INSERT INTO credit_ledger(user_id,ref,kind,amount,reason)
-          VALUES(?,?,?,?,?) ON CONFLICT(ref,kind) DO NOTHING`,
-          )
-          .bind(String(body.userId), ref, delta > 0 ? "grant" : "remove", Math.abs(delta), reason)
-          .run();
-      } else if (action === "wan-recheck") {
+      if (action === "wan-recheck") {
         await db
           .prepare(
             `UPDATE wan_jobs SET state='polling',
@@ -401,11 +391,7 @@ export async function adminAction(
       const matches =
         row &&
         row.reason === reason &&
-        (action === "credits-adjust"
-          ? row.user_id === body.userId &&
-            row.amount === Math.abs(Number(body.delta)) &&
-            row.action === (Number(body.delta) > 0 ? "grant" : "remove")
-          : row.job_id === job &&
+        (row.job_id === job &&
             (action === "wan-recheck"
               ? row.action === "recheck"
               : action === "wan-refund"

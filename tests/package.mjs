@@ -116,6 +116,7 @@ const options = () => ({
     },
     bindings: {
       ADMIN_SECRET: admin,
+      ADMIN_USERS_MODE:defaultEntry?"off":"write",
       PAID_ACCESS: "internal",
       PAID_INTERNAL_EMAILS: "localone@example.invalid",
       XPIVOT_ENABLED: "false",
@@ -252,10 +253,10 @@ async function account(name, check = false) {
 async function checkMode(cookie, enabled) {
   const mode = await (await request("/api/mode", 200, null, cookie)).json();
   assert.equal(mode.database, true);
-  assert.equal(mode.mode, enabled ? "bailian" : "mock");
-  assert.equal(mode.providers.wan, enabled);
-  assert.equal(mode.providers.bailian, enabled);
-  assert.equal(mode.providers.xpivot, false);
+  assert.equal(mode.mode, enabled ? "multi" : "mock");
+  assert.equal(mode.providers, undefined); // public API strips provider identity
+  for (const id of ["happywan480", "happywan-720"]) assert.equal(mode.videoModels.find(x=>x.id===id).enabled, enabled);
+  assert.equal(mode.videoModels.find(x=>x.id==="v-seedance-mini-480").enabled,false);
   assert.equal(mode.videoModels.find((x) => x.id === "happywan480").credits5s, 75);
   assert.equal(mode.videoModels.find((x) => x.id === "happywan-720").credits5s, 150);
 }
@@ -387,6 +388,17 @@ async function paidFlow(a, b) {
   assert.ok(code);
   await request("/api/credits", 200, { code }, a);
   console.log("real cookies, email gate, verification, admin CSRF, issue and redemption OK");
+  const list=(await (await request("/api/admin/users/search",200,{q:"localone@example.invalid"},adminCookie,adminHeaders)).json()).data
+  assert.equal(list.items.length,1)
+  assert.equal(list.items[0].email,undefined)
+  const uid=list.items[0].id
+  for(const delta of ["0.1","-0.1"]){
+    const detail=(await (await request("/api/admin/users/"+uid,200,null,adminCookie)).json()).data
+    const body={action:"credits-adjust",userId:uid,delta,requestId:crypto.randomUUID(),confirmed:true,revision:detail.revision,expectedAvailableT:detail.availableT,expectedFrozenT:detail.frozenT,reason:"本地核验"}
+    assert.equal((await (await adminPost(body)).json()).data.replayed,false)
+    assert.equal((await (await adminPost(body)).json()).data.replayed,true)
+  }
+  console.log("Worker admin search, snapshot, paired decimal adjustments and replay OK")
   if (browser) {
     writeFileSync("/tmp/keylife-frame.png", frame);
     console.log("LOCAL BROWSER READY");
@@ -520,10 +532,29 @@ async function paidFlow(a, b) {
       {credits:74.3,frozen:0});
     console.log("Local EVA image queue, delivery/replay and streamed token settlement OK");
     const email = "localone@example.invalid";
-    await (await db()).prepare("UPDATE users SET disabled=1 WHERE email=?").bind(email).run();
+    async function status(action) {
+      const detail=(await (await request("/api/admin/users/"+uid,200,null,adminCookie)).json()).data
+      await adminPost({action,userId:uid,reason:"本地复核",requestId:crypto.randomUUID(),revision:detail.revision,confirmed:true})
+    }
+    const a2=(await request("/api/auth/login",200,{email,password})).headers.get("set-cookie").split(";")[0]
+    await status("user-disable")
+    await request("/api/credits",401,{code:"invalid"},a2)
+    await request("/api/credits",401,{code:"invalid"},a)
+    await request("/api/buy/orders/test/redeem",401,{},a)
+    await request("/api/image/generate",401,{prompt:"demo"},a)
+    await request("/api/eva-audio/generate",401,{prompt:"demo"},a)
+    await request(chatPath,401,prompt,a,chatKey)
+    const demo=form();demo.set("mode","demo");await request("/api/generate",401,demo,a)
+    assert.equal((await first("select count(*) n from sessions where user_id=?",uid)).n,0)
+    await request("/api/credits",400,{code:"invalid"},b)
     await request("/api/auth/login",401,{ email, password });
     await request("/api/eva-image/generate",401,image,a,imageKey);
     await request("/api/generate",401,form(),a,headers);
+    await status("user-enable")
+    await request("/api/credits",401,{code:"invalid"},a)
+    await request("/api/credits",401,{code:"invalid"},a2)
+    await request("/api/auth/login",200,{email,password})
+    assert.equal(posts,3);assert.equal(chatCalls,1)
     console.log("Disabled account cannot log in or replay a paid generation with a previous cookie");
     console.log(
       "interrupted initial queue batch -> scheduled recovered queued order, 3 total submissions; duplicate cost confirmation delta 40",

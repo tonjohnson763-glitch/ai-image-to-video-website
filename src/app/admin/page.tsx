@@ -1,4 +1,5 @@
 "use client";
+import {UserPanel,UserStats} from "./users";
 import { secureUUID, upgradeMessage } from "@/lib/generation-client";
 import { failure, readAdmin, type State } from "./state";
 import { OpsChangelogPanel, OpsTodosPanel } from "./ops-panel";
@@ -45,6 +46,8 @@ export default function AdminPage() {
     setState(next);
   }, []);
 
+  const [filters,setFilters]=useState<Record<string,string>>({});
+  const expired=useCallback(()=>{revision.current++;setFilters({});transition(failure(401,null))},[transition]);
   const load = useCallback(async () => {
     const id = ++revision.current;
     const next = await readAdmin(() => fetch("/api/admin", { cache: "no-store" }));
@@ -73,6 +76,7 @@ export default function AdminPage() {
   const post = (body: Row, password?: string) => fetch("/api/admin", {
     method: "POST",
     headers: { "content-type": "application/json", "x-keylife-admin": "write",
+      ...(String(body.action).startsWith("hot-")?{"x-keylife-admin-form":"hot"}:{}),
       ...(password ? { "x-admin-secret": password } : {}) },
     body: JSON.stringify(body),
   });
@@ -186,6 +190,7 @@ export default function AdminPage() {
         </p>
       )}
 
+      {tab === "概览" && <UserStats expired={expired} open={f=>{setFilters(f);setTab("用户")}}/>}
       {tab === "概览" && (
         <div className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
           <div className="rounded-xl bg-[#0E2A24] p-4">模式<br /><b>{o.label ?? (o.mode === "mock" ? "演示模式" : o.mode)}</b>{o.xpivotStatusLabel ? <><br />玄枢：{o.xpivotStatusLabel}</> : null}</div>
@@ -211,19 +216,7 @@ export default function AdminPage() {
       {tab === "待办" && <OpsTodosPanel />}
       {tab === "更新日志" && <OpsChangelogPanel />}
 
-      {tab === "用户" && (
-        <div className="mt-4">
-          {(data.users ?? []).map((u) => (
-            <div key={s(u.id)} className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-[#0E2A24] p-3 text-sm">
-              <span className="min-w-0 break-all sm:min-w-40">{s(u.email)}</span><span>积分 {s(u.credits)}</span>
-              <span className="text-[#6B8F81]">{s(u.created_at).slice(0, 10)} · {u.email_verified_at ? "已验证" : "未验证"}</span>
-              <button className="min-h-11 rounded bg-[#1E4439] px-3 py-2" onClick={() => { if (guard("调积分 +100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), userId: u.id, delta: 100 }); }}>+100</button>
-              <button className="min-h-11 rounded bg-[#1E4439] px-3 py-2" onClick={() => { if (guard("调积分 -100")) void act({ action: "credits-adjust", reason:window.prompt("填写调账原因"), userId: u.id, delta: -100 }); }}>-100</button>
-            </div>
-          ))}
-          {(data.users ?? []).length === 0 && <p className="text-[#9DBFAF]">暂无注册用户</p>}
-        </div>
-      )}
+      {tab === "用户" && <UserPanel expired={expired} initial={filters}/>}
 
       {tab === "购买订单" && (
         <div className="mt-4">

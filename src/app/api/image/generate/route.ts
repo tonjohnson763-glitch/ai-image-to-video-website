@@ -1,3 +1,4 @@
+import {touchActivity} from '@/lib/activity';
 import { privateApi } from "@/lib/private-api";
 import {demoIdentity,disabled} from "@/lib/ownership";
 // POST /api/image/generate：MJ V8.2 出图（第三方 BeatAPI 接口）。
@@ -21,6 +22,8 @@ const ASPECTS = ["9:16", "1:1", "16:9"];
 
 async function handlePOST(req: NextRequest) {
   try {
+    const user = await getCurrentUser(req).catch(() => null);
+    if(!user && /(?:^|;\s*)i2v-session=/.test(req.headers.get('cookie')??''))return Response.json({error:'请重新登录'},{status:401});
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const prompt = String(body.prompt ?? "").trim();
     const aspect = ASPECTS.includes(String(body.aspect_ratio)) ? String(body.aspect_ratio) : "9:16";
@@ -38,7 +41,7 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
-    const user = await getCurrentUser(req).catch(() => null);
+    if(user)await touchActivity(user.id);
 
     if(await disabled(user)) return NextResponse.json({error:"账号已禁用"},{status:403});
     // P0-01 (2026-12-28): the legacy BeatAPI MJ path never entered the
@@ -51,7 +54,7 @@ async function handlePOST(req: NextRequest) {
       prompt, aspect, speed, mode: "mock", status: "succeeded",
       images: demoImages(prompt, aspect), userId:identity.id,
     });
-    await saveImageTask(task);
+    if(await saveImageTask(task,true)===false)return NextResponse.json({error:"无法保存任务，请重新登录"},{status:403});
     const response=NextResponse.json(publicImageTask(task));
     if(identity.cookie) response.headers.append("Set-Cookie",identity.cookie);
     return response;

@@ -1,3 +1,4 @@
+import {touchActivity} from '@/lib/activity';
 import { privateApi } from "@/lib/private-api";
 import { disabled } from "@/lib/ownership";
 import type { NextRequest } from "next/server";
@@ -19,6 +20,7 @@ async function handlePOST(req: NextRequest, ctx: { params: Promise<{ id: string 
     () => ({ error: "兑换失败，请重试", status: 503 }) as const,
   );
   if ("error" in result) return Response.json({ error: result.error }, { status: result.status });
+  await touchActivity(user.id);
   return Response.json({ amount: result.amount, order: publicOrder(result.order) });
 }
 

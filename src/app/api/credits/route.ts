@@ -1,3 +1,4 @@
+import {touchActivity} from '@/lib/activity';
 import { privateApi } from "@/lib/private-api";
 import { disabled } from "@/lib/ownership";
 import type { NextRequest } from "next/server";
@@ -35,7 +36,7 @@ async function handlePOST(req: NextRequest) {
   const code = (await req.json().catch(() => null))?.code;
   if (typeof code === "string" && code.length <= 128 && code.trim()) {
     const result = await redeem(env.DB, user.id, code.trim());
-    if (result) return Response.json(result);
+    if (result) {await touchActivity(user.id);return Response.json(result);}
   }
   return Response.json({ error: "兑换码无效或已使用" }, { status: 400 });
 }

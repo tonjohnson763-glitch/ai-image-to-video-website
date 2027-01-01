@@ -1,0 +1,182 @@
+0d985f1082e14c378ef3e9e1c09f6e975d2a126b
+初始 git status --short 为空。生成本记录时仅本文件为未跟踪。
+0036_eva_audio.sql
+{"dev":"next dev","build":"next build","start":"next start","lint":"eslint","preview":"opennextjs-cloudflare build && opennextjs-cloudflare preview","deploy":"opennextjs-cloudflare build && opennextjs-cloudflare deploy","upload":"opennextjs-cloudflare build && opennextjs-cloudflare upload","cf-typegen":"wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts","test":"node --test tests/*.test.mjs","test:cloudflare":"node tests/cloudflare.mjs","test:upgrade":"node tests/upgrade.mjs","build:worker":"opennextjs-cloudflare build -c wrangler.local.json","test:default":"node tests/package.mjs --default","test:package":"node tests/package.mjs && node tests/package-xpivot-b2.mjs","check:migrations":"node scripts/check-migrations.mjs","test:b2-live":"node scripts/b2-live-test.mjs"}
+src/app/api/admin/changelog/route.ts
+src/app/api/admin/events/route.ts
+src/app/api/admin/notes/route.ts
+src/app/api/admin/ops-import/apply/route.ts
+src/app/api/admin/ops-import/preview/route.ts
+src/app/api/admin/route.ts
+src/app/api/admin/todos/[id]/checks/route.ts
+src/app/api/admin/todos/[id]/complete/route.ts
+src/app/api/admin/todos/[id]/lifecycle/route.ts
+src/app/api/admin/todos/[id]/milestones/route.ts
+src/app/api/admin/todos/[id]/route.ts
+src/app/api/admin/todos/[id]/transition/route.ts
+src/app/api/admin/todos/route.ts
+src/app/api/assistant/chat/route.ts
+src/app/api/auth/change-password/route.ts
+src/app/api/auth/config/route.ts
+src/app/api/auth/forgot-password/route.ts
+src/app/api/auth/login/route.ts
+src/app/api/auth/logout/route.ts
+src/app/api/auth/me/route.ts
+src/app/api/auth/register/route.ts
+src/app/api/auth/resend-verification/route.ts
+src/app/api/auth/reset-password/route.ts
+src/app/api/auth/verify-email/route.ts
+src/app/api/buy/orders/[id]/claim/route.ts
+src/app/api/buy/orders/[id]/redeem/route.ts
+src/app/api/buy/orders/[id]/route.ts
+src/app/api/buy/orders/route.ts
+src/app/api/canvas/projects/route.ts
+src/app/api/credits/route.ts
+src/app/api/eva-assistant/chat/route.ts
+src/app/api/eva-audio/generate/route.ts
+src/app/api/eva-audio/status/[id]/route.ts
+src/app/api/eva-image/generate/route.ts
+src/app/api/frame/[id]/route.ts
+src/app/api/generate/route.ts
+src/app/api/history/route.ts
+src/app/api/hot-prompts/route.ts
+src/app/api/image/download/[id]/route.ts
+src/app/api/image/generate/route.ts
+src/app/api/image/history/route.ts
+src/app/api/image/status/[id]/route.ts
+src/app/api/image/upscale/route.ts
+src/app/api/mode/route.ts
+src/app/api/models/stats/route.ts
+src/app/api/status/[id]/route.ts
+table generation_tasks id,prompt,duration,aspect,mode,model,status,progress,video_url,image_name,provider_task_id,error,created_at,updated_at,user_id
+index idx_tasks_created CREATE INDEX idx_tasks_created ON generation_tasks(created_at)
+table hot_prompts id,rank,title,category,prompt,tag,uses,model_id,duration,aspect,camera,enabled,created_at,author,source_url,poster_url,code
+table sqlite_sequence name,seq
+table users id,email,password_hash,salt,credits,created_at,email_verified_at,auth_version,frozen,disabled
+table sessions token_hash,user_id,expires_at,created_at,auth_version
+index idx_sessions_user CREATE INDEX idx_sessions_user ON sessions(user_id)
+index idx_tasks_user CREATE INDEX idx_tasks_user ON generation_tasks(user_id, created_at)
+table image_tasks id,prompt,aspect,speed,action,source_task_id,source_index,mode,status,provider_task_id,images_json,error,user_id,created_at,updated_at,eva_call_id,lease_until,lease_owner
+index idx_image_tasks_user CREATE INDEX idx_image_tasks_user ON image_tasks(user_id, created_at)
+index idx_image_tasks_created CREATE INDEX idx_image_tasks_created ON image_tasks(created_at)
+table moderation_logs id,category,entry,prompt_preview,prompt_length,created_at
+index idx_moderation_created CREATE INDEX idx_moderation_created ON moderation_logs(created_at)
+table hot_prompts_sync id,last_sync_at,total
+index idx_hot_prompts_code CREATE UNIQUE INDEX idx_hot_prompts_code ON hot_prompts(code)
+table auth_tokens id,user_id,purpose,token_hash,expires_at,used_at,created_at
+index idx_auth_tokens_user CREATE INDEX idx_auth_tokens_user ON auth_tokens(user_id, purpose, created_at)
+table auth_rate_limits key,fail_count,window_start,blocked_until,updated_at
+table mail_jobs id,to_email,purpose,subject,body_text,status,attempts,last_error,created_at,sent_at
+index idx_mail_jobs_to CREATE INDEX idx_mail_jobs_to ON mail_jobs(to_email, purpose, created_at)
+table redemption_codes id,code_hash,credits,used_by,used_at,created_at,tail,issue_reason,purchase_order_id,bound_user_id,status,voided_at,void_reason
+table redemption_limits user_id,minute,attempts
+table redemption_ip_limits ip_hash,minute,attempts
+table admin_audit request_id,action,user_id,job_id,amount,reason,actor,created
+trigger audit_lock
+trigger audit_keep
+trigger redemption_active
+table wan_health id,failures,paused,pause_version
+trigger pause_counter
+table wan_resumes request_id,version,reason
+trigger resume_review
+trigger issue_audit
+table wan_cleanup_cursor id,cursor
+table xpivot_health id,failures,paused,pause_version
+trigger xpivot_pause_counter
+table xpivot_resumes request_id,version,reason
+trigger xpivot_resume_review
+table xpivot25_round id,max_requests,consumed
+table model_prices model,resolution,duration,credits,legacy_reserve_fen,input_rate_fen,output_rate_fen,estimated_input_seconds,overhead_bps,price_version,provider,enabled,billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id
+view wan_quotes
+trigger version_price
+table wan_jobs id,user_id,request_key,fingerprint,resolution,duration,aspect,credits,input_rate_fen,output_rate_fen,input_seconds,estimated_input_seconds,output_seconds,actual_output_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,actual_cost_fen,cost_status,cost_mode,overhead_bps,price_version,created,day,state,provider_id,next_poll,asset_hash,asset_expiry,result_url,reason,manual_ref,cost_ref,cost_reason,recheck_ref,review_until,terminal_at,video_expires_at,input_removed_at,video_removed_at,cost_confirmed_at,review_host,copy_started_at,provider,model_id,billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id,cost_micro_yuan,prompt
+trigger copy_clock
+trigger cost_audit
+trigger cost_clock
+trigger cost_once
+trigger delivery_clock
+trigger health_failure
+trigger health_success
+trigger job_keep
+trigger provider_id_lock
+trigger recheck_audit
+trigger retry_copy_audit
+trigger transition
+trigger xpivot_health_failure
+trigger xpivot_health_success
+index input_expiry CREATE INDEX input_expiry ON wan_jobs(terminal_at) WHERE input_removed_at IS NULL
+index provider_task_unique CREATE UNIQUE INDEX provider_task_unique ON wan_jobs(provider,provider_id)
+ WHERE provider_id IS NOT NULL
+index video_expiry CREATE INDEX video_expiry ON wan_jobs(video_expires_at) WHERE video_removed_at IS NULL
+index wan_day CREATE INDEX wan_day ON wan_jobs(day)
+index wan_pending CREATE INDEX wan_pending ON wan_jobs(state,created)
+trigger lock_snapshot
+view wan_cost_check
+trigger block_negative_balance
+table credit_ledger id,user_id,ref,kind,amount,created,reason
+trigger immutable_update
+trigger immutable_delete
+index adjustment_once CREATE UNIQUE INDEX adjustment_once ON credit_ledger(ref) WHERE kind IN ('grant','remove')
+trigger adjustment_audit CREATE TRIGGER adjustment_audit AFTER INSERT ON credit_ledger WHEN NEW.kind IN ('grant','remove') BEGIN
+ INSERT INTO admin_audit(request_id,action,user_id,amount,reason)
+ VALUES(NEW.ref,NEW.kind,NEW.user_id,NEW.amount,NEW.reason);
+END
+view credit_check
+table eva_budget id,budget_fen,max_requests,consumed_fen,consumed_requests
+table eva_test_limits model_id,business,resolution,aspect,duration,max_requests,consumed_requests,budget_fen,consumed_fen,enabled
+table eva_business_budget business,budget_fen,max_requests,consumed_fen,consumed_requests
+table eva_calls id,user_id,business,model_id,idempotency_key,resolution,aspect,duration,credits,reserved_cost_fen,actual_cost_fen,cost_status,prompt_tokens,completion_tokens,total_tokens,state,created_at,updated_at,request_fingerprint,result_json,error,estimated_cost_micro,held_credits,billed_credits,image_keys,policy_version,revision,finish_reason,delivery_status,usage_status,first_error,last_error,resolution_code,review_started_at,next_review_at,review_deadline_at,upstream_task_id
+index image_tasks_eva_call CREATE UNIQUE INDEX image_tasks_eva_call ON image_tasks(eva_call_id) WHERE eva_call_id IS NOT NULL
+index eva_recovery CREATE INDEX eva_recovery ON eva_calls(state,updated_at)
+index image_recovery CREATE INDEX image_recovery ON image_tasks(mode,status,lease_until)
+trigger revoke_disabled CREATE TRIGGER revoke_disabled AFTER UPDATE OF disabled ON users
+ WHEN NEW.disabled=1 AND OLD.disabled=0 BEGIN
+ UPDATE users SET auth_version=auth_version+1 WHERE id=NEW.id;
+ DELETE FROM sessions WHERE user_id=NEW.id;
+END
+trigger eva_calls_reserve
+trigger eva_terminal
+trigger eva_finish
+trigger eva_legacy_refund
+trigger eva_image_failure
+trigger eva_image_success
+trigger eva_image_refund_intent
+table purchase_orders id,user_id,package_id,amount_fen,credits,payment_channel,transaction_hash,transaction_tail,status,code_id,request_id,created_at,paid_at,issued_at,redeemed_at,refunded_fen,remark
+index purchase_orders_txn_unique CREATE UNIQUE INDEX purchase_orders_txn_unique
+ ON purchase_orders(payment_channel,transaction_hash)
+ WHERE payment_channel IS NOT NULL AND transaction_hash IS NOT NULL
+index purchase_orders_code_unique CREATE UNIQUE INDEX purchase_orders_code_unique
+ ON purchase_orders(code_id) WHERE code_id IS NOT NULL
+index purchase_orders_user CREATE INDEX purchase_orders_user ON purchase_orders(user_id,created_at DESC)
+index purchase_orders_status CREATE INDEX purchase_orders_status ON purchase_orders(status,created_at DESC)
+index redemption_codes_order_unique CREATE UNIQUE INDEX redemption_codes_order_unique
+ ON redemption_codes(purchase_order_id) WHERE purchase_order_id IS NOT NULL
+trigger purchase_order_redeemed
+table canvas_projects id,user_id,name,data,version,created_at,updated_at
+index canvas_projects_user_updated CREATE INDEX canvas_projects_user_updated
+ ON canvas_projects(user_id,updated_at DESC)
+trigger adjust CREATE TRIGGER adjust AFTER INSERT ON credit_ledger WHEN NEW.kind IN ('grant','remove') BEGIN
+ UPDATE users SET credits=round(credits+CASE WHEN NEW.kind='grant' THEN NEW.amount ELSE -NEW.amount END,1)
+ WHERE id=NEW.user_id AND (NEW.kind='grant' OR round(credits*10)>=round(NEW.amount*10));
+ SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'balance') END;
+END
+trigger finish
+trigger redeem
+trigger reserve
+table ops_todos id,code,title,description,priority,status,blocked_reason,version,created_at,updated_at,completed_at,archived_at
+index idx_ops_todos_status CREATE INDEX idx_ops_todos_status ON ops_todos(status, priority, updated_at DESC)
+table ops_events id,todo_id,kind,detail,payload,actor,idempotency_key,created_at
+index idx_ops_events_todo CREATE INDEX idx_ops_events_todo ON ops_events(todo_id, created_at DESC)
+table ops_changelog id,todo_id,title,body,kind,supersedes_id,created_at
+index idx_ops_changelog_created CREATE INDEX idx_ops_changelog_created ON ops_changelog(created_at DESC)
+table ops_checks id,todo_id,site,kind,evidence,checked_at,created_by
+index idx_ops_checks_todo CREATE INDEX idx_ops_checks_todo ON ops_checks(todo_id, site)
+table ops_milestones id,todo_id,title,done_at,created_at
+index idx_ops_milestones_todo CREATE INDEX idx_ops_milestones_todo ON ops_milestones(todo_id, created_at)
+view ops_todos_readonly
+view ops_changelog_readonly
+trigger ops_todos_no_delete
+trigger ops_events_no_delete
+trigger ops_changelog_no_delete
+index idx_eva_calls_review CREATE INDEX idx_eva_calls_review ON eva_calls(business,policy_version,state,next_review_at)
+旧调账消费者 admin/page、paid.test，HK 代理沿用双域，SQLite 与 D1 不互通。主线同附件，需关闭旧捷径、补会话竞争和游客降级。

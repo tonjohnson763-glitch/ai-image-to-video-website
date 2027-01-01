@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readFileSync,readdirSync } from "node:fs";
 import { registerHooks } from "node:module";
 
 registerHooks({
@@ -307,9 +307,88 @@ test("redemption attempt throttle", async (t) => {
   env.DB.prepare("UPDATE redemption_limits SET attempts=10,minute=unixepoch()/60").bind().run();
   assert.equal((await request()).status, 429);
 });
+const target = "10000000-0000-4000-8000-000000000001";
+async function userFixture(t) {
+  const db = new DatabaseSync(":memory:");
+  for (const file of readdirSync("migrations")
+    .filter((x) => x.endsWith(".sql"))
+    .sort())
+    db.exec(readFileSync("migrations/" + file, "utf8"));
+  db.prepare(
+    "INSERT INTO users(id,email,password_hash,salt,created_at,email_verified_at) VALUES(?, 'account@example.invalid','','',datetime('now'),'yes')",
+  ).run(target);
+  db.prepare(
+    "INSERT INTO credit_ledger(user_id,ref,kind,amount,reason) VALUES(?,'initial','grant',500,'seed')",
+  ).run(target);
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              run: () => db.prepare(sql).run(...args),
+              first: async () => db.prepare(sql).get(...args),
+              all: async () => ({ results: db.prepare(sql).all(...args) }),
+            };
+          },
+        };
+      },
+      async batch(ss) {
+        db.exec("begin");
+        try {
+          const rows = ss.map((s) => s.run());
+          db.exec("commit");
+          return rows;
+        } catch (e) {
+          db.exec("rollback");
+          throw e;
+        }
+      },
+    },
+  };
+  globalThis.fixture = env;
+  process.env.ADMIN_SECRET = crypto.randomUUID();
+  process.env.ADMIN_USERS_MODE = "write";
+  t.after(() => {
+    db.close();
+    delete process.env.ADMIN_USERS_MODE;
+    delete process.env.ADMIN_SECRET;
+  });
+  const { digest } = await import("../src/lib/admin-session.ts");
+  const token = "a".repeat(64),
+    key = digest(token);
+  db.prepare(
+    "insert into sessions(token_hash,user_id,expires_at,created_at) values(?,'admin:console','2099-01-01','')",
+  ).run(key);
+  const { queryUsers } = await import("../src/lib/admin-user-read.ts");
+  const query = (path, body = {}) => queryUsers(env.DB, path, body);
+  const intent = async (delta, action = "credits-adjust") => {
+    const { revision, availableT, frozenT } = await query([target]);
+    return {
+      action,
+      userId: target,
+      confirmed: true,
+      revision,
+      requestId: crypto.randomUUID(),
+      reason: "工单核查",
+      ...(action === "credits-adjust"
+        ? { delta, expectedAvailableT: availableT, expectedFrozenT: frozenT }
+        : {}),
+    };
+  };
+  return {
+    env,
+    db,
+    intent,
+    query,
+    key,
+    cookie: "__Host-keylife-admin=" + token,
+    balances: () => Object.values(db.prepare("select credits,frozen from users where id=?").get(target)),
+  };
+}
 test("admin issuance, redemption and idempotent adjustment", async (t) => {
   const { adminAction } = await import("../src/lib/admin.ts");
-  const { env, balances } = setup(t);
+  const { env, balances,intent,key } = await userFixture(t);
   globalThis.fixture = env;
   const { code } = await adminAction({
     action: "code-create",
@@ -317,16 +396,16 @@ test("admin issuance, redemption and idempotent adjustment", async (t) => {
     reason: "test issue",
     credits: 75,
   });
-  await redeem(env.DB, "a", code);
+  await redeem(env.DB, target, code);
   const adjust = {
     action: "credits-adjust",
     reason: "reviewed",
-    userId: "a",
+    ...await intent(-100),
     requestId: crypto.randomUUID(),
     delta: -100,
   };
-  await adminAction(adjust);
-  await adminAction(adjust);
+  assert.ok((await adminAction(adjust,key)).ok);
+  assert.ok((await adminAction(adjust,key)).ok);
   assert.deepEqual(balances(), [475, 0]);
 });
 test("R2 failure keeps hold until successful retry", async (t) => {
@@ -693,20 +772,20 @@ test("five per account, fifteen per IP, and digest plus tail", async (t) => {
   }
 });
 test("admin reason required, immutable journal and admin access control", async (t) => {
-  const { env, db, balances } = setup(t);
+  const { env, db, balances,intent,key } = await userFixture(t);
   globalThis.fixture = env;
   const { checkAdmin } = await import("../src/lib/admin.ts");
-  process.env.ADMIN_SECRET = "mock-admin";
+
   assert.equal(checkAdmin(new Request("https://local.invalid")), false);
   assert.equal(
-    checkAdmin(new Request("https://local.invalid", { headers: { "x-admin-secret": "mock-admin" } })),
+    checkAdmin(new Request("https://local.invalid", { headers: { "x-admin-secret": process.env.ADMIN_SECRET } })),
     true,
   );
-  const change = { action: "credits-adjust", userId: "a", requestId: crypto.randomUUID(), delta: 30 };
-  assert.equal((await adminAction(change)).ok, false);
+  const change = {...await intent(30),reason:""};
+  assert.equal((await adminAction(change,key)).ok, false);
   assert.deepEqual(balances(), [500, 0]);
-  assert.ok((await adminAction({ ...change, reason: "correction" })).ok);
-  assert.equal((await adminAction({ ...change, reason: "correction", delta: -30 })).ok, false);
+  assert.ok((await adminAction({ ...change, reason: "correction" },key)).ok);
+  assert.equal((await adminAction({ ...change, reason: "correction", delta: -30 },key)).ok, false);
   assert.deepEqual(balances(), [530, 0]);
   reconcile(db);
 });
@@ -1028,9 +1107,9 @@ test("orphan sweep skips fresh, unrelated and referenced inputs", async (t) => {
 // Admin route + client state contract. Only this process's ephemeral database is used.
 const adminRoute = await import("../src/app/api/admin/route.ts");
 const {readAdmin} = await import("../src/app/admin/state.ts");
-const adminRequest = (cookie="",action="",password="",extra={}) => new Request("https://local.invalid/api/admin",{
+const adminRequest = (cookie="",action="",password="",extra={}) => new Request("https://keylife.cyou/api/admin",{
  method:action?"POST":"GET",
- headers:{cookie,origin:"https://local.invalid","x-keylife-admin":"write","content-type":"application/json","x-admin-secret":password},
+ headers:{cookie,origin:"https://keylife.cyou","x-keylife-admin":"write","content-type":"application/json","x-admin-secret":password},
  body:action?JSON.stringify({action,...extra}):undefined
 });
 function consoleFixture(t){
@@ -2091,4 +2170,628 @@ test("deleted AC routes absent, no paused routes before creating jobs or holds",
     assert.deepEqual(balances(), [500, 0]);
     assert.equal(db.prepare("SELECT count(*) n FROM wan_jobs").get().n, 0);
   }
+});
+
+test("A30 synthetic indexed user search", { skip: !process.env.ADMIN_PERF, timeout: 340000 }, async (t) => {
+  const { db, query, env } = await userFixture(t);
+  db.exec(`with recursive n(i) as (values(1) union all select i+1 from n where i<9999)
+ insert into users(id,email,password_hash,salt,created_at) select printf('user-%05d',i),printf('m%05d@example.invalid',i),'','',datetime('now') from n;
+ with recursive n(i) as (values(1) union all select i+1 from n where i<100000)
+ insert into generation_tasks(id,user_id,prompt,duration,aspect,mode,status,created_at,updated_at)
+ select i,printf('user-%05d',1+i%9999),'',5,'1:1','real','completed',datetime('now'),datetime('now') from n;analyze;`);
+  const prepare = env.DB.prepare;
+  let count = 0;
+  env.DB.prepare = (sql) => ({
+    bind(...args) {
+      if (count++ < 3)
+        console.log(
+          db
+            .prepare("explain query plan " + sql)
+            .all(...args)
+            .map((x) => x.detail),
+        );
+      return prepare(sql).bind(...args);
+    },
+  });
+  for (let i = 0; i <= 5; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 60000));
+    const start = performance.now(),
+      page = await query(["search"]);
+    assert.equal(page.items.length, 20);
+    console.log(
+      i,
+      count,
+      performance.now() - start,
+      page.items.reduce((n, r) => n + r.generatedCount, 0),
+    );
+  }
+});
+
+const usersRoute = await import("../src/app/api/admin/users/[...path]/route.ts");
+function usersRequest(cookie, path, body, extra = {}) {
+  const method = body ? "POST" : "GET";
+  const req = new Request("https://keylife.cyou/api/admin/users/" + path, {
+    method,
+    body: body ? JSON.stringify(body) : undefined,
+    headers: {
+      cookie,
+      host: "keylife.cyou",
+      origin: "https://hk.keylife.cyou",
+      "content-type": "application/json",
+      "x-keylife-admin": "write",
+      ...extra,
+    },
+  });
+  return usersRoute[method](req, { params: Promise.resolve({ path: path.split("?")[0].split("/") }) });
+}
+test("A01 A03 A04 A06 A07 API guard, modes, protocol and no-store", async (t) => {
+  const { cookie, db, intent, balances } = await userFixture(t);
+  const body = await intent("0.1");
+  const call = (c, b = body) => adminRoute.POST(adminRequest(c, b.action, "", b));
+  db.exec(
+    "insert into sessions(token_hash,user_id,expires_at,created_at) values('ordinary','user','2099','')",
+  );
+  const { digest } = await import("../src/lib/admin-session.ts");
+  db.prepare(
+    "insert into sessions(token_hash,user_id,expires_at,created_at) values(?,'admin:console','2000','')",
+  ).run(digest("b".repeat(64)));
+  const invalid = [
+    "",
+    "i2v-session=ordinary",
+    cookie.replace(/a{64}/, "b".repeat(64)),
+    cookie.replace(/a{64}/, "c".repeat(64)),
+  ];
+  for (const c of invalid) {
+    for (const path of [
+      "overview",
+      "search",
+      target,
+      ...["tasks", "ledger", "audit", "redemptions"].map((k) => target + "/" + k),
+    ]) {
+      const res = await usersRequest(c, path, path === "search" ? {} : undefined);
+      assert.equal(res.status, 401);
+      assert.match(res.headers.get("cache-control"), /no-store/);
+    }
+    for (const action of ["credits-adjust", "user-disable", "user-enable", "sessions-reset"])
+      assert.equal((await call(c, { ...body, action })).status, 401);
+  }
+  for (const headers of [
+    { origin: "" },
+    { origin: "https://evil.invalid" },
+    { host: "evil.invalid", origin: "https://evil.invalid" },
+    { "sec-fetch-site": "cross-site" },
+    { "x-keylife-admin": "" },
+    { "content-type": "text/plain" },
+  ])
+    assert.equal((await usersRequest(cookie, "search", {}, headers)).status, 403);
+  for (const b of [
+    { limit: 51 },
+    { limit: 0 },
+    { from: "2026-02-29" },
+    { actor: "admin" },
+    { cursor: "bogus" },
+    { sort: "__proto__" },
+  ])
+    assert.equal((await usersRequest(cookie, "search", b)).status, 400);
+  assert.equal((await usersRequest(cookie, "search", { q: "测".repeat(6000) })).status, 413);
+  for (const q of ["_%", "\\_", "' or 1=1", "<script>"])
+    assert.deepEqual((await (await usersRequest(cookie, "search", { q })).json()).data.items, []);
+  for (const m of ["off", "read", "write"]) {
+    process.env.ADMIN_USERS_MODE = m;
+    assert.equal((await usersRequest(cookie, "search", {})).status, m === "off" ? 404 : 200);
+    for (const action of ["credits-adjust", "user-disable", "user-enable", "sessions-reset"]) {
+      const result = await call(cookie, { ...body, action, actor: "fake" });
+      assert.equal(result.status, m === "write" ? 400 : 403);
+    }
+  }
+  assert.deepEqual(balances(), [500, 0]);
+  assert.equal((await call(cookie)).status, 200);
+  assert.deepEqual(balances(), [500.1, 0]);
+});
+test("A08 A09 A10 A11 exact, prefix, 125 tied rows, signed cursors and day crossing", async (t) => {
+  const { db, query } = await userFixture(t);
+  for (let i = 0; i < 124; i++)
+    db.prepare(
+      "insert into users(id,email,password_hash,salt,created_at,disabled,email_verified_at,last_seen_at) values(?,?,'','','2025-01-01',?,?,?)",
+    ).run(
+      crypto.randomUUID(),
+      "m" + i + "@example.invalid",
+      i % 2,
+      i % 4 < 2 ? "yes" : null,
+      i % 3 ? null : 1,
+    );
+  assert.equal((await query(["search"], { q: " ACCOUNT@Example.invalid " })).items[0].id, target);
+  assert.equal((await query(["search"], { q: "m12", match: "emailPrefix" })).items.length, 5);
+  assert.equal((await query(["search"], { verified: "no", enabled: "no", limit: 50 })).items.length, 31);
+  for (const sort of ["createdAt", "credits", "lastSeenAt"])
+    for (const dir of ["asc", "desc"])
+      for (const limit of [20, 50]) {
+        const ids = [];
+        let cursor;
+        do {
+          const data = await query(["search"], { sort, dir, limit, ...(cursor ? { cursor } : {}) });
+          ids.push(...data.items.map((r) => r.id));
+          if (!cursor)
+            await assert.rejects(query(["search"], { cursor: data.nextCursor, sort, dir, limit, q: "xx" }));
+          cursor = data.nextCursor;
+        } while (cursor);
+        assert.equal(new Set(ids).size, 125);
+        assert.equal(ids.length, 125);
+      }
+  const { touchActivity } = await import("../src/lib/activity.ts");
+  const day = Math.floor(Date.now() / 86400000) * 86400 + 57600;
+  const last = () => db.prepare("select last_seen_at from users where id=?").get(target).last_seen_at;
+  await touchActivity(target, day - 10);
+  await touchActivity(target, day - 1);
+  assert.equal(last(), day - 10);
+  await touchActivity(target, day);
+  assert.equal(last(), day);
+  await query([target]);
+  assert.equal(last(), day);
+});
+test("A05 A12 A13 A14 A15 A16 isolated facts, privacy and partial settlement", async (t) => {
+  const { db, query } = await userFixture(t);
+  const day = Math.floor((Date.now() / 1000 + 28800) / 86400) * 86400 - 28800;
+  const secret = "private@example.invalid?token=hidden";
+  for (const [id, owner, mode, at, state] of [
+    ["today", target, "real", day, "failed"],
+    ["before", target, "real", day - 1, "failed"],
+    ["mock", target, "mock", day, "failed"],
+    ["guest", "guest:1", "real", day, "failed"],
+  ])
+    db.prepare(
+      "insert into generation_tasks(id,user_id,mode,prompt,error,created_at,updated_at,status,duration,aspect) values(?,?,?,?,?,datetime(?,'unixepoch'),' ',?,1,'')",
+    ).run(id, owner, mode, secret, secret, at, state);
+  // Historical fixtures, separate from the live reserve/settlement tests.
+  db.exec("drop trigger eva_calls_reserve");
+  for (const [id, type, state] of [
+    ["photo", "image", "succeeded"],
+    ["orphan", "image", "held"],
+    ["chat", "llm", "delivery_pending"],
+    ["sound", "audio", "refund_pending"],
+  ])
+    db.prepare(
+      "insert into eva_calls(id,user_id,business,model_id,idempotency_key,credits,reserved_cost_fen,state,created_at) values(?,?,?,'eva-test',?,3,0,?,datetime('now'))",
+    ).run(id, target, type, id, state);
+  for (const [id, ref] of [
+    ["legacy", null],
+    ["mirror", "photo"],
+    ["bad", "missing"],
+  ])
+    db.prepare(
+      "insert into image_tasks(id,user_id,mode,eva_call_id,created_at,updated_at) values(?,?,'real',?,datetime('now'),datetime('now'))",
+    ).run(id, target, ref);
+  for (const [kind, amount] of [
+    ["hold", 3],
+    ["settle", 1.2],
+    ["refund", 1.8],
+  ])
+    db.prepare("insert into credit_ledger(user_id,ref,kind,amount,reason) values(?,'photo',?,?,?)").run(
+      target,
+      kind,
+      amount,
+      secret,
+    );
+  const o = await query(["overview"]);
+  assert.deepEqual(
+    [o.totalUsers, o.newToday, o.activeToday, o.generatedToday, o.failedToday, o.frozenTotalT],
+    [1, 1, 0, 6, 1, 0],
+  );
+  const profile = await query([target]);
+  assert.equal(profile.generatedCount, 7);
+  assert.equal(profile.failedCount, 2);
+  const tasks = await query([target, "tasks"]);
+  const photo = tasks.items.find((x) => x.displayId === "photo");
+  assert.deepEqual([photo.heldT, photo.billedT, photo.refundedT], [30, 12, 18]);
+  assert.equal(tasks.items.filter((x) => x.status === "review").length, 2);
+  assert.equal(tasks.items.find((x) => x.displayId === "bad").failureLabel, "关联异常");
+  assert.equal(tasks.items.length, 8);
+  for (const k of ["tasks", "ledger", "redemptions", "audit"])
+    assert.ok(!JSON.stringify(await query([target, k])).includes(secret));
+  assert.equal((await query([target, "ledger"], { kind: "settle" })).items[0].availableDeltaT, 0);
+});
+test("A17 A19 A21 A22 A23 A24 A25 A26 A27 atomic writes, rollback, immutable receipts", async (t) => {
+  const { db, intent, key, query, balances, env } = await userFixture(t);
+  const write = (b) => adminAction(b, key);
+  for (const v of [0, "0.01", "1e2", "-0", " 1", true, "01", "Infinity"])
+    assert.equal((await write(await intent(v))).status, 422);
+  for (const reason of [" ", "a".repeat(501), "a\nb"])
+    assert.equal((await write({ ...(await intent("1")), reason })).status, 422);
+  const one = await intent("-408.2"),
+    other = await intent("-408.2");
+  const replies = await Promise.all(Array.from({ length: 10 }, () => write(one)));
+  assert.ok(replies.every((r) => r.ok));
+  assert.equal(replies.filter((r) => !r.data.replayed).length, 1);
+  for (const b of [
+    other,
+    { ...one, reason: "changed" },
+    { ...one, delta: "408.2" },
+    { ...one, userId: crypto.randomUUID() },
+  ])
+    assert.equal((await write(b)).status, 409);
+  for (const n of ["-86.4", "-5.4"]) assert.ok((await write(await intent(n))).ok);
+  assert.deepEqual(balances(), [0, 0]);
+  assert.equal((await write(await intent("-0.1"))).status, 409);
+  assert.equal((await write(one)).data.afterT, 918);
+  for (const table of ["admin_audit", "admin_user_receipts"]) {
+    assert.throws(() => db.exec("delete from " + table), /immutable/);
+    assert.throws(() => db.exec("update " + table + " set request_id='oops'"), /immutable/);
+  }
+  db.prepare(
+    "insert into sessions(token_hash,user_id,expires_at,created_at) values('A',?,'2099',''),('B','other','2099','')",
+  ).run(target);
+  for (const [i, a] of ["user-disable", "user-enable", "sessions-reset"].entries()) {
+    const b = await intent(null, a);
+    assert.ok((await write(b)).ok);
+    assert.ok((await write(b)).data.replayed);
+    assert.equal(db.prepare("select auth_version from users").get().auth_version, i + 2);
+    assert.deepEqual(
+      db
+        .prepare("select token_hash from sessions where user_id!='admin:console'")
+        .all()
+        .map((r) => r.token_hash),
+      ["B"],
+    );
+  }
+  const b = await intent("0.1");
+  for (const table of ["credit_ledger", "admin_audit", "admin_user_receipts"]) {
+    db.exec("create trigger inject before insert on " + table + " begin select raise(abort,'fail');end");
+    assert.equal((await write(b)).status, 503);
+    assert.deepEqual(balances(), [0, 0]);
+    assert.equal((await query([target, "audit"], { requestId: b.requestId })).items.length, 0);
+    db.exec("drop trigger inject");
+  }
+  const batch = env.DB.batch;
+  delete env.DB.batch;
+  assert.equal((await write(b)).status, 503);
+  env.DB.batch = batch;
+  db.exec("drop trigger adjust");
+  assert.equal((await write(b)).status, 503);
+});
+
+test("A31 0036 upgrade preserves history and balances, incomplete database refuses writes", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const files = readdirSync("migrations")
+    .filter((n) => n.endsWith(".sql"))
+    .sort();
+  const migrate = () => {
+    for (const f of files) {
+      if (db.prepare("select 1 from d1_migrations where name=?").get(f)) continue;
+      db.exec(readFileSync("migrations/" + f, "utf8"));
+      db.prepare("insert into d1_migrations(name) values(?)").run(f);
+    }
+  };
+  db.exec("create table d1_migrations(name text primary key)");
+  const latest = files.pop();
+  assert.equal(latest, "0037_admin_users.sql");
+  migrate();
+  db.exec(
+    "insert into users(id,email,password_hash,salt,created_at) values('old','old@example.invalid','','','2025-01-01');insert into credit_ledger(user_id,ref,kind,amount,reason) values('old','seed','grant',91.8,'seed')",
+  );
+  const snapshot = () =>
+    db
+      .prepare(
+        "select id,credits,frozen,ledger_available,ledger_frozen,(select count(*) from credit_ledger) n,(select count(*) from admin_audit) audits from credit_check",
+      )
+      .all();
+  const before = snapshot();
+  files.push(latest);
+  migrate();
+  migrate();
+  assert.deepEqual(snapshot(), before);
+  assert.deepEqual(db.prepare("pragma foreign_key_check").all(), []);
+  assert.equal(db.prepare("select last_seen_at from users").get().last_seen_at, null);
+  assert.equal(db.prepare("select count(*) n from d1_migrations").get().n, 37);
+  const fx = await userFixture(t);
+  const body = await fx.intent("1");
+  fx.db.exec("drop index users_activity_page;alter table users drop column last_seen_at");
+  assert.equal((await adminAction(body, fx.key)).status, 503);
+  assert.deepEqual(fx.balances(), [500, 0]);
+});
+
+test("A06 A10 A23 A25 scope, insertion barrier and concurrent freeze", async (t) => {
+  const { query, db, intent, key, balances } = await userFixture(t);
+  const other = crypto.randomUUID();
+  const insert = (id) =>
+    db
+      .prepare("insert into users(id,email,password_hash,salt,created_at) values(?,?,'','','2025-01-01')")
+      .run(id, id + "@example.invalid");
+  insert(other);
+  const first = await query(["search"], { limit: 1 });
+  insert(crypto.randomUUID());
+  const second = await query(["search"], { limit: 1, cursor: first.nextCursor });
+  assert.equal(second.hasMore, false);
+  assert.equal(second.items[0].id, other);
+  assert.ok((await adminAction(await intent("-490"), key)).ok);
+  const cursor = (await query([target, "ledger"], { limit: "1" })).nextCursor;
+  await assert.rejects(query([other, "ledger"], { limit: "1", cursor }));
+  assert.equal((await query([other, "ledger"], { ref: "initial" })).items.length, 0);
+  const [a, b] = await Promise.all([intent("-8"), intent("-8")]);
+  const pair = await Promise.all([adminAction(a, key), adminAction(b, key)]);
+  assert.deepEqual(pair.map((x) => x.status).sort(), [200, 409]);
+  const old = await intent("-1");
+  db.prepare("update users set frozen=10,credits=2 where id=?").run(target);
+  assert.equal((await adminAction(old, key)).status, 409);
+  assert.equal((await adminAction(await intent("-2.1"), key)).code, "INSUFFICIENT_AVAILABLE");
+  assert.deepEqual(balances(), [2, 10]);
+});
+
+test("A16 ordinary and bound redemptions exclude unused or void codes and expose only the tail", async (t) => {
+  const { db, query } = await userFixture(t);
+  for (const ref of ["ordinary", "bound", "unused", "void"])
+    db.prepare(
+      "insert into redemption_codes(id,code_hash,tail,credits,created_at,status) values(?,?,?,75,datetime('now'),?)",
+    ).run(ref, "private-" + ref, "private-ABCD", ref === "void" ? "void" : "active");
+  db.prepare(
+    "insert into purchase_orders(id,user_id,package_id,amount_fen,credits,status,code_id,request_id,remark) values('example',?,'pack',1,75,'issued','bound','req','private-remark')",
+  ).run(target);
+  db.prepare(
+    "update redemption_codes set bound_user_id=?,purchase_order_id='example' where id='bound'",
+  ).run(target);
+  db.prepare(
+    "update redemption_codes set used_by=?,used_at=datetime('now') where id in ('ordinary','bound')",
+  ).run(target);
+  const { items } = await query([target, "redemptions"]);
+  assert.equal(items.length, 2);
+  assert.ok(items.every((r) => r.tail === "ABCD" && r.creditsT === 750 && r.reconciled));
+  assert.equal(items.find((r) => r.source === "订单").orderStatus, "redeemed");
+  assert.equal((await query([target, "ledger"], { kind: "redeem" })).items.length, 2);
+  assert.ok(!JSON.stringify(items).includes("private-"));
+  reconcile(db);
+});
+test("A15 legacy debit and full/partial refunds are not counted twice", async (t) => {
+  const { db, query } = await userFixture(t);
+  for (const id of ["old", "full"]) {
+    db.prepare(
+      "insert into image_tasks(id,user_id,mode,status,created_at,updated_at) values(?,?,'real','failed',datetime('now'),datetime('now'))",
+    ).run(id, target);
+  }
+  for (const [ref, kind] of [
+    ["old", "remove"],
+    ["old-refund", "grant"],
+    ["full", "hold"],
+    ["full", "refund"],
+  ])
+    db.prepare("insert into credit_ledger(user_id,ref,kind,amount,reason) values(?,?,?,3,'legacy')").run(
+      target,
+      ref,
+      kind,
+    );
+  const { items } = await query([target, "tasks"]);
+  assert.equal(items.length, 2);
+  assert.ok(items.every((x) => x.billedT === 0 && x.refundedT === 30));
+});
+test("A01 session expiry and logout prevent all reads and writes; rate counters are durable", async (t) => {
+  const { db, cookie, intent } = await userFixture(t);
+  const change = await intent(1);
+  for (let i = 0; i < 60; i++) assert.equal((await usersRequest(cookie, target)).status, 200);
+  const limited = await usersRequest(cookie, target);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("retry-after"), "60");
+  for (const action of ["logout", "expired"]) {
+    if (action === "logout")
+      assert.equal((await adminRoute.POST(adminRequest(cookie, "logout"))).status, 200);
+    else {
+      const { digest } = await import("../src/lib/admin-session.ts");
+      db.prepare(
+        "insert into sessions(token_hash,user_id,expires_at,created_at) values(?,'admin:console','2000','')",
+      ).run(digest("a".repeat(64)));
+    }
+    for (const path of [
+      "overview",
+      "search",
+      target,
+      ...["tasks", "ledger", "audit", "redemptions"].map((k) => target + "/" + k),
+    ])
+      assert.equal((await usersRequest(cookie, path, path === "search" ? {} : undefined)).status, 401);
+    for (const a of ["credits-adjust", "user-disable", "user-enable", "sessions-reset"])
+      assert.equal(
+        (await adminRoute.POST(adminRequest(cookie, a, "", { ...change, action: a }))).status,
+        401,
+      );
+  }
+});
+
+test("A30 D1 row counts for 10k users and 100k jobs", async (t) => {
+  const { db } = await userFixture(t);
+  const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      workers: [
+        {
+          modules: true,
+          compatibilityDate: "2026-12-11",
+          script: "export default {fetch(){return new Response('local')}}",
+          d1Databases: ["DB"],
+        },
+      ],
+    }),
+  );
+  t.after(() => mf.dispose());
+  const d1 = await mf.getD1Database("DB");
+  // Copy only the schema used by this read-only benchmark, no user rows.
+  const ddl = db
+    .prepare(
+      "select sql from sqlite_master where type in ('table','index') and sql is not null and tbl_name in ('users','wan_jobs','eva_calls','image_tasks','generation_tasks') order by type desc",
+    )
+    .all();
+  await d1.batch(ddl.map((r) => d1.prepare(r.sql)));
+  await d1
+    .prepare(
+      `with recursive n(i) as (values(1) union all select i+1 from n where i<10000)
+ insert into users(id,email,password_hash,salt,created_at) select printf('u%05d',i),printf('m%05d@example.invalid',i),'','',datetime('now') from n`,
+    )
+    .run();
+  await d1
+    .prepare(
+      `with recursive n(i) as (values(1) union all select i+1 from n where i<100000)
+ insert into generation_tasks(id,user_id,prompt,duration,aspect,mode,status,created_at,updated_at)
+ select i,printf('u%05d',1+i%10000),'',5,'1:1','real','completed',datetime('now'),datetime('now') from n`,
+    )
+    .run();
+  const reads = [];
+  const adapter = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async all() {
+              const r = await d1
+                .prepare(sql)
+                .bind(...args)
+                .all();
+              reads.push(r.meta.rows_read);
+              return r;
+            },
+          };
+        },
+      };
+    },
+  };
+  const { queryUsers } = await import("../src/lib/admin-user-read.ts");
+  const page = await queryUsers(adapter, ["search"], {});
+  console.log("A30 D1 rows_read", reads);
+  assert.equal(page.items.length, 20);
+  assert.equal(
+    page.items.reduce((n, r) => n + r.generatedCount, 0),
+    200,
+  );
+  assert.equal(reads.length, 3);
+  assert.ok(reads.reduce((a, b) => a + b, 0) < 10000);
+});
+test("A05 private legacy and new projections, no-store errors and rejection of sensitive reasons", async (t) => {
+  const { cookie, env, db, intent, key } = await userFixture(t);
+  const prepare = env.DB.prepare;
+  env.DB.prepare = (sql) => ({
+    ...prepare(sql).bind(),
+    bind: (...args) => ({
+      ...prepare(sql).bind(...args),
+      run: async () =>
+        prepare(sql)
+          .bind(...args)
+          .run(),
+    }),
+  });
+  const sensitive = "secret@example.invalid https://example.invalid/?token=veryprivate";
+  db.prepare(
+    "insert into generation_tasks(id,user_id,prompt,error,duration,aspect,mode,status,created_at,updated_at) values('sample',?,?,?,1,'1:1','mock','failed',datetime('now'),datetime('now'))",
+  ).run(target, sensitive, sensitive);
+  db.prepare(
+    "insert into image_tasks(id,user_id,prompt,error,created_at,updated_at) values('image',?,'短文',?,datetime('now'),datetime('now'))",
+  ).run(target, sensitive);
+  db.prepare(
+    "insert into purchase_orders(id,user_id,package_id,amount_fen,credits,request_id,remark) values('example',?,'pack',1,75,'req',?)",
+  ).run(target, sensitive);
+  db.prepare(
+    "insert into credit_ledger(user_id,ref,kind,amount,reason) values(?,'legacy','grant',1,?)",
+  ).run(target, sensitive);
+  const old = await adminRoute.GET(adminRequest(cookie));
+  assert.equal(old.status, 200);
+  const value = await old.clone().json();
+  assert.equal(value.tasks.length, 1);
+  assert.equal(value.imageTasks.length, 1);
+  assert.equal(value.purchaseOrders.length, 1);
+  for (const res of [
+    old,
+    await usersRequest(cookie, target + "/tasks?includeDemo=true"),
+    await usersRequest(cookie, target + "/ledger"),
+    await usersRequest(cookie, target + "/audit"),
+    await usersRequest(cookie, "search", {}),
+    await usersRequest(cookie, "search", { q: "x" }),
+  ]) {
+    assert.match(res.headers.get("cache-control"), /no-store/);
+    assert.equal(res.headers.get("cdn-cache-control"), "no-store");
+    assert.doesNotMatch(
+      await res.text(),
+      /secret@example|veryprivate|短文|account@example|password_hash|token_hash|input_digest|result_json/,
+    );
+  }
+  for (const reason of [sensitive, "bearer example", "token=veryprivate"])
+    assert.equal((await adminAction({ ...(await intent(1)), reason }, key)).status, 422);
+});
+
+test("A12 A13 A14 day aggregate, wan paging, image mismatched owner", async (t) => {
+  const { db, query } = await userFixture(t);
+  const other = crypto.randomUUID();
+  db.prepare(
+    "insert into users(id,email,password_hash,salt,created_at,last_seen_at,disabled,frozen) values(?,'second@example.invalid','','','2020-01-01',unixepoch(),1,2.3)",
+  ).run(other);
+  // Import pre-existing history independently from the admission tests.
+  db.exec("drop trigger reserve;drop trigger eva_calls_reserve");
+  db.prepare(
+    "insert into wan_jobs(id,user_id,request_key,fingerprint,resolution,duration,credits,reserved_cost_fen,price_version,state) values('wan',?,'one','hash','480P',5,1,1,1,'unknown')",
+  ).run(target);
+  db.prepare(
+    "insert into eva_calls(id,user_id,business,model_id,idempotency_key,credits,reserved_cost_fen,state,created_at) values('other',?,'image','eva-test','key',3,0,'failed_refunded',datetime('now'))",
+  ).run(other);
+  db.prepare(
+    "insert into image_tasks(id,user_id,mode,eva_call_id,created_at,updated_at) values('mismatch',?,'real','other',datetime('now'),datetime('now'))",
+  ).run(target);
+  const o = await query(["overview"]);
+  assert.deepEqual(
+    [o.totalUsers, o.newToday, o.activeToday, o.generatedToday, o.failedToday, o.frozenTotalT],
+    [2, 1, 1, 2, 1, 23],
+  );
+  const p = await query([target, "tasks"], { limit: "1" });
+  const q = await query([target, "tasks"], { limit: "1", cursor: p.nextCursor });
+  const all = [...p.items, ...q.items];
+  assert.equal(all.length, 2);
+  assert.equal(all.find((r) => r.business === "video").status, "review");
+  assert.equal(all.find((r) => r.business === "image").failureLabel, "关联异常");
+  assert.equal((await query([target])).generatedCount, 1);
+  assert.equal((await query([other])).generatedCount, 1);
+  assert.equal((await query([target, "tasks"], { business: "video", status: "review" })).items.length, 1);
+});
+test("A24 A26 two origins one intent, account audit failure restores sessions", async (t) => {
+  const { db, cookie, intent, balances } = await userFixture(t);
+  const change = await intent("0.1");
+  const post = (host, body) =>
+    adminRoute.POST(
+      new Request("https://" + host + "/api/admin", {
+        method: "POST",
+        headers: {
+          cookie,
+          host,
+          origin: "https://" + host,
+          "content-type": "application/json",
+          "x-keylife-admin": "write",
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  const primary = "keylife.cyou",
+    hk = "hk.keylife.cyou";
+  assert.equal((await (await post(primary, change)).json()).data.replayed, false);
+  assert.equal((await (await post(hk, change)).json()).data.replayed, true);
+  assert.deepEqual(balances(), [500.1, 0]);
+  assert.equal(db.prepare("select count(*) n from admin_user_receipts").get().n, 1);
+  db.prepare(
+    "insert into sessions(token_hash,user_id,expires_at,created_at) values('keep',?,'2099','')",
+  ).run(target);
+  db.exec(
+    "create trigger fail_last before insert on admin_user_receipts begin select raise(abort,'fail'); end",
+  );
+  assert.equal((await post(hk, await intent(null, "user-disable"))).status, 503);
+  assert.deepEqual(Object.values(db.prepare("select disabled,auth_version from users").get()), [0, 1]);
+  assert.equal(db.prepare("select count(*) n from sessions where token_hash='keep'").get().n, 1);
+});
+
+test("A20 disable after dispatch keeps the original settlement and blocks new holds and redemption", async (t) => {
+  const { env, db, due, balances, calls } = setup(t);
+  const { id } = await order(env, "a", key, input);
+  await processJob(env, id);
+  assert.equal(row(db).state, "polling");
+  db.prepare("insert into redemption_codes(id,code_hash,credits,created_at) values('disabled-code',?,75,'')").run(await digest("blocked"));
+  db.exec("update users set disabled=1 where id='a'");
+  await redeem(env.DB, "a", "blocked").catch(() => null);
+  assert.equal(db.prepare("select used_by from redemption_codes where id='disabled-code'").get().used_by,null);
+  due();
+  await processJob(env,id);
+  assert.equal(row(db).state,"completed");
+  assert.deepEqual(balances(),[425,0]);
+  await assert.rejects(order(env,"a",key+"2",input));
+  assert.equal(calls.filter(([,opts])=>opts.method==="POST").length,1);
+  assert.equal(db.prepare("select count(*) n from wan_jobs").get().n,1);
+  reconcile(db);
 });

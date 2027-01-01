@@ -25,7 +25,7 @@ async function handlePOST(req: NextRequest) {
       if (result.retryAfterSec) res.headers.set("Retry-After", String(result.retryAfterSec));
       return res;
     }
-    const token = await createSession(result.user.id);
+    const token = await createSession(result.user.id,result.version);
     if (!token) return NextResponse.json({ error: "无法建立会话，请重新登录" }, { status: 401 });
     const res = NextResponse.json({ user: result.user });
     res.headers.set("Set-Cookie", sessionCookieHeader(token));
