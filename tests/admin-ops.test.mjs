@@ -122,3 +122,18 @@ test("first import record is the Wan3 price cut with dual-site checks", () => {
     status: "ready", checks: r.checks, authorization: r.authorization,
   }), []);
 });
+
+test("todos with identical priority and timestamp span pages without omissions", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE ops_todos(id INTEGER PRIMARY KEY, priority TEXT, updated_at TEXT)");
+  for (let i=1; i<=43; i++) db.prepare("INSERT INTO ops_todos VALUES (?, 'P1', '2026-01-01')").run(i);
+  const route = read("src/app/api/admin/todos/route.ts");
+  const sql = route.match(/SELECT \* FROM ops_todos [^\x60]+/)[0].replace("${clause}", "");
+  const ids = [1,2,3].flatMap(page => {
+    const {limit, offset} = ops.clampPage(String(page));
+    return db.prepare(sql).all(limit,offset).map(row => row.id);
+  });
+  assert.deepEqual(ids,Array.from({length:43},(_,i)=>43-i));
+  db.close();
+});
