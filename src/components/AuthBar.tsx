@@ -267,7 +267,13 @@ export default function AuthBar({
   }
 
   async function submit() {
-    if (busy || waitingForVerification) return;
+    if (busy) return;
+    if (!email.trim()) {
+      setNotice(null);
+      setError("请先填写邮箱");
+      return;
+    }
+    if (waitingForVerification) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       if (tab === "forgot") {
@@ -313,7 +319,7 @@ export default function AuthBar({
 
   async function resendVerify() {
     const target = user?.email ?? email.trim();
-    if (!target) { setError("先填邮箱"); return; }
+    if (!target) { setNotice(null); setError("请先填写邮箱"); return; }
     if (!user && siteKey !== null && !turnstileToken) {
       pendingResend.current = true;
       setResendChallenge(true);
@@ -479,7 +485,7 @@ export default function AuthBar({
             <label className="mb-3 block text-xs text-[#9DBFAF]">
               邮箱
               <input type="email" autoComplete="email" value={email}
-                onChange={(e) => setEmail(e.target.value)} placeholder="支持 QQ 邮箱，如 123456@qq.com"
+                onChange={(e) => { setEmail(e.target.value); setNotice(null); setError(null); }} placeholder="支持 QQ 邮箱，如 123456@qq.com"
                 className="mt-1 min-h-11 w-full rounded-xl border border-[#2A5246] bg-[#14332B] p-3 text-base text-[#EAF6F0] outline-none focus:border-[#83E3BF]" />
               {/^\d{5,12}$/.test(email.trim()) && (
                 <button type="button" onClick={() => setEmail(`${email.trim()}@qq.com`)}
@@ -525,15 +531,15 @@ export default function AuthBar({
             </button>
             <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-[#9DBFAF]">
               {tab !== "login" && (
-                <button type="button" onClick={() => { setTab("login"); setError(null); }}
+                <button type="button" onClick={() => { setTab("login"); setError(null); setNotice(null); }}
                   className="text-[#5ED6AC] hover:underline">去登录</button>
               )}
               {tab !== "register" && (
-                <button type="button" onClick={() => { setTab("register"); setError(null); }}
+                <button type="button" onClick={() => { setTab("register"); setError(null); setNotice(null); }}
                   className="text-[#5ED6AC] hover:underline">去注册</button>
               )}
               {tab !== "forgot" && (
-                <button type="button" onClick={() => { setTab("forgot"); setError(null); }}
+                <button type="button" onClick={() => { setTab("forgot"); setError(null); setNotice(null); }}
                   className="text-[#5ED6AC] hover:underline">忘记密码</button>
               )}
               {tab !== "code" && (
