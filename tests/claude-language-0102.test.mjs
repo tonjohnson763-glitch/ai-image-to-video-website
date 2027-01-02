@@ -78,3 +78,20 @@ test("Claude key preferred, falls back to shared language key", () => {
   // image attachment whitelist unchanged: no Claude added
   assert.doesNotMatch(read("src/lib/language-images.ts"), /claude/i);
 });
+
+test("Claude-only configuration enables just Claude and uses its key on submit", async t => {
+  const before = process.env;
+  process.env = { ...before, EVA_LLM_ENABLED: "true", EVA_LLM_ADMISSION: "open",
+    EVA_CLAUDE_API_KEY: "mock-claude", EVA_LLM_BUDGET_FEN: "10", EVA_LLM_MAX_REQUESTS: "1" };
+  delete process.env.EVA_LLM_API_KEY;
+  t.after(() => { process.env = before; });
+  assert.equal(llm.evaLlmRealEnabled(), true);
+  const enabled = llm.evaLlmPublicModels().filter(m => m.enabled);
+  assert.equal(enabled.length, 15);
+  assert.ok(enabled.every(m => m.family === "claude"));
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    assert.equal(init.headers.Authorization, "Bearer mock-claude");
+    return Response.json({choices:[{message:{content:"ok"}}]});
+  });
+  assert.equal((await llm.evaChat(enabled[0].id, [])).text, "ok");
+});

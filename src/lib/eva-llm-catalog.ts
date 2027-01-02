@@ -1,4 +1,4 @@
-// EVA 语言大模型(59)+生图(27)目录，2026-12-28 重查 EVA 官网；
+// EVA 语言大模型与生图目录
 // 2026-12-31 新增 5 条语言模型(Jordan 批准)：deepseek-v4.1-flash、
 // deepseek-v4.1-flash-1214、glm-5.4、kimi-k3.2-flash、minimax-m4，
 // billing_expr 系数×7.3 核价(与同系旧版及 EVA 后台真测扣费吻合)；

@@ -54,12 +54,13 @@ export function evaLlmApiKey(m: { family: string }): string {
     const k = process.env.EVA_CLAUDE_API_KEY?.trim();
     if (k) return k;
   }
-  return process.env.EVA_LLM_API_KEY!.trim();
+  return process.env.EVA_LLM_API_KEY?.trim() || "";
 }
 export function evaImageKeyConfigured() { return Boolean(process.env.EVA_IMAGE_API_KEY?.trim()); }
-export function evaLlmRealEnabled() {
+export function evaLlmRealEnabled(model?: { family: string }) {
+  const configured = model ? Boolean(evaLlmApiKey(model)) : evaLlmKeyConfigured() || Boolean(process.env.EVA_CLAUDE_API_KEY?.trim());
   return process.env.EVA_LLM_ENABLED === "true" && process.env.EVA_LLM_ADMISSION === "open"
-    && evaLlmKeyConfigured() && num("EVA_LLM_BUDGET_FEN") > 0 && num("EVA_LLM_MAX_REQUESTS") > 0;
+    && configured && num("EVA_LLM_BUDGET_FEN") > 0 && num("EVA_LLM_MAX_REQUESTS") > 0;
 }
 export function evaImageRealEnabled() {
   return process.env.EVA_IMAGE_ENABLED === "true" && process.env.EVA_IMAGE_ADMISSION === "open"
@@ -94,7 +95,7 @@ export function evaImageQuoteCredits(id: string): number | null {
 export function evaLlmPublicModels() {
   return [...EVA_LLM_CATALOG].sort((a, b) => Number(evaLlmVerified(b.id)) - Number(evaLlmVerified(a.id))).map((m) => ({
     id: m.id, name: m.name, family: m.family, upstreamUnavailable: evaLlmUpstreamUnavailable(m.id),
-    enabled: evaLlmRealEnabled() && evaLlmPriceKnown(m) && evaLlmVerified(m.id),
+    enabled: evaLlmRealEnabled(m) && evaLlmPriceKnown(m) && evaLlmVerified(m.id),
     priceKnown: evaLlmPriceKnown(m),
     inputCreditsPerM: m.inputYuanPerM === null ? null : saleCredits(m.inputYuanPerM),
     outputCreditsPerM: m.outputYuanPerM === null ? null : saleCredits(m.outputYuanPerM),
@@ -111,7 +112,7 @@ export function evaImagePublicModels() {
 export async function evaChat(modelId: string, messages: ChatMessage[]) {
   const m = evaLlmModel(modelId);
   if (!m) throw Error("model");
-  if (!evaLlmRealEnabled() || !evaLlmBaseUrl()) throw Error("disabled");
+  if (!evaLlmRealEnabled(m) || !evaLlmBaseUrl()) throw Error("disabled");
   const res = await fetch(`${evaLlmBaseUrl()}/chat/completions`, {
     method: "POST", redirect: "manual",
     headers: { Authorization: `Bearer ${evaLlmApiKey(m)}`, "Content-Type": "application/json" },
@@ -266,7 +267,7 @@ export async function evaImageGenerate(modelId: string, prompt: string, aspect: 
 export async function* evaChatStream(modelId: string, messages: ChatMessage[]) {
   const m = evaLlmModel(modelId);
   if (!m) throw Error("model");
-  if (!evaLlmRealEnabled() || !evaLlmBaseUrl()) throw Error("disabled");
+  if (!evaLlmRealEnabled(m) || !evaLlmBaseUrl()) throw Error("disabled");
   const res = await fetch(`${evaLlmBaseUrl()}/chat/completions`, {
     method: "POST", redirect: "manual",
     headers: { Authorization: `Bearer ${evaLlmApiKey(m)}`, "Content-Type": "application/json" },
