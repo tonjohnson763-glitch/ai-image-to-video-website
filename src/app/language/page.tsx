@@ -92,7 +92,8 @@ function OwnedLanguage({ user, setUser }: {
   const [copiedAt, setCopiedAt] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, Intent>>({});
   const resolved = useRef(new WeakSet<Intent>());
-  const checking = useRef(false);
+  const checks = useRef(new Map<string, Promise<{ resolved: boolean; assistantText?: string }>>());
+  const missing = useRef(new WeakSet<Intent>());
   const activeKey = useRef("");
   const abortRef = useRef<AbortController | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -151,8 +152,8 @@ function OwnedLanguage({ user, setUser }: {
       } catch { /* ignore invalid local data */ }
     }
     setPending(restored);
-    setSessions(list); setActiveId(list[0].id); setLoaded(true);
-  }, [userId]);
+    setSessions(list); setActiveId(Object.keys(restored)[0] ?? list[0].id); setLoaded(true);
+  }, [userId, llmModels]);
   useEffect(() => {
     if (!loaded || loadedFor.current !== userId || !sessions.length) return;
     try { safeStorage.setItem(userStorageKey(SESSIONS_KEY, userId), JSON.stringify(sessions.slice(0, 100))); } catch { /* ignore */ }
@@ -212,13 +213,12 @@ function OwnedLanguage({ user, setUser }: {
     if (await copyText(text)) { setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); }
   }
 
-  const runChat = useCallback(async (intent: Intent, checkOnly: boolean, urls?: string[]): Promise<{ resolved: boolean; assistantText?: string }> => {
-    if (resolved.current.has(intent) || intent.owner !== userId || (checkOnly ? checking.current : abortRef.current)) return { resolved: false };
+  const requestChat = useCallback(async (intent: Intent, checkOnly: boolean, urls?: string[]): Promise<{ resolved: boolean; assistantText?: string }> => {
+    if (resolved.current.has(intent) || intent.owner !== userId || (!checkOnly && abortRef.current)) return { resolved: false };
     const { key, model, text, messages, sessionId } = intent;
     const storageKey = userStorageKey("language-pending-" + sessionId, userId);
     const ac = new AbortController();
-    if (checkOnly) checking.current = true;
-    else {
+    if (!checkOnly) {
       activeKey.current = key;
       abortRef.current = ac;
       setBusy(true);
@@ -227,21 +227,35 @@ function OwnedLanguage({ user, setUser }: {
     }
     setError(null);
     const stale = () => resolved.current.has(intent) || loadedFor.current !== intent.owner;
-    const deadline = checkOnly ? setTimeout(() => ac.abort(), 15000) : undefined;
+    const release = () => {
+      if (abortRef.current !== ac) return;
+      activeKey.current = "";
+      abortRef.current = null;
+      setBusy(false);
+    };
+    // A suspended WebView may never resolve the old reader, even after abort.
+    ac.signal.addEventListener("abort", release, { once: true });
+    const deadline = setTimeout(() => ac.abort(), checkOnly ? 15000 : 135000);
     const slow = setTimeout(() => !stale() && setNotice("模型正在回复，请勿重复发送"), 8000);
-    const received = () => { clearTimeout(slow); setNotice(null); };
+    const received = () => { clearTimeout(slow); if (!stale()) setNotice(null); };
     const modelName = llmModels.find(m => m.id === model)?.name ?? model;
     const writeAssistant = (content: string) => {
       if (ac.signal.aborted || stale()) return;
       received();
-      setSessions(prev => prev.map(s => s.id !== sessionId ? s : { ...s, updatedAt: Date.now(),
-        msgs: [...messages, { role: "assistant", content, model: modelName, ts: Date.now() }] }));
+      setSessions(prev => prev.map(s => {
+        const last = s.msgs.at(-1);
+        // A checkpoint can lag behind the live reader or a locally saved prefix.
+        if (s.id !== sessionId || (last?.role === "assistant" && last.content.startsWith(content))) return s;
+        return { ...s, updatedAt: Date.now(),
+          msgs: [...messages, { role: "assistant", content, model: modelName, ts: Date.now() }] };
+      }));
     };
     try {
       const r = await fetch("/api/gen/chat", {
         method: "POST", signal: ac.signal,
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({
+          ...(checkOnly && missing.current.has(intent) && activeKey.current !== key ? { closeMissing: true } : {}),
           model, messages, owner: intent.owner, checkOnly, stream: !checkOnly && supportsFetchStream(),
           ...(checkOnly ? { lookupMessage: text, imageHashes: intent.imageHashes } : { message: text, images: urls }),
         }),
@@ -250,14 +264,18 @@ function OwnedLanguage({ user, setUser }: {
       if (stale()) return { resolved: false };
       if (r.status === 401) openAuth("login");
       const result = await readChat(r, writeAssistant);
-      if (!checkOnly) { try { const me = await fetch("/api/auth/me", { cache: "no-store" }); const d = await me.json(); if (d.user?.id === intent.owner) setUser(d.user); } catch {} }
-      if (result.delivery === "truncated") setNotice(`达到输出上限，内容可能未完，本次实扣 ${result.credits ?? ""} 积分`);
       if (ac.signal.aborted || stale()) return { resolved: false };
+      if (checkOnly && result.code === "REVIEW_PENDING" && !result.text) missing.current.add(intent);
       const rejected = !checkOnly && ([400, 401, 402, 403, 413, 429].includes(r.status)
-        || ["MODEL_UNVERIFIED", "MODEL_LLM_PRICE_UNKNOWN", "MODEL_LLM_DISABLED"].includes(result.code ?? ""));
+        || ["MODEL_UNAVAILABLE", "MODEL_UNVERIFIED", "MODEL_LLM_PRICE_UNKNOWN", "MODEL_LLM_DISABLED"].includes(result.code ?? ""));
       const deliveredPending = result.code === "REVIEW_PENDING" && !!result.text?.trim();
-      if ((result.text && !result.error) || deliveredPending || result.code === "MODEL_FAILED" || rejected) {
+      if ((result.text && !result.error) || deliveredPending || ["MODEL_FAILED", "REFUND_PENDING", "REQUEST_CLOSED", "idempotency_conflict"].includes(result.code ?? "") || rejected) {
         resolved.current.add(intent);
+        // Balance refresh must never keep the composer locked.
+        void fetch("/api/auth/me", { cache: "no-store" }).then(r => r.json()).then(d => {
+          if (loadedFor.current === intent.owner && d.user?.id === intent.owner) setUser(d.user);
+        }).catch(() => {});
+        if (result.delivery === "truncated") setNotice(`达到输出上限，内容可能未完，本次实扣 ${result.credits ?? ""} 积分`);
         if (intent.imageHashes) {
           if (result.text) {
             if (currentSession.current === sessionId) setPictures(prev => prev.every((p,i) => p.hash === intent.imageHashes?.[i]) ? [] : prev);
@@ -277,29 +295,44 @@ function OwnedLanguage({ user, setUser }: {
         if (deliveredPending) { setError(null); setNotice("回复已送达，积分待核对，可继续聊天"); }
         else setError(result.error ?? null);
         return { resolved: true, assistantText: result.text };
-      } else if (!abortRef.current || !checkOnly) setError(uncertain);
+      } else if (!abortRef.current || !checkOnly) {
+        setError(result.code === "duplicate_in_progress" ? "正在恢复原回复，请稍候" : uncertain);
+      }
       return { resolved: false };
     } catch {
-      if (!stale()) setError(uncertain);
+      if (!stale() && !ac.signal.aborted) setError(uncertain);
       return { resolved: false };
     } finally {
       clearTimeout(deadline);
       received();
-      if (checkOnly) checking.current = false;
-      else { abortRef.current = null; setBusy(false); }
+      release();
     }
-  }, [userId, llmModels]);
+  }, [userId, llmModels, setUser]);
+
+  const runChat = useCallback((intent: Intent, checkOnly: boolean, urls?: string[]) => {
+    const checking = checks.current;
+    const current = checking.get(intent.key);
+    if (current) return current;
+    if (!checkOnly) return requestChat(intent, false, urls);
+    const query = requestChat(intent, true).finally(() => checking.delete(intent.key));
+    checking.set(intent.key, query);
+    return query;
+  }, [requestChat]);
 
   const original = pending[activeId];
   useEffect(() => {
-    if (!original || (original.imageHashes && busy) || typeof document === "undefined") return;
+    if (!original || typeof document === "undefined") return;
     const resume = () => {
       if (document.visibilityState === "visible") void runChat(original, true);
     };
-    resume();
+    if (!busy) resume();
+    const timer = setInterval(resume, busy ? 8000 : 2500);
+    window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("pageshow", resume);
     return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("pageshow", resume);
     };
@@ -310,16 +343,16 @@ function OwnedLanguage({ user, setUser }: {
     const attached = rawText === undefined ? pictures : [];
     if (processing || (attached.length && !vision)) return;
     if (original && attached.length && !original.imageHashes) { await runChat(original, true); return; }
-    if (!loaded || !text || busy || abortRef.current || checking.current || !active) return;
+    if (!loaded || !text || busy || abortRef.current || !active) return;
     if (!userId) { openAuth("login"); return; }
     let base = baseMsgs ?? msgs;
     if (original) {
       if (original.imageHashes) { await runChat(original, true); return; }
       const unlocked = await runChat(original, true);
-      if (!unlocked.resolved) return;
-      const at = unlocked.assistantText?.trim();
-      if (at && !(base.length && base[base.length - 1].role === "assistant" && base[base.length - 1].content.trim() === at))
-        base = [...base, { role: "assistant" as const, content: unlocked.assistantText!, ts: Date.now() }];
+      if (!unlocked.resolved || loadedFor.current !== userId || abortRef.current || currentSession.current !== active.id) return;
+      const last = base.at(-1);
+      if (!baseMsgs && unlocked.assistantText && !(last?.role === "assistant" && last.content.startsWith(unlocked.assistantText)))
+        base = [...original.messages, { role: "assistant", content: unlocked.assistantText, ts: Date.now() }];
     }
     try { requirePaymentCrypto(); } catch { setError(upgradeMessage); return; }
     const messages = [...base, { role: "user" as const, content: text, imageCount: attached.length || undefined, ts: Date.now() }];
@@ -327,6 +360,7 @@ function OwnedLanguage({ user, setUser }: {
     const intent = { imageHashes: attached.length ? attached.map(p => p.hash) : undefined, owner: userId, key: secureUUID(), text: sendText, model: modelId, sessionId: active.id, messages };
     patchSession(active.id, s => ({ ...s, msgs: messages, updatedAt: Date.now(),
       title: s.msgs.length === 0 ? titleFromText(text) : s.title }));
+    setEditingMsg(null);
     if (rawText === undefined) setInput("");
     stickBottom.current = true;
     await runChat(intent, false, attached.length ? attached.map(p => p.url) : undefined);
@@ -334,18 +368,15 @@ function OwnedLanguage({ user, setUser }: {
   function regenerate() {
     const lastUserIdx = [...msgs].map((m, i) => (m.role === "user" ? i : -1)).filter((i) => i >= 0).pop();
     if (lastUserIdx === undefined || busy) return;
-    if (original) { void runChat(original, true); return; }
     if (msgs[lastUserIdx].imageCount) { setError("原图未保存，请重新选择图片后发送"); return; }
     if (!window.confirm("重新生成属于新的生成请求，可能再次扣除积分，确定继续？")) return;
     void send(msgs[lastUserIdx].content, msgs.slice(0, lastUserIdx));
   }
   function resendEdited() {
     if (editingMsg === null || busy) return;
-    if (original) { void runChat(original, true); return; }
     if (msgs[editingMsg].imageCount) { setError("原图未保存，请重新选择图片后发送"); return; }
     if (!window.confirm("编辑后重新发送可能产生新的积分费用，确定继续？")) return;
     const idx = editingMsg; const text = editText;
-    setEditingMsg(null);
     void send(text, msgs.slice(0, idx));
   }
 
@@ -431,7 +462,7 @@ function OwnedLanguage({ user, setUser }: {
         : "md:mx-auto md:bottom-auto md:top-1/2 md:-translate-y-1/2"}`}>
         {modelPanel}</div>}
       {original && (!busy || error === uncertain) && <p role="status" className="mb-2 text-sm text-[#83E3BF]">
-        {error !== uncertain && uncertain + "。"}<button type="button" className="underline" onClick={() => void runChat(original, true)}>核查原请求</button>
+        {!error && "正在自动核查原回复。"}<button type="button" className="underline" onClick={() => void runChat(original, true)}>核查原请求</button>
         {!busy && vision && original.model === modelId && pictures.length > 0 &&
           original.imageHashes?.length === pictures.length && pictures.every((p,i) => p.hash === original.imageHashes?.[i]) &&
           <button type="button" className="ml-3 min-h-11 underline" onClick={() => void runChat(original, false, pictures.map(p => p.url))}>原请求重试</button>}

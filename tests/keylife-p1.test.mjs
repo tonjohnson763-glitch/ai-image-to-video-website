@@ -8,7 +8,7 @@ import { registerHooks } from "node:module";
 import { transformSync } from "esbuild";
 
 const stubs = {
-  "next/server": "export const NextResponse=Response,NextRequest=Request",
+  "next/server": "export const NextResponse=Response,NextRequest=Request,after=p=>{globalThis.background=p}",
   "@/lib/paid-env": "export const bindings=()=>globalThis.p1;export const storage=()=>globalThis.p1?.VIDEOS??null",
   "@/lib/db": `export const getDb=async()=>globalThis.p1.DB,getDatabaseKind=()=>'d1',saveModerationLog=async()=>{},runBatch=async(db,ss)=>{if(typeof db.batch==="function")return db.batch(ss);const o=[];for(const s of ss)o.push(await s.run());return o},batchChanges=r=>r?.meta?.changes??r?.changes`,
   "@/lib/mail": "export const enqueueMail=()=>{},siteUrl=()=>'',mailSendStats=()=>({})",
@@ -184,11 +184,20 @@ for(const [why,body] of Object.entries({eof:delta,error:delta+'data: {"error":{"
     fetch.mock.mockImplementation(async()=>new Response(body));
     const key=crypto.randomUUID();
     const result=await (await call(chat,{...llm,stream:true},key)).text();
-    assert.match(result,/REVIEW_PENDING/);
     assert.doesNotMatch(result,/"done":true/);
-    assert.equal(one("SELECT state FROM eva_calls").state,"delivery_pending");
-    assert.ok(balance()[1]>0);
-    assert.equal((await call(chat,llm,key)).status,409);
+    if (["eof","error","malformed"].includes(why)) {
+      assert.match(result,/MODEL_FAILED/);
+      assert.equal(one("SELECT state FROM eva_calls").state,"failed_refunded");
+      assert.deepEqual(balance(),[90,0]);
+      const replay=await (await call(chat,llm,key)).json();
+      assert.equal(replay.text,"ok");
+      assert.equal(replay.code,"MODEL_FAILED");
+    } else {
+      assert.match(result,/REVIEW_PENDING/);
+      assert.equal(one("SELECT state FROM eva_calls").state,"delivery_pending");
+      assert.ok(balance()[1]>0);
+      assert.equal((await call(chat,llm,key)).status,409);
+    }
     db.exec("UPDATE eva_calls SET updated_at=datetime('now','-16 minutes')");
     await reconcileCalls(env.DB);await reconcileCalls(env.DB);
     assert.deepEqual(balance(),[90,0]);
@@ -440,4 +449,60 @@ test("vision: stream overrun settles within hold and upstream failure refunds wi
   assert.equal((await call(chat,visionBody)).status,502);
   assert.deepEqual(balance(),before);
   assert.doesNotMatch(one("SELECT error FROM eva_calls WHERE state='failed_refunded'").error,/data:image/);
+});
+
+const lookup = {model:llm.model, checkOnly:true, lookupMessage:llm.message};
+test("language disconnect: partial checkpoint, detached completion, one charge across replays",async t=>{
+  const {fetch,call,balance,one}=await fixture(t);
+  let upstream;
+  fetch.mock.mockImplementation(async()=>new Response(new ReadableStream({start(c){upstream=c}})));
+  const key=crypto.randomUUID();
+  const reader=(await call(chat,{...llm,stream:true},key)).body.getReader();
+  upstream.enqueue(Buffer.from(delta));
+  await reader.read();
+  await reader.cancel();
+  const snapshot=await (await call(chat,lookup,key)).json();
+  assert.equal(snapshot.code,"duplicate_in_progress");
+  assert.equal(snapshot.text,"ok");
+  assert.ok(balance()[1]>0);
+  upstream.enqueue(Buffer.from(delta+usageEvent+done));
+  upstream.close();
+  await globalThis.background;
+  for(const body of [lookup,llm,lookup])
+    assert.equal((await (await call(chat,body,key)).json()).text,"okok");
+  assert.deepEqual(balance(),[89.9,0]);
+  assert.equal(one("SELECT count(*) n FROM credit_ledger WHERE kind='settle'").n,1);
+  assert.equal(fetch.mock.callCount(),1);
+});
+
+test("language lookup closes a lost key before a late POST can freeze credits",async t=>{
+  const {fetch,call,balance,one}=await fixture(t);
+  const key=crypto.randomUUID();
+  for(const body of [{...lookup,closeMissing:true},{...lookup,closeMissing:true},llm])
+    assert.equal((await (await call(chat,body,key)).json()).code,"REQUEST_CLOSED");
+  assert.equal(one("SELECT count(*) n FROM eva_calls").n,0);
+  assert.deepEqual(balance(),[90,0]);
+  assert.equal(fetch.mock.callCount(),0);
+});
+
+test("language orphan: concurrent sweep and reload release once, late completion cannot debit",async t=>{
+  const {db,env,fetch,call,balance,one}=await fixture(t);
+  let upstream;
+  fetch.mock.mockImplementation(async()=>new Response(new ReadableStream({start(c){upstream=c}})));
+  const key=crypto.randomUUID();
+  const reader=(await call(chat,{...llm,stream:true},key)).body.getReader();
+  upstream.enqueue(Buffer.from(delta));
+  await reader.read();
+  await reader.cancel();
+  db.exec("UPDATE eva_calls SET created_at=datetime('now','-4 minutes')");
+  await Promise.all([reconcileCalls(env.DB),call(chat,lookup,key)]);
+  upstream.enqueue(Buffer.from(usageEvent+done));
+  upstream.close();
+  await globalThis.background;
+  const replay=await (await call(chat,lookup,key)).json();
+  assert.equal(replay.code,"MODEL_FAILED");
+  assert.equal(replay.text,"ok");
+  assert.deepEqual(balance(),[90,0]);
+  assert.equal(one("SELECT count(*) n FROM credit_ledger WHERE kind='refund'").n,1);
+  assert.equal(fetch.mock.callCount(),1);
 });

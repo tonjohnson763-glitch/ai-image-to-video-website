@@ -2465,7 +2465,7 @@ test("A31 0036 upgrade preserves history and balances, incomplete database refus
   db.exec("create table d1_migrations(name text primary key)");
   const latest = files.pop();
   assert.ok(files.includes("0039_price_watch.sql"));
-  assert.match(latest, /^004[0-3]_/);
+  assert.equal(latest, "0044_language_disconnect.sql");
   migrate();
   db.exec(
     "insert into users(id,email,password_hash,salt,created_at) values('old','old@example.invalid','','','2025-01-01');insert into credit_ledger(user_id,ref,kind,amount,reason) values('old','seed','grant',91.8,'seed')",
