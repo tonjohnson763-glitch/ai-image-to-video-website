@@ -30,7 +30,7 @@ export const EVA_REQUEST_CATALOG: EvaRequestModel[] = [
  {"id": "eva-req-seedance-2-6-request-line-p", "upstream": "seedance-2-6-request-line-p", "name": "Seedance 2.6 · 线路 P · 官转", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 4.8, "1080P": 7.5, "4K": 15.0}},
  {"id": "eva-req-seedance-2-6-flash-request-line-d", "upstream": "seedance-2-6-flash-request-line-d", "name": "Seedance 2.6 Flash · 线路 D", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 3.5}},
  {"id": "eva-req-h3-action", "upstream": "h3-action", "name": "MiniMax H3 · 武打动作", "family": "MiniMax", "minDuration": 2, "maxDurationSec": 15, "prices": {"720P": 0.3}},
- {"id": "eva-req-wan3-720p-ac", "upstream": "wan3-720p-ac", "name": "Wan 3 AC · 720P", "family": "Wan", "minDuration": 2, "maxDurationSec": 30, "prices": {"720P": 3.5}},
+ {"id": "eva-req-wan3-720p-ac", "upstream": "wan3-720p-ac", "name": "Wan 3 AC · 720P", "family": "Wan", "minDuration": 2, "maxDurationSec": 30, "prices": {"720P": 3.5}, "unavailable": true},
  {"id": "eva-req-gemini-omni-1.2-flash", "upstream": "gemini-omni-1.2-flash", "name": "Gemini Omni 1.2 Flash", "family": "其他", "minDuration": 3, "maxDurationSec": 15, "prices": {"720P": 1.0, "1080P": 1.0, "4K": 1.5}},
  {"id": "eva-req-h3-lip-sync", "upstream": "h3-lip-sync", "name": "MiniMax H3 · 口型同步", "family": "MiniMax", "minDuration": 2, "maxDurationSec": 60, "prices": {"720P": 0.3}},
  {"id": "eva-req-seedance-2-5-request-line-p", "upstream": "seedance-2-5-request-line-p", "name": "Seedance 2.5 · 线路 P · 官转", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 4.8, "1080P": 7.5, "4K": 15.0}},
