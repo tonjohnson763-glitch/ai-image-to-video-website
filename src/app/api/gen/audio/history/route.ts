@@ -16,7 +16,7 @@ export const GET = privateApi(async (req: NextRequest) => {
   if (!db) return Response.json({ error: "服务暂不可用" }, { status: 503 });
   const { results } = await db.prepare(historySql).bind(user.id, page * 10).all<Record<string, unknown>>();
   return Response.json({
-    email: user.email, credits: user.credits,
+    userId: user.id, email: user.email, credits: user.credits,
     items: results.slice(0, 10).map(audioItem), more: results.length > 10,
   });
 });

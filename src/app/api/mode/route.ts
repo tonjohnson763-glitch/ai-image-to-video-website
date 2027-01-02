@@ -12,6 +12,7 @@ import { paidAccessAllowed } from "@/lib/paid-access";
 import { topLevelMode } from "@/lib/mode-status";
 import { sanitizePublicModel } from "@/lib/public-model";
 import { evaLlmPublicModels, evaImagePublicModels, evaLlmRealEnabled, evaImageRealEnabled } from "@/lib/eva-llm";
+import { audioOptions } from "@/lib/eva-audio-catalog";
 import { evaAudioRealEnabled } from "@/lib/eva-audio";
 import { modelLimit, stabilityNote } from "@/lib/model-limits";
 import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified } from "@/lib/eva";
@@ -142,6 +143,7 @@ async function handleGET(req: Request) {
     llmModels: want("language") ? evaLlmPublicModels().map((m) => pub({ ...m })) : [],
     imageOpen: evaImageRealEnabled(),
     audioOpen: evaAudioRealEnabled(),
+    audioModels: want("audio") ? audioOptions() : [],
     imageModels: want("image") ? evaImagePublicModels().map((m) => pub({ ...m })) : [],
     videoModels: want("video") ? videoModels.map((m) => pub({ ...m })) : [],
   });
