@@ -1,8 +1,10 @@
-// EVA 语言大模型(44)+生图(27)目录，2026-12-28 重查 EVA 官网；
+// EVA 语言大模型(59)+生图(27)目录，2026-12-28 重查 EVA 官网；
 // 2026-12-31 新增 5 条语言模型(Jordan 批准)：deepseek-v4.1-flash、
 // deepseek-v4.1-flash-1214、glm-5.4、kimi-k3.2-flash、minimax-m4，
 // billing_expr 系数×7.3 核价(与同系旧版及 EVA 后台真测扣费吻合)；
 // deepseek 两条忙时双倍，按 stable 先例以忙时价 0.64/2.54 定价。
+// 2027-01-02 新增 15 条 Claude(Jordan 批准全部接入，各分组密钥已有)：进货=基础价×claude-standard 分组倍率 4.7666667，
+// 保留 4 位小数向上取(防亏)；haiku-5-5 按高档、opus-5-6/sonnet-5-6 同按此倍率。
 // 定价接口(www.eveapis.com/api/pricing)补齐全部价格：billing_expr
 // 系数×7.3=人民币价（与官网页面标注一致，如 gpt-6.3-astra 输入
 // ¥1.68/输出 ¥8.4 每百万）。售价=进货×1.8，单次最低 0.1 积分。
@@ -53,6 +55,21 @@ export const EVA_LLM_CATALOG: EvaLlmModel[] = [
  {id:"eva-llm-glm-5.4",upstream:"glm-5.4",name:"GLM-5.4",family:"glm",priceText:"输入¥2.54/百万·输出¥8.89/百万",inputYuanPerM:2.54,outputYuanPerM:8.89,yuanPerCall:null},
  {id:"eva-llm-kimi-k3.2-flash",upstream:"kimi-k3.2-flash",name:"Kimi K3.2 Flash",family:"kimi",priceText:"输入¥0.64/百万·输出¥2.54/百万",inputYuanPerM:0.64,outputYuanPerM:2.54,yuanPerCall:null},
  {id:"eva-llm-minimax-m4",upstream:"minimax-m4",name:"MiniMax M4",family:"minimax",priceText:"输入¥1.59/百万·输出¥6.35/百万",inputYuanPerM:1.59,outputYuanPerM:6.35,yuanPerCall:null},
+ {id:"eva-llm-claude-fable-5",upstream:"claude-fable-5",name:"claude-fable-5",family:"claude",priceText:"输入¥14.3001/百万·输出¥71.5001/百万",inputYuanPerM:14.3001,outputYuanPerM:71.5001,yuanPerCall:null},
+ {id:"eva-llm-claude-fable-5-1",upstream:"claude-fable-5-1",name:"claude-fable-5-1",family:"claude",priceText:"输入¥14.3001/百万·输出¥71.5001/百万",inputYuanPerM:14.3001,outputYuanPerM:71.5001,yuanPerCall:null},
+ {id:"eva-llm-claude-fable-5-2",upstream:"claude-fable-5-2",name:"claude-fable-5-2",family:"claude",priceText:"输入¥11.4401/百万·输出¥57.2001/百万",inputYuanPerM:11.4401,outputYuanPerM:57.2001,yuanPerCall:null},
+ {id:"eva-llm-claude-haiku-4-5",upstream:"claude-haiku-4-5",name:"claude-haiku-4-5",family:"claude",priceText:"输入¥1.4301/百万·输出¥7.1501/百万",inputYuanPerM:1.4301,outputYuanPerM:7.1501,yuanPerCall:null},
+ {id:"eva-llm-claude-haiku-5-5",upstream:"claude-haiku-5-5",name:"claude-haiku-5-5",family:"claude",priceText:"输入¥0.7203/百万·输出¥3.5803/百万",inputYuanPerM:0.7203,outputYuanPerM:3.5803,yuanPerCall:null},
+ {id:"eva-llm-claude-opus-4-6",upstream:"claude-opus-4-6",name:"claude-opus-4-6",family:"claude",priceText:"输入¥7.1501/百万·输出¥35.7501/百万",inputYuanPerM:7.1501,outputYuanPerM:35.7501,yuanPerCall:null},
+ {id:"eva-llm-claude-opus-4-7",upstream:"claude-opus-4-7",name:"claude-opus-4-7",family:"claude",priceText:"输入¥7.1501/百万·输出¥35.7501/百万",inputYuanPerM:7.1501,outputYuanPerM:35.7501,yuanPerCall:null},
+ {id:"eva-llm-claude-opus-4-8",upstream:"claude-opus-4-8",name:"claude-opus-4-8",family:"claude",priceText:"输入¥7.1501/百万·输出¥35.7501/百万",inputYuanPerM:7.1501,outputYuanPerM:35.7501,yuanPerCall:null},
+ {id:"eva-llm-claude-opus-5",upstream:"claude-opus-5",name:"claude-opus-5",family:"claude",priceText:"输入¥7.1501/百万·输出¥35.7501/百万",inputYuanPerM:7.1501,outputYuanPerM:35.7501,yuanPerCall:null},
+ {id:"eva-llm-claude-opus-5-5",upstream:"claude-opus-5-5",name:"claude-opus-5-5",family:"claude",priceText:"输入¥5.7201/百万·输出¥28.6001/百万",inputYuanPerM:5.7201,outputYuanPerM:28.6001,yuanPerCall:null},
+ {id:"eva-llm-claude-opus-5-6",upstream:"claude-opus-5-6",name:"claude-opus-5-6",family:"claude",priceText:"输入¥7.3002/百万·输出¥36.5003/百万",inputYuanPerM:7.3002,outputYuanPerM:36.5003,yuanPerCall:null},
+ {id:"eva-llm-claude-sonnet-4-6",upstream:"claude-sonnet-4-6",name:"claude-sonnet-4-6",family:"claude",priceText:"输入¥4.2901/百万·输出¥21.4501/百万",inputYuanPerM:4.2901,outputYuanPerM:21.4501,yuanPerCall:null},
+ {id:"eva-llm-claude-sonnet-5",upstream:"claude-sonnet-5",name:"claude-sonnet-5",family:"claude",priceText:"输入¥2.8601/百万·输出¥14.3001/百万",inputYuanPerM:2.8601,outputYuanPerM:14.3001,yuanPerCall:null},
+ {id:"eva-llm-claude-sonnet-5-5",upstream:"claude-sonnet-5-5",name:"claude-sonnet-5-5",family:"claude",priceText:"输入¥2.8601/百万·输出¥14.3001/百万",inputYuanPerM:2.8601,outputYuanPerM:14.3001,yuanPerCall:null},
+ {id:"eva-llm-claude-sonnet-5-6",upstream:"claude-sonnet-5-6",name:"claude-sonnet-5-6",family:"claude",priceText:"输入¥3.6504/百万·输出¥18.2502/百万",inputYuanPerM:3.6504,outputYuanPerM:18.2502,yuanPerCall:null},
 ];
 export const EVA_IMAGE_CATALOG: EvaImageModel[] = [
  {id:"eva-img-seedream-5.0-pro",upstream:"seedream-5.0-pro",name:"seedream-5.0-pro",family:"seedream",priceText:"¥0.0154/张起",yuanPerImage:0.0154},

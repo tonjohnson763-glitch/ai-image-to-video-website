@@ -47,6 +47,15 @@ export function evaImageModel(id?: string | null) {
 }
 function num(name: string) { const n = Number(process.env[name] || 0); return Number.isFinite(n) && n > 0 ? n : 0; }
 export function evaLlmKeyConfigured() { return Boolean(process.env.EVA_LLM_API_KEY?.trim()); }
+// Claude family uses the claude-standard group key when configured
+// (EVA_CLAUDE_API_KEY); falls back to the shared language key.
+export function evaLlmApiKey(m: { family: string }): string {
+  if (m.family === "claude") {
+    const k = process.env.EVA_CLAUDE_API_KEY?.trim();
+    if (k) return k;
+  }
+  return process.env.EVA_LLM_API_KEY!.trim();
+}
 export function evaImageKeyConfigured() { return Boolean(process.env.EVA_IMAGE_API_KEY?.trim()); }
 export function evaLlmRealEnabled() {
   return process.env.EVA_LLM_ENABLED === "true" && process.env.EVA_LLM_ADMISSION === "open"
@@ -105,7 +114,7 @@ export async function evaChat(modelId: string, messages: ChatMessage[]) {
   if (!evaLlmRealEnabled() || !evaLlmBaseUrl()) throw Error("disabled");
   const res = await fetch(`${evaLlmBaseUrl()}/chat/completions`, {
     method: "POST", redirect: "manual",
-    headers: { Authorization: `Bearer ${process.env.EVA_LLM_API_KEY!.trim()}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${evaLlmApiKey(m)}`, "Content-Type": "application/json" },
     body: JSON.stringify({ model: m.upstream, messages, stream: false, max_tokens: outputCap(modelId) }),
     signal: AbortSignal.timeout(60000),
   });
@@ -260,7 +269,7 @@ export async function* evaChatStream(modelId: string, messages: ChatMessage[]) {
   if (!evaLlmRealEnabled() || !evaLlmBaseUrl()) throw Error("disabled");
   const res = await fetch(`${evaLlmBaseUrl()}/chat/completions`, {
     method: "POST", redirect: "manual",
-    headers: { Authorization: `Bearer ${process.env.EVA_LLM_API_KEY!.trim()}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${evaLlmApiKey(m)}`, "Content-Type": "application/json" },
     body: JSON.stringify({ model: m.upstream, messages, stream: true, stream_options: { include_usage: true }, max_tokens: outputCap(modelId) }),
     signal: AbortSignal.timeout(120000),
   });
