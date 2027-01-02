@@ -46,7 +46,8 @@ test("5 missing upstream models deleted from catalog", () => {
     assert.ok(!eva.EVA_REQUEST_CATALOG.some((m)=>m.upstream===u), u);
     assert.ok(!eva.EVA_REQUEST_CATALOG.some((m)=>m.id==="eva-req-"+u), u);
   }
-  assert.equal(eva.EVA_REQUEST_CATALOG.filter((m) => m.unavailable).length, 0);
+  assert.equal(eva.EVA_REQUEST_CATALOG.filter((m) => m.unavailable).length, 1); // 2027-01-02 Wan3 upstream removed, marked unavailable
+  assert.equal(eva.evaRequestUpstreamUnavailable("eva-req-wan3-720p-ac"), true);
   assert.equal(eva.EVA_REQUEST_CATALOG.length, 43);
   const models = readFileSync(new URL("../src/lib/models.ts", import.meta.url), "utf8");
   assert.doesNotMatch(models, /已开放/);
