@@ -46,6 +46,8 @@ test("token结算: usage实际退差/封顶预冻结/无usage按预估", () => {
 });
 
 test("usage解析与密钥回退", () => {
+  assert.equal(eva.extractUsageTokens({ data: { usage: { total_tokens: "123" } } }), 123);
+  assert.equal(eva.extractUsageTokens({ result: { usage: { output_tokens: 91 } } }), 91);
   assert.equal(eva.extractUsageTokens({ usage: { total_tokens: 123 } }), 123);
   assert.equal(eva.extractUsageTokens({ data: [{ usage: { tokens: 45 } }] }), 45);
   assert.equal(eva.extractUsageTokens({ status: "completed" }), null);
@@ -58,7 +60,7 @@ test("usage解析与密钥回退", () => {
   delete process.env.EVA_GUANZHUAN_API_KEY; delete process.env.EVA_API_KEY;
 });
 
-test("0040: 23条限额行启用 + finish触发器按billed退差, 失败全退", (t) => {
+test("0042: 23条限额行启用 + finish触发器按billed退差, 失败全退", (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   for (const f of readdirSync("migrations").filter((x) => x.endsWith(".sql")).sort())

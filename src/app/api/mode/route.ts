@@ -119,7 +119,7 @@ async function handleGET(req: Request) {
   const xpivotReadyAny = videoModels.some((m) => m.provider === "xpivot" && m.enabled);
   // E-5.4A: top-level mode must recognize XuanShu-only deployments too;
   // previously xpivot-only still reported mock/演示模式.
-  const top = topLevelMode(wanReadyAny, xpivotReadyAny, evaRealEnabled() || evaRequestRealEnabled());
+  const top = topLevelMode(wanReadyAny, xpivotReadyAny, evaRealEnabled() || evaRequestRealEnabled() || evaTokenRealEnabled());
   const scope = new URL(req.url).searchParams.get("scope");
   const want = (name: string) => !scope || scope === name;
   const pub = (m: Record<string, unknown>) => sanitizePublicModel({
@@ -132,7 +132,7 @@ async function handleGET(req: Request) {
     videoDemo: !env.DB && top.mode === "mock",
     label: top.label,
     database,
-    generationOpen: evaRealEnabled() || xpivotReadyAny,
+    generationOpen: evaRealEnabled() || evaTokenRealEnabled() || xpivotReadyAny,
     modelsSecond: !want("video") ? [] : [...EVA_MODELS, ...EVA_TOKEN_MODELS].map((m) => pub({ ...m,
       enabled: (isEvaTokenModel(m.id) ? evaTokenRealEnabled() : evaRealEnabled()) && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaUpstreamUnavailable(m.id) })),
     requestOpen: evaRequestRealEnabled(),

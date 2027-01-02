@@ -514,16 +514,16 @@ export function evaTokenSettle(m: EvaTokenModel, resolution: string, duration: n
 }
 // 上游 usage tokens 解析：兼容 usage.total_tokens 等常见字段位置。
 export function extractUsageTokens(data: Record<string, unknown>): number | null {
-  const pick = (v: unknown): number | null =>
-    typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null;
-  const usage = (data.usage ?? {}) as Record<string, unknown>;
-  const first = (Array.isArray(data.data) ? (data.data[0] ?? {}) : {}) as Record<string, unknown>;
-  const firstUsage = (first.usage ?? {}) as Record<string, unknown>;
-  for (const v of [usage.total_tokens, usage.tokens, usage.completion_tokens, usage.output_tokens,
-    data.total_tokens, data.tokens, data.usage_tokens,
-    firstUsage.total_tokens, firstUsage.tokens, first.total_tokens, first.tokens]) {
-    const n = pick(v);
-    if (n) return n;
+  const child = Array.isArray(data.data) ? data.data[0] : data.data;
+  for (const source of [data, child, data.result]) {
+    if (!source || typeof source !== "object") continue;
+    const row = source as Record<string, unknown>;
+    const usage = (row.usage ?? {}) as Record<string, unknown>;
+    for (const value of [usage.total_tokens, usage.tokens, row.total_tokens,
+      row.tokens, row.usage_tokens, usage.completion_tokens, usage.output_tokens]) {
+      const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+      if (typeof n === "number" && Number.isSafeInteger(n) && n > 0) return n;
+    }
   }
   return null;
 }

@@ -1,4 +1,4 @@
--- 0040 video catalog +23 (2027-01-02, Jordan: all group keys ready,
+-- 0042 video catalog +23 (2027-01-02, Jordan: all group keys ready,
 -- open paid): 6 per-second + 6 per-request + 11 per-token (官转)
 -- models seeded enabled in eva_test_limits (wildcard spec, same caps
 -- as 0027). Token jobs freeze estimate x1.2 in wan_jobs.credits and
