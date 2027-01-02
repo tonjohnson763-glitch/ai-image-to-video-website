@@ -37,7 +37,7 @@ async function handlePOST(req: NextRequest) {
     return NextResponse.json({ error: "该模型协议待核实，暂未开放真实生成，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
   if (!evaLlmPriceKnown(def))
     return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "MODEL_LLM_PRICE_UNKNOWN" }, { status: 503 });
-  if (!evaLlmRealEnabled()) return NextResponse.json({ error: "语言助手待开启，未扣积分", code: "MODEL_LLM_DISABLED" }, { status: 503 });
+  if (!evaLlmRealEnabled(def)) return NextResponse.json({ error: "语言助手待开启，未扣积分", code: "MODEL_LLM_DISABLED" }, { status: 503 });
   if(user&&!checkOnly)await touchActivity(user.id);
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });

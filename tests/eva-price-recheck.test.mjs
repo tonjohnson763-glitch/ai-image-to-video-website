@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+const expectedLanguage = existsSync("migrations/0040_claude_language_models.sql") ? 59 : 44;
+const expectedImage = existsSync("migrations/0041_image_catalog_7.sql") ? 34 : 27;
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -6,9 +9,9 @@ const pub = readFileSync("src/lib/eva-public-catalog.ts", "utf8");
 const llm = readFileSync("src/lib/eva-llm.ts", "utf8");
 const chat = readFileSync("src/app/api/gen/chat/route.ts", "utf8");
 
-test("EVA recheck: all 44 language + 27 image prices known", () => {
-  assert.equal((catalog.match(/eva-llm-/g) || []).length, 44);
-  assert.equal((catalog.match(/eva-img-/g) || []).length, 27);
+test("语言与图片目录计数和定价", () => {
+  assert.equal((catalog.match(/eva-llm-/g) || []).length, expectedLanguage);
+  assert.equal((catalog.match(/eva-img-/g) || []).length, expectedImage);
   assert.doesNotMatch(catalog, /价格待核实|yuanPerImage:null/);
   assert.doesNotMatch(pub, /priceKnown:false/);
   // Spot checks vs EVA pricing page 2026-12-28

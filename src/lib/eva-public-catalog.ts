@@ -1,7 +1,6 @@
 // Public EVA language/image catalog: sale credits only (cost x1.8,
 // 10 credits per unit, ceil to 0.1 credit, min 0.1). No purchase
-// price, margin or secret state. Regenerated 2026-12-28 after EVA
-// price recheck: all 44 language + 27 image models price-known (5 added 2026-12-31).
+// price, margin or secret state. Token image prices are estimates.
 export interface EvaLlmPublicModel{id:string;name:string;family:string;priceKnown:boolean;inputCreditsPerM:number|null;outputCreditsPerM:number|null;creditsPerCall:number|null;available?:boolean}
 export interface EvaImagePublicModel{id:string;name:string;family:string;priceKnown:boolean;creditsPerImage:number|null;available?:boolean}
 export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
@@ -49,6 +48,21 @@ export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
  {id:"eva-llm-glm-5.4",name:"GLM-5.4",family:"glm",priceKnown:true,inputCreditsPerM:45.8,outputCreditsPerM:160.1,creditsPerCall:null,available:true},
  {id:"eva-llm-kimi-k3.2-flash",name:"Kimi K3.2 Flash",family:"kimi",priceKnown:true,inputCreditsPerM:11.6,outputCreditsPerM:45.8,creditsPerCall:null,available:true},
  {id:"eva-llm-minimax-m4",name:"MiniMax M4",family:"minimax",priceKnown:true,inputCreditsPerM:28.7,outputCreditsPerM:114.3,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-fable-5",name:"claude-fable-5",family:"claude",priceKnown:true,inputCreditsPerM:257.5,outputCreditsPerM:1287.1,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-fable-5-1",name:"claude-fable-5-1",family:"claude",priceKnown:true,inputCreditsPerM:257.5,outputCreditsPerM:1287.1,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-fable-5-2",name:"claude-fable-5-2",family:"claude",priceKnown:true,inputCreditsPerM:206,outputCreditsPerM:1029.7,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-haiku-4-5",name:"claude-haiku-4-5",family:"claude",priceKnown:true,inputCreditsPerM:25.8,outputCreditsPerM:128.8,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-haiku-5-5",name:"claude-haiku-5-5",family:"claude",priceKnown:true,inputCreditsPerM:13,outputCreditsPerM:64.5,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-opus-4-6",name:"claude-opus-4-6",family:"claude",priceKnown:true,inputCreditsPerM:128.8,outputCreditsPerM:643.6,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-opus-4-7",name:"claude-opus-4-7",family:"claude",priceKnown:true,inputCreditsPerM:128.8,outputCreditsPerM:643.6,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-opus-4-8",name:"claude-opus-4-8",family:"claude",priceKnown:true,inputCreditsPerM:128.8,outputCreditsPerM:643.6,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-opus-5",name:"claude-opus-5",family:"claude",priceKnown:true,inputCreditsPerM:128.8,outputCreditsPerM:643.6,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-opus-5-5",name:"claude-opus-5-5",family:"claude",priceKnown:true,inputCreditsPerM:103,outputCreditsPerM:514.9,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-opus-5-6",name:"claude-opus-5-6",family:"claude",priceKnown:true,inputCreditsPerM:131.5,outputCreditsPerM:657.1,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-sonnet-4-6",name:"claude-sonnet-4-6",family:"claude",priceKnown:true,inputCreditsPerM:77.3,outputCreditsPerM:386.2,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-sonnet-5",name:"claude-sonnet-5",family:"claude",priceKnown:true,inputCreditsPerM:51.5,outputCreditsPerM:257.5,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-sonnet-5-5",name:"claude-sonnet-5-5",family:"claude",priceKnown:true,inputCreditsPerM:51.5,outputCreditsPerM:257.5,creditsPerCall:null,available:true},
+ {id:"eva-llm-claude-sonnet-5-6",name:"claude-sonnet-5-6",family:"claude",priceKnown:true,inputCreditsPerM:65.8,outputCreditsPerM:328.6,creditsPerCall:null,available:true},
 ];
 export const EVA_IMAGE_PUBLIC: EvaImagePublicModel[] = [
  {id:"eva-img-seedream-5.0-pro",name:"seedream-5.0-pro",family:"seedream",priceKnown:true,creditsPerImage:0.3,available:true},
