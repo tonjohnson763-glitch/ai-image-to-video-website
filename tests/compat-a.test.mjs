@@ -153,7 +153,7 @@ test("language page effects isolate restored chats and edits across A → logout
   }
 });
 
-function languageRenderer() {
+function languageRenderer(interval = () => 0) {
   // Render the actual page and execute effects after each commit, including
   // the first render where setSessions has not yet reached the save effects.
   let slots, index, effects;
@@ -168,8 +168,8 @@ function languageRenderer() {
   const mod = {exports:{}};
   const {outputFiles} = buildSync({entryPoints:["src/app/language/page.tsx"], bundle:true,
     format:"cjs", platform:"node", packages:"external", write:false, jsx:"automatic"});
-  Function("module","exports","require",outputFiles[0].text)(mod,mod.exports,
-    name => name === "react" ? hooks : require(name));
+  Function("module","exports","require","setInterval",outputFiles[0].text)(mod,mod.exports,
+    name => name === "react" ? hooks : require(name), interval);
   const root = [];
   let child, key;
   function render() {
@@ -349,4 +349,46 @@ test("language pictures resize, preview, clear on model switch and stay out of p
   await flush(); render();
   assert.ok(!find("删除第1张图片"));
   assert.equal(JSON.parse(disk.get("language-sessions-v2:A"))[0].msgs[0].imageCount,1);
+});
+
+for (const edit of [false,true]) test("language restores a pending turn, polls to refund and accepts "+(edit?"edited resend":"follow-up"),async t=>{
+  const disk=new Map(), calls=[];
+  browser(t,{confirm:()=>true,addEventListener(){},removeEventListener(){},localStorage:{
+    getItem:k=>disk.get(k)??null,setItem:(k,v)=>disk.set(k,v),removeItem:k=>disk.delete(k),
+  }});
+  globalThis.document={visibilityState:"visible",addEventListener(){},removeEventListener(){}};
+  t.after(()=>{delete globalThis.document});
+  const messages=[{role:"user",content:"第一问"}];
+  const intent={key:crypto.randomUUID(),owner:"A",model:"llm-grok-4.7",sessionId:"s",text:"第一问",messages};
+  disk.set("language-sessions-v2:A",JSON.stringify([{id:"s",msgs:messages}]));
+  disk.set("language-pending-s:A",JSON.stringify(intent));
+  let tick;
+  const render=languageRenderer(fn=>{tick=fn});
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    if(url!=="/api/gen/chat") return Response.json({});
+    calls.push({key:init.headers["Idempotency-Key"],...JSON.parse(init.body)});
+    if(calls.length===1) return Response.json({code:"duplicate_in_progress",error:"生成中",text:"部分"},{status:409});
+    if(calls.length===2) return Response.json({code:"MODEL_FAILED",error:"已退积分",text:"部分回答"},{status:502});
+    return Response.json({text:"完成"});
+  });
+  render().auth({id:"A"});render();render();await flush();
+  tick();await flush();
+  const view=render();
+  assert.equal(JSON.parse(disk.get("language-sessions-v2:A"))[0].msgs.at(-1).content,"部分回答");
+  assert.ok(!disk.has("language-pending-s:A"));
+  if(edit){
+    view.nodes.find(p=>p.children==="编辑").onClick();
+    render().nodes.find(p=>p.rows===3).onChange({target:{value:"修改"}});
+    render().nodes.find(p=>p.children==="重新发送").onClick();
+  }else{
+    view.input.onChange({target:{value:"追问"}});
+    render().nodes.find(p=>p["aria-label"]==="发送").onClick();
+  }
+  await flush();
+  assert.deepEqual(calls.map(c=>c.checkOnly),[true,true,false]);
+  assert.equal(calls[0].key,intent.key);
+  assert.equal(calls[1].key,intent.key);
+  assert.notEqual(calls[2].key,intent.key);
+  assert.deepEqual(calls[2].messages.map(m=>m.content),edit?["修改"]:["第一问","部分回答","追问"]);
 });

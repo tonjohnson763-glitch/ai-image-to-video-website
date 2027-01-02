@@ -1,7 +1,7 @@
 import { validateImages, withImages } from "@/lib/chat-vision.ts";
 import {touchActivity} from '@/lib/activity';
 import { privateApi } from "@/lib/private-api";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
 import { paidAccessAllowed } from "@/lib/paid-access";
 import { moderatePrompt } from "@/lib/moderation";
@@ -31,13 +31,6 @@ async function handlePOST(req: NextRequest) {
   if (!message || message.length > 4000) return NextResponse.json({ error: "消息为空或过长" }, { status: 400 });
   const def = evaLlmModel(model)!;
   model = def.id;
-  if (evaLlmUpstreamUnavailable(model))
-    return NextResponse.json({ error: "该模型暂不可用，未扣积分", code: "MODEL_UNAVAILABLE" }, { status: 503 });
-  if (!evaLlmVerified(model))
-    return NextResponse.json({ error: "该模型协议待核实，暂未开放真实生成，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
-  if (!evaLlmPriceKnown(def))
-    return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "MODEL_LLM_PRICE_UNKNOWN" }, { status: 503 });
-  if (!evaLlmRealEnabled(def)) return NextResponse.json({ error: "语言助手待开启，未扣积分", code: "MODEL_LLM_DISABLED" }, { status: 503 });
   if(user&&!checkOnly)await touchActivity(user.id);
   const gate = requireVerified(user);
   if (gate) return NextResponse.json({ error: gate.error, code: gate.code }, { status: gate.status });
@@ -84,24 +77,46 @@ async function handlePOST(req: NextRequest) {
   if (!idem) return NextResponse.json({ error: "缺少有效请求编号", code: "IDEMPOTENCY_KEY_REQUIRED" }, { status: 400 });
   const fingerprint = await requestFingerprint({ business: "llm", model, message, messages: rawHist, ...(images.hashes.length ? { imageHashes: images.hashes } : {}), presetId: preset ? String(body.presetId) : null });
   const existing = await db.prepare("SELECT * FROM eva_calls WHERE user_id=? AND business='llm' AND idempotency_key=?")
-    .bind(user.id, idem).first<Record<string, unknown>>().catch(() => null);
+    .bind(user.id, idem).first<Record<string, unknown>>();
   if (existing) {
     if (existing.request_fingerprint !== fingerprint)
       return NextResponse.json({ error: "请求编号已用于不同内容", code: "idempotency_conflict" }, { status: 409 });
     if (existing.state === "succeeded" && existing.result_json)
       return NextResponse.json(JSON.parse(String(existing.result_json)));
-    if (existing.state === "delivery_pending" || existing.state === "refund_pending") {
-      let deliveredText = "";
-      try { deliveredText = String(JSON.parse(String(existing.result_json ?? "{}")).text ?? ""); } catch {}
-      return NextResponse.json({ error: "回复已送达，积分待核对，可继续聊天", code: "REVIEW_PENDING", text: deliveredText, delivered: !!deliveredText, settlement: "pending" }, { status: 409 });
+    let deliveredText = "";
+    try { deliveredText = String(JSON.parse(String(existing.result_json ?? "{}")).text ?? ""); } catch {}
+    const partial = { text: deliveredText, delivered: !!deliveredText };
+    // Upstream has a hard 120s limit. A crashed producer cannot own a hold forever.
+    const abandoned = existing.state === "held" && Date.parse(String(existing.created_at)) <= Date.now() - 180000;
+    const interrupted = existing.state === "delivery_pending" && existing.first_error === "stream_interrupted";
+    if (abandoned || interrupted || existing.state === "refund_pending" || existing.state === "failed_refunded") {
+      const refunded = existing.state === "failed_refunded" ||
+        await refundCall(db, String(existing.id), "stream_interrupted", abandoned);
+      if (!refunded && abandoned) return NextResponse.json({ error: "正在核对结果", code: "duplicate_in_progress" }, { status: 409 });
+      return NextResponse.json({ ...partial, error: refunded ? "生成中断，已退积分，可重新发送" : "生成中断，退款处理中，可继续提问",
+        code: refunded ? "MODEL_FAILED" : "REFUND_PENDING" }, { status: 502 });
     }
-    if (existing.state === "failed_refunded")
-      return NextResponse.json({ error: "生成失败，已退积分", code: "MODEL_FAILED" }, { status: 502 });
-    return NextResponse.json({ error: "相同请求处理中，请勿重复提交", code: "duplicate_in_progress" }, { status: 409 });
+    if (existing.state === "delivery_pending")
+      return NextResponse.json({ ...partial, error: "回复已送达，积分待核对，可继续聊天", code: "REVIEW_PENDING", settlement: "pending" }, { status: 409 });
+    return NextResponse.json({ ...partial, error: "正在生成，自动恢复中", code: "duplicate_in_progress" }, { status: 409 });
   }
-  // A lookup miss (including unavailable storage) must never fall through to a hold.
-  if (checkOnly)
+  if (checkOnly) {
+    if (body.closeMissing === true) {
+      await db.prepare(`INSERT OR IGNORE INTO language_closed_keys(user_id,request_key)
+        SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM eva_calls WHERE user_id=? AND business='llm' AND idempotency_key=?)`)
+        .bind(user.id, idem, user.id, idem).run();
+      if (await db.prepare("SELECT 1 FROM language_closed_keys WHERE user_id=? AND request_key=?").bind(user.id,idem).first())
+        return NextResponse.json({ error: "请求未受理，未扣积分，可重新发送", code: "REQUEST_CLOSED" }, { status: 409 });
+    }
     return NextResponse.json({ error: "暂未查到结果，请稍后核对", code: "REVIEW_PENDING" }, { status: 409 });
+  }
+  if (evaLlmUpstreamUnavailable(model))
+    return NextResponse.json({ error: "该模型暂不可用，未扣积分", code: "MODEL_UNAVAILABLE" }, { status: 503 });
+  if (!evaLlmVerified(model))
+    return NextResponse.json({ error: "该模型协议待核实，暂未开放真实生成，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
+  if (!evaLlmPriceKnown(def))
+    return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "MODEL_LLM_PRICE_UNKNOWN" }, { status: 503 });
+  if (!evaLlmRealEnabled(def)) return NextResponse.json({ error: "语言助手待开启，未扣积分", code: "MODEL_LLM_DISABLED" }, { status: 503 });
   const ref = "eva-llm-" + crypto.randomUUID();
   try {
     const nowSec = Math.floor(Date.now()/1000);
@@ -110,6 +125,7 @@ async function handlePOST(req: NextRequest) {
       .bind(ref, user.id, model, idem, credits, creditsToCostFen(credits), fingerprint, estMicro, new Date().toISOString(), new Date().toISOString(), credits, model===ASTRA_ID?2:1, nowSec, nowSec+3600).run();
   } catch (e) {
     const msg = String(e);
+    if (msg.includes("language_request_closed")) return NextResponse.json({ error: "请求已关闭，未扣积分，可重新发送", code: "REQUEST_CLOSED" }, { status: 409 });
     if (msg.includes("UNIQUE") || msg.includes("unique")) return NextResponse.json({ error: "重复提交，已拦截未重复扣费", code: "duplicate" }, { status: 409 });
     if (msg.includes("unverified")) return NextResponse.json({ error: "该模型未开放或次数已用完，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
     if (msg.includes("budget")) return NextResponse.json({ error: "预算已用完，未扣积分", code: "MODEL_BUDGET" }, { status: 429 });
@@ -172,33 +188,53 @@ async function handlePOST(req: NextRequest) {
   };
 
   if (body.stream === true) {
+    const streamMessages = withImages(sendMessages, images.urls);
     const enc = new TextEncoder();
     let cancelled = false;
-    const stream = new ReadableStream({
+    const checkpoint = async (text: string) => {
+      await db.prepare("UPDATE eva_calls SET result_json=? WHERE id=? AND state='held'")
+        .bind(JSON.stringify({ text }), ref).run().catch(() => console.error("chat_checkpoint_failed"));
+    };
+    const stream = new ReadableStream<Uint8Array>({
       cancel() { cancelled = true; },
-      async start(controller) {
-        const send = (o: unknown) => {
-          if (!cancelled) controller.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
-        };
-        let text = "";
-        let usage: Usage | null = null;
-        let finishReason: string | null = null;
-        try {
-          for await (const ev of evaChatStream(model, withImages(sendMessages, images.urls))) {
-            if (ev.delta) { text += ev.delta; send({ delta: ev.delta }); }
-            if (ev.usage) usage = ev.usage;
-            if ("finishReason" in ev && ev.finishReason) finishReason = ev.finishReason;
-          }
-          if (!text.trim()) throw Error("empty_result");
-          const result = await settle(text, usage, finishReason);
-          send("error" in result ? result : { done: true, credits: result.credits, billedCredits: result.billedCredits, heldCredits: result.heldCredits, releasedCredits: result.releasedCredits, delivery: result.delivery, finishReason: result.finishReason, settlement: "succeeded", balanceRefresh: true });
-        } catch (e) {
-          send(text.trim() ? await pending("stream_interrupted", text) : await failed(e));
-        } finally {
-          if (!cancelled) controller.close();
-        }
+      start(controller) {
+        // Register the running producer with waitUntil independently of SSE cancellation.
+        after(produce(controller));
       },
     });
+    async function produce(controller: ReadableStreamDefaultController<Uint8Array>) {
+      let savedAt = 0;
+      const send = (o: unknown) => {
+        if (cancelled) return;
+        try { controller.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`)); }
+        catch { cancelled = true; }
+      };
+      let text = "";
+      let usage: Usage | null = null;
+      let finishReason: string | null = null;
+      try {
+        for await (const ev of evaChatStream(model, streamMessages)) {
+          if (ev.delta) {
+            text += ev.delta;
+            send({ delta: ev.delta });
+            if (Date.now() - savedAt >= 2000) {
+              await checkpoint(text);
+              savedAt = Date.now();
+            }
+          }
+          if (ev.usage) usage = ev.usage;
+          if ("finishReason" in ev && ev.finishReason) finishReason = ev.finishReason;
+        }
+        if (!text.trim()) throw Error("empty_result");
+        const result = await settle(text, usage, finishReason);
+        send("error" in result ? result : { done: true, credits: result.credits, billedCredits: result.billedCredits, heldCredits: result.heldCredits, releasedCredits: result.releasedCredits, delivery: result.delivery, finishReason: result.finishReason, settlement: "succeeded", balanceRefresh: true });
+      } catch (e) {
+        if (text) await checkpoint(text);
+        send({ ...await failed(text ? Error("stream_interrupted") : e), text });
+      } finally {
+        if (!cancelled) controller.close();
+      }
+    }
     return new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no" } });
   }
