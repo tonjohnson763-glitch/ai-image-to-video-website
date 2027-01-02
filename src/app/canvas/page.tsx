@@ -823,7 +823,7 @@ const chip = (active: boolean) =>
 const menuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-[#DDEEE5] hover:bg-[#14332B]";
 
 const addMenu = (at: { x: number; y: number} | null) => (
-<div data-ui className="max-h-[70dvh] w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-[#2A5246] bg-[#0E2A24]/95 p-2 shadow-2xl backdrop-blur">
+<div data-ui className="pointer-events-auto max-h-[70dvh] overscroll-contain touch-pan-y w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-[#2A5246] bg-[#0E2A24]/95 p-2 shadow-2xl backdrop-blur">
 <p className="px-3 pb-1 pt-1.5 text-xs text-[#6B8F81]">添加节点</p>
 {(["text", "script", "image", "video"] as NodeKind[]).map((k) => (
 <button key={k} type="button" className={menuItem} onClick={() => addNode(k, at?? undefined)}>
@@ -1387,7 +1387,12 @@ className="min-h-12 w-full rounded-xl bg-[#007F62] py-2.5 text-[15px] font-semib
 
 {/* 双击添加节点菜单 */}
 {menu && (
-<div id="canvas-add-menu" role="dialog" aria-label="添加节点" data-ui className="absolute z-40" style={{ left: Math.max(8, Math.min(menu.sx, (containerRef.current?.clientWidth ?? 390) - 232)), top: Math.max(8, Math.min(menu.sy, (containerRef.current?.clientHeight ?? 600) - 320))}}>
+<div id="canvas-add-menu" role="dialog" aria-label="添加节点" data-ui className="absolute z-40 flex flex-col items-start [&>div]:min-h-0" style={{
+  left: `clamp(8px, ${menu.sx}px, 100% - 14rem - 8px)`,
+  top: `clamp(8px, ${menu.sy}px, 30% - 8px)`,
+  bottom: "calc(8px + env(safe-area-inset-bottom, 0px))",
+  pointerEvents: "none",
+}}>
 {addMenu({ x: menu.wx, y: menu.wy})}
 </div>
 )}

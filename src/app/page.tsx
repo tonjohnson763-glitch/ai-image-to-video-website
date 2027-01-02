@@ -110,6 +110,31 @@ function readHistory(): HistoryItem[] {
   }
 }
 
+function Cover({ src, title, aspect }: { src?: string; title: string; aspect: string }) {
+  const [state, setState] = useState(src ? "loading" : "missing");
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    if (state !== "loading") return;
+    if (image.current?.complete) {
+      setState(image.current.naturalWidth ? "ready" : "missing");
+      return;
+    }
+    const timer = setTimeout(() => setState("missing"), 8000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return (
+    <div className={`relative flex ${aspect} w-full items-center justify-center bg-gradient-to-br from-[#1C4036] to-[#0E2A24] text-sm text-[#BFD4CB]`}>
+      {state === "loading" ? "封面加载中" : state === "missing" ? "暂无封面" : null}
+      {src && state !== "missing" && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img ref={image} src={src} alt={title} decoding="async"
+          onLoad={() => setState("ready")} onError={() => setState("missing")}
+          className={`absolute inset-0 h-full w-full object-cover ${state === "ready" ? "" : "opacity-0"}`} />
+      )}
+    </div>
+  );
+}
+
 export default function Home() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [extras, setExtras] = useState<File[]>([]);
@@ -401,10 +426,13 @@ export default function Home() {
 
   // 热门提示词栏：优先读 /api/hot-prompts（D1），失败/为空保留静态兜底
   useEffect(() => {
-    fetch("/api/hot-prompts")
+    fetch("/api/hot-prompts", { signal: AbortSignal.timeout(8000) })
       .then((r) => r.json())
       .then((d: { items?: HotPrompt[] }) => {
-        if (Array.isArray(d.items) && d.items.length > 0) setHotPrompts(d.items);
+        if (Array.isArray(d.items) && d.items.length > 0) setHotPrompts(d.items.map(item => ({
+          ...item,
+          posterUrl: item.posterUrl || HOT_PROMPTS_FALLBACK.find(p => p.code === item.code)?.posterUrl || "",
+        })));
       })
       .catch(() => {});
   }, []);
@@ -1132,12 +1160,7 @@ export default function Home() {
           {TEMPLATE_CARDS.map((card, i) => (
             <article key={card.title} className="w-64 shrink-0 snap-start overflow-hidden rounded-2xl border border-[#23473D] bg-[#0E2A24] sm:w-auto">
               <div className="relative">
-                {hotPrompts[i]?.posterUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={hotPrompts[i].posterUrl} alt={card.title} loading="lazy" decoding="async" className="aspect-[16/10] w-full object-cover" />
-                ) : (
-                  <div className="flex aspect-[16/10] w-full items-center justify-center bg-gradient-to-br from-[#1C4036] to-[#0E2A24] text-sm text-[#7FA393]">封面加载中</div>
-                )}
+                <Cover key={hotPrompts[i]?.posterUrl} src={hotPrompts[i]?.posterUrl} title={card.title} aspect="aspect-[16/10]" />
                 <span className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-xs text-white">▶</span>
                 <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/80 to-transparent p-3 pt-8">
                   <h3 className="text-[15px] font-semibold text-white">{card.title}</h3>
@@ -1169,12 +1192,7 @@ export default function Home() {
               onKeyDown={(e) => { if (e.key === "Enter") applyHotPrompt(item); }}
               className="w-40 shrink-0 cursor-pointer snap-start overflow-hidden rounded-2xl border border-[#23473D] bg-[#0E2A24] transition hover:border-[#007F62]/60 sm:w-auto">
               <div className="relative">
-                {item.posterUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={item.posterUrl} alt={item.title} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = "none"; }} className="aspect-[4/5] w-full bg-gradient-to-br from-[#1C4036] to-[#0E2A24] object-cover" />
-                ) : (
-                  <div className="flex aspect-[4/5] w-full items-center justify-center bg-gradient-to-br from-[#1C4036] to-[#0E2A24] text-sm text-[#7FA393]">封面加载中</div>
-                )}
+                <Cover key={item.posterUrl} src={item.posterUrl} title={item.title} aspect="aspect-[4/5]" />
                 <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-xs font-bold text-[#83E3BF]">#{item.rank}</span>
                 <span className="absolute bottom-2 right-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-[#DDEEE5]">{item.duration}秒 · {item.aspect}</span>
               </div>

@@ -29,7 +29,14 @@ const worker = {
         { status: 403, headers: privateHeaders },
       );
     const response = await app.fetch(request, env, ctx);
-    if (!url.pathname.startsWith("/api/")) return response;
+    if (!url.pathname.startsWith("/api/")) {
+      if (!/^text\/html\b/i.test(response.headers.get("content-type") ?? "")) return response;
+      const page = new Response(response.body, response);
+      if (!/\bno-store\b/i.test(page.headers.get("cache-control") ?? "")) {
+        page.headers.set("Cache-Control", "private, no-cache, max-age=0, must-revalidate");
+      }
+      return page;
+    }
     let body = response.body;
     // Workers derive Content-Length from the stream, ignoring a manually set
     // header. Restore the exact partial length after OpenNext wraps the body.
