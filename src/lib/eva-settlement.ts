@@ -14,9 +14,10 @@ export async function refundCall(db: Db, ref: string, reason: string) {
     console.error(JSON.stringify({ event: "eva_refund_pending", ref }));
   }
   return Boolean(await db.prepare(`SELECT id FROM eva_calls c WHERE id=? AND state='failed_refunded'
-    AND EXISTS(SELECT 1 FROM credit_ledger l WHERE l.user_id=c.user_id AND l.amount=c.credits AND
+    AND ((c.business='audio' AND c.model_id='eva-audio-suno-v6-assets' AND c.credits=0)
+      OR EXISTS(SELECT 1 FROM credit_ledger l WHERE l.user_id=c.user_id AND l.amount=c.credits AND
       ((c.held_credits IS NOT NULL AND l.kind='refund' AND l.ref=c.id) OR
-       (c.held_credits IS NULL AND l.kind='grant' AND l.ref=c.id||'-refund')))`)
+       (c.held_credits IS NULL AND l.kind='grant' AND l.ref=c.id||'-refund'))))`)
     .bind(ref).first().catch(() => null));
 }
 

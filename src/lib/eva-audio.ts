@@ -26,13 +26,13 @@ export function evaAudioRealEnabled(): boolean {
 const BASE = "https://api.eveapis.com/v1";
 async function call(path: string, init?: RequestInit) {
   const res = await fetch(BASE + path, {
-    ...init,
+    ...init, redirect: "error", signal: AbortSignal.timeout(60000),
     headers: { Authorization: `Bearer ${evaAudioKey()}`, "Content-Type": "application/json", ...((init?.headers as Record<string,string>) ?? {}) },
   });
   const text = await res.text();
   let json: Record<string, unknown> = {};
   try { json = JSON.parse(text); } catch { /* keep empty */ }
-  if (!res.ok) throw new Error(`upstream ${res.status}: ${text.slice(0, 200)}`);
+  if (!res.ok) throw new Error(`upstream ${res.status}`);
   return json;
 }
 export async function evaAudioCreate(prompt: string, seconds = 4, idempotencyKey?: string): Promise<string> {

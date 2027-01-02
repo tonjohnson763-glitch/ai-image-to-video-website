@@ -17,9 +17,13 @@ test("seed audio upstream and pricing", () => {
 test("hold settle refund wiring", () => {
   assert.match(gen, /business.*audio|'audio'/);
   assert.match(gen, /held/);
-  assert.match(gen, /refundCall/);
-  assert.match(status, /billed_credits/);
-  assert.match(status, /refundCall/);
+  const settle = readFileSync("src/lib/audio-settlement.ts", "utf8");
+  for (const route of [gen, status]) {
+    assert.match(route, /failAudio/);
+    assert.match(route, /completeAudio/);
+  }
+  assert.match(settle, /billed_credits/);
+  assert.match(settle, /refundCall/);
 });
 test("audio page and nav visible", () => {
   assert.match(page, /Seed Audio 1\.5/);
@@ -44,5 +48,5 @@ test("audio billing idempotency", () => {
   assert.match(gen, /raced/);
   assert.match(gen, /evaAudioCreate\(prompt, cap, ref\)/);
   assert.match(lib, /1\.5/);
-  assert.match(status, /!result\.audioUrl/);
+  assert.match(status, /httpsAudio\(result\.audioUrl\)/);
 });
