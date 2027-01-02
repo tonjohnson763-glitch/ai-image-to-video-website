@@ -43,7 +43,7 @@ test("MJ async submit+poll, failure reason kept", async () => {
     return Response.json({ status: "SUCCESS", data: [{ url: "https://cdn.example.com/a.png" }] });
   };
   try {
-    const imgs = await llm.evaImageGenerate("eva-img-midjourney-v9", "p", "9:16");
+    const { images: imgs } = await llm.evaImageGenerate("eva-img-midjourney-v9", "p", "9:16");
     assert.deepEqual(imgs, ["https://cdn.example.com/a.png"]);
     assert.equal(calls[0], "https://api.eveapis.com/midjourney/tasks");
     assert.equal(calls[1], "https://api.eveapis.com/midjourney/tasks/mj-1");
@@ -60,7 +60,7 @@ test("MJ v8.2-jm official channel: images async n=4 poll", async () => {
     return Response.json({ status: "completed", data: [{ url: "https://cdn.example.com/b.png" }] });
   };
   try {
-    const imgs = await llm.evaImageGenerate("eva-img-midjourney-v8.2-jm", "p", "9:16");
+    const { images: imgs } = await llm.evaImageGenerate("eva-img-midjourney-v8.2-jm", "p", "9:16");
     assert.deepEqual(imgs, ["https://cdn.example.com/b.png"]);
     assert.equal(calls[0][0], "https://api.eveapis.com/v1/images/generations");
     assert.deepEqual(calls[0][1], { model: "midjourney-v8.2-jm", prompt: "p", size: "9:16", resolution: "1K", n: 4 });

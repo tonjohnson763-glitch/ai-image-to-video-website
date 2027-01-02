@@ -86,10 +86,55 @@ export function saleCreditsFromMicro(costMicro: number): number {
 export function evaLlmPriceKnown(m: { inputYuanPerM: number | null; outputYuanPerM: number | null; yuanPerCall: number | null }) {
   return m.yuanPerCall !== null || (m.inputYuanPerM !== null && m.outputYuanPerM !== null);
 }
+// Freeze amount: fixed-price models freeze their sale price; token
+// models freeze the cap (holdCredits) and settle by actual usage,
+// refunding the difference (0028 billed<=held partial release).
 export function evaImageQuoteCredits(id: string): number | null {
   const m = evaImageModel(id);
   if (!m || m.yuanPerImage === null) return null;
-  return saleCredits(m.yuanPerImage);
+  return m.tokenRates ? m.tokenRates.holdCredits : saleCredits(m.yuanPerImage);
+}
+export function evaImageSupportedAspects(id: string): string[] | null {
+  return evaImageModel(id)?.aspects ?? null;
+}
+export function evaImageAspectSupported(id: string, aspect: string): boolean {
+  const aspects = evaImageSupportedAspects(id);
+  return !aspects || aspects.includes(aspect);
+}
+export type EvaImageUsage = Record<string, unknown>;
+// Actual billed credits for token models from upstream usage, capped
+// at the hold, ceil to 0.1, min 0.1. Null when usage is missing or
+// unusable (caller settles at the displayed estimate and records it). Cost micro:
+// tokens x yuanPerM (yuan/1M tokens -> micro-yuan per token = rate).
+export function evaImageTokenBilledCredits(id: string, usage: unknown, holdCredits: number): number | null {
+  const m = evaImageModel(id);
+  const r = m?.tokenRates;
+  if (!r || !usage || typeof usage !== "object") return null;
+  const u = usage as Record<string, unknown>;
+  const num = (v: unknown) => ((typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v))) && Number.isSafeInteger(Number(v)) && Number(v) >= 0 ? Number(v) : null);
+  const details = (u.input_tokens_details ?? u.prompt_tokens_details) as Record<string, unknown> | undefined;
+  const input = num(u.input_tokens) ?? num(u.prompt_tokens);
+  const output = num(u.output_tokens) ?? num(u.completion_tokens);
+  const total = num(u.total_tokens);
+  let costMicro: number | null = null;
+  if (r.totalYuanPerM !== undefined) {
+    const tokens = total ?? (input !== null && output !== null ? input + output : null);
+    if (tokens !== null && tokens > 0) costMicro = tokens * r.totalYuanPerM;
+  } else if (output !== null && output > 0) {
+    const cached = num(details?.cached_tokens) ?? num(u.cached_tokens) ?? 0;
+    const imageIn = num(details?.image_tokens) ?? num(u.image_tokens) ?? 0;
+    const textIn = num(details?.text_tokens) ?? num(u.text_tokens)
+      ?? Math.max(0, (input ?? 0) - cached - imageIn);
+    const parts: [number, number | undefined][] = [
+      [textIn, r.textYuanPerM], [imageIn, r.imageYuanPerM],
+      [cached, r.cachedYuanPerM], [output ?? 0, r.outputYuanPerM],
+    ];
+    if (parts.some(([t, rate]) => t > 0 && rate === undefined)) return null;
+    const sum = parts.reduce((acc, [t, rate]) => acc + t * (rate ?? 0), 0);
+    if (sum > 0) costMicro = sum;
+  }
+  if (costMicro === null) return null;
+  return Math.min(holdCredits, saleCreditsFromMicro(Math.round(costMicro)));
 }
 // Public views: sale credits only, never purchase price/margin/secret state.
 export function evaLlmPublicModels() {
@@ -106,7 +151,13 @@ export function evaImagePublicModels() {
   return [...EVA_IMAGE_CATALOG].sort((a, b) => Number(evaImageVerified(b.id)) - Number(evaImageVerified(a.id))).map((m) => ({
     id: m.id, name: m.name, family: m.family, enabled: evaImageRealEnabled() && m.yuanPerImage !== null && evaImageVerified(m.id) && !EVA_IMAGE_UNAVAILABLE.has(m.id),
     priceKnown: m.yuanPerImage !== null,
-    creditsPerImage: evaImageQuoteCredits(m.id),
+    // Token models display the estimate; the freeze cap is separate.
+    creditsPerImage: m.tokenRates ? m.tokenRates.estimateCredits : evaImageQuoteCredits(m.id),
+    ...(m.aspects ? { aspects: m.aspects } : {}),
+    ...(m.tokenRates ? {
+      holdCredits: m.tokenRates.holdCredits,
+      billingNote: `按实际Token结算，预估${m.tokenRates.estimateCredits}积分/次，先冻结${m.tokenRates.holdCredits}积分封顶，退还差额。无用量数据时按预估结算`,
+    } : {}),
   }));
 }
 export async function evaChat(modelId: string, messages: ChatMessage[]) {
@@ -137,6 +188,13 @@ export async function evaChat(modelId: string, messages: ChatMessage[]) {
 //   size=<aspect ratio>, resolution 1K, poll
 //   GET /v1/images/generations/{id}. Cost ¥0.132/image x4.
 // - Gemini/Grok etc: aspect_ratio (gemini-2.5-flash-image verified).
+// - 2027-01-02 additions (EVA pricing descriptions, not yet real-tested):
+//   mango-4/mango-v3-pro lock resolution "1k" + aspect_ratio;
+//   soul-2-standard lock resolution "720p", n=1, aspect_ratio;
+//   muse-image takes ratio (not aspect_ratio);
+//   midjourney-v7 goes through /v1/images/generations like v8.2-jm
+//   (size=<aspect>, resolution 1K) but n=1 for one 4-image set;
+//   gpt-image-2-token / gpt-image-2.6-sunburst-token use GPT size.
 const ASPECT_PIXELS: Record<string, string> = {
   "9:16": "768x1365", "16:9": "1365x768", "1:1": "1024x1024",
   "3:4": "896x1195", "4:3": "1195x896", "21:9": "1536x658",
@@ -146,6 +204,14 @@ export function evaImageBody(upstream: string, prompt: string, aspect: string) {
   const px = ASPECT_PIXELS[aspect] ?? "1024x1024";
   if (upstream === "midjourney-v8.2-jm")
     return { model: upstream, prompt, size: aspect, resolution: "1K", n: 4 };
+  if (upstream === "midjourney-v7")
+    return { model: upstream, prompt, size: aspect, resolution: "1K", n: 1 };
+  if (upstream === "mango-4" || upstream === "mango-v3-pro")
+    return { model: upstream, prompt, n: 1, resolution: "1k", aspect_ratio: aspect };
+  if (upstream === "soul-2-standard")
+    return { model: upstream, prompt, n: 1, resolution: "720p", aspect_ratio: aspect };
+  if (upstream === "muse-image")
+    return { model: upstream, prompt, n: 1, ratio: aspect };
   if (/^midjourney/i.test(upstream))
     return { model: upstream, prompt, resolution: "1K", aspect_ratio: aspect, n: 1 };
   if (/seedream/i.test(upstream))
@@ -169,6 +235,16 @@ function imageUrls(data: Record<string, unknown>): string[] {
     if (Array.isArray(v)) v.forEach(push); else push(v);
   }
   push(data.url); push(data.image_url);
+  for (const nested of [data.result, data.data]) {
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      const result = nested as Record<string, unknown>;
+      for (const key of ["data", "images", "urls"]) {
+        const list = result[key];
+        if (Array.isArray(list)) list.forEach(push);
+      }
+      push(result.url); push(result.image_url);
+    }
+  }
   return [...new Set(out)];
 }
 async function evaMidjourneyGenerate(upstream: string, prompt: string, aspect: string) {
@@ -182,7 +258,7 @@ async function evaMidjourneyGenerate(upstream: string, prompt: string, aspect: s
   if (!res.ok) throw await upstreamHttpError("mj_submit", res);
   const data = (await res.json()) as Record<string, unknown>;
   const direct = imageUrls(data);
-  if (direct.length) return direct;
+  if (direct.length) return { images: direct, usage: null as EvaImageUsage | null };
   const id = data.id ?? data.task_id;
   if (typeof id !== "string" || !id)
     throw Error(`mj_no_id:keys=${Object.keys(data).slice(0, 12).join(",")}`);
@@ -199,7 +275,7 @@ async function evaMidjourneyGenerate(upstream: string, prompt: string, aspect: s
     const status = String(d.status ?? "").toUpperCase();
     if (status === "SUCCESS" || status === "COMPLETED" || status === "SUCCEEDED") {
       const urls = imageUrls(d);
-      if (urls.length) return urls;
+      if (urls.length) return { images: urls, usage: null as EvaImageUsage | null };
       throw Error(`mj_empty_result:task=${id}`);
     }
     if (status === "FAILURE" || status === "FAILED" || status === "ERROR")
@@ -208,45 +284,62 @@ async function evaMidjourneyGenerate(upstream: string, prompt: string, aspect: s
   throw Error(`mj_timeout:task=${id}`);
 }
 
-async function evaMj82JmGenerate(prompt: string, aspect: string) {
+function usageOf(data: Record<string, unknown>): EvaImageUsage | null {
+  const nested = Array.isArray(data.data) ? data.data[0] : data.data;
+  for (const source of [data, data.result, nested]) {
+    const usage = (source as Record<string, unknown> | undefined)?.usage;
+    if (usage && typeof usage === "object" && !Array.isArray(usage)) return usage as EvaImageUsage;
+  }
+  return null;
+}
+// /v1/images/generations with async-id polling (midjourney-v8.2-jm,
+// midjourney-v7, and sunburst-token with X-EVA-Async: 1). Direct
+// data[] multi-image responses and polled results both carry usage
+// through for token settlement.
+async function evaImagesAsyncGenerate(upstream: string, prompt: string, aspect: string, asyncHeader = false) {
   const key = process.env.EVA_IMAGE_API_KEY!.trim();
-  const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+  const headers: Record<string, string> = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+  if (asyncHeader) headers["X-EVA-Async"] = "1";
   const base = evaImageBaseUrl()!;
+  const tag = upstream === "midjourney-v8.2-jm" ? "mj82" : "imgasync";
   const res = await fetch(`${base}/images/generations`, {
     method: "POST", redirect: "manual", headers,
-    body: JSON.stringify(evaImageBody("midjourney-v8.2-jm", prompt, aspect)),
+    body: JSON.stringify(evaImageBody(upstream, prompt, aspect)),
     signal: AbortSignal.timeout(120000),
   });
-  if (!res.ok) throw await upstreamHttpError("mj82_submit", res);
+  if (!res.ok) throw await upstreamHttpError(`${tag}_submit`, res);
   const data = (await res.json()) as Record<string, unknown>;
   const direct = imageUrls(data);
-  if (direct.length) return direct;
+  if (direct.length) return { images: direct, usage: usageOf(data) };
   const id = data.id ?? data.task_id ?? data.request_id;
   if (typeof id !== "string" || !id)
-    throw Error(`mj82_no_id:keys=${Object.keys(data).slice(0, 12).join(",")}`);
+    throw Error(`${tag}_no_id:keys=${Object.keys(data).slice(0, 12).join(",")}`);
   for (let i = 0; i < 108; i++) {
     await new Promise((r) => setTimeout(r, 5000));
     const q = await fetch(`${base}/images/generations/${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${key}` }, redirect: "manual",
       signal: AbortSignal.timeout(30000),
     });
-    if (!q.ok) throw await upstreamHttpError("mj82_query", q);
+    if (!q.ok) throw await upstreamHttpError(`${tag}_query`, q);
     const d = (await q.json()) as Record<string, unknown>;
     const urls = imageUrls(d);
-    if (urls.length) return urls;
+    if (urls.length) return { images: urls, usage: usageOf(d) };
     const status = String(d.status ?? "").toUpperCase();
     if (status === "FAILURE" || status === "FAILED" || status === "ERROR")
-      throw Error(`mj82_failed:task=${id}:${sanitizeUpstreamDetail(JSON.stringify(d.error ?? d.fail_reason ?? ""))}`);
+      throw Error(`${tag}_failed:task=${id}:${sanitizeUpstreamDetail(JSON.stringify(d.error ?? d.fail_reason ?? ""))}`);
     if (status === "SUCCESS" || status === "COMPLETED" || status === "SUCCEEDED")
-      throw Error(`mj82_empty_result:task=${id}`);
+      throw Error(`${tag}_empty_result:task=${id}`);
   }
-  throw Error(`mj82_timeout:task=${id}`);
+  throw Error(`${tag}_timeout:task=${id}`);
 }
 export async function evaImageGenerate(modelId: string, prompt: string, aspect: string) {
   const m = evaImageModel(modelId);
   if (!m) throw Error("model");
   if (!evaImageRealEnabled() || !evaImageBaseUrl()) throw Error("disabled");
-  if (m.upstream === "midjourney-v8.2-jm") return evaMj82JmGenerate(prompt, aspect);
+  if (m.upstream === "midjourney-v8.2-jm" || m.upstream === "midjourney-v7")
+    return evaImagesAsyncGenerate(m.upstream, prompt, aspect);
+  if (m.upstream === "gpt-image-2.6-sunburst-token")
+    return evaImagesAsyncGenerate(m.upstream, prompt, aspect, true);
   if (/^midjourney/i.test(m.upstream)) return evaMidjourneyGenerate(m.upstream, prompt, aspect);
   const res = await fetch(`${evaImageBaseUrl()}/images/generations`, {
     method: "POST", redirect: "manual",
@@ -259,7 +352,7 @@ export async function evaImageGenerate(modelId: string, prompt: string, aspect: 
   const images = imageUrls(data);
   if (!images.length)
     throw Error(`image_empty_result:keys=${Object.keys(data).slice(0, 12).join(",")}`);
-  return images;
+  return { images, usage: usageOf(data) };
 }
 
 // SPEED-B: upstream SSE streaming. Yields text deltas; final event

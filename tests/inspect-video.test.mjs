@@ -57,7 +57,7 @@ test("MODEL-INFO-01 advisories leave H3 and Seedream available", async () => {
       assert.match(stabilityNote(m.id), /失败.*稳定性待确认/);
     assert.ok(!m.unavailable);
   }
-  assert.equal(EVA_IMAGE_PUBLIC.length, 27);
+  assert.equal(EVA_IMAGE_PUBLIC.length, 34);
   const initial = EVA_IMAGE_PUBLIC.find(m => m.available);
   assert.equal(initial.id, "eva-img-seedream-5.0-pro");
   assert.equal(initial.creditsPerImage, 0.3);

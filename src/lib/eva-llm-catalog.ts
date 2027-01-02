@@ -9,7 +9,8 @@
 // 系数×7.3=人民币价（与官网页面标注一致，如 gpt-6.3-astra 输入
 // ¥1.68/输出 ¥8.4 每百万）。售价=进货×1.8，单次最低 0.1 积分。
 export interface EvaLlmModel{id:string;upstream:string;name:string;family:string;priceText:string;inputYuanPerM:number|null;outputYuanPerM:number|null;yuanPerCall:number|null}
-export interface EvaImageModel{id:string;upstream:string;name:string;family:string;priceText:string;yuanPerImage:number|null}
+export interface EvaImageTokenRates{totalYuanPerM?:number;textYuanPerM?:number;imageYuanPerM?:number;cachedYuanPerM?:number;outputYuanPerM?:number;holdCredits:number;estimateCredits:number}
+export interface EvaImageModel{id:string;upstream:string;name:string;family:string;priceText:string;yuanPerImage:number|null;aspects?:string[];tokenRates?:EvaImageTokenRates}
 export const EVA_LLM_CATALOG: EvaLlmModel[] = [
  {id:"eva-llm-gemini-3.1-pro-preview-per-call",upstream:"gemini-3.1-pro-preview-per-call",name:"gemini-3.1-pro-preview-per-call",family:"gemini",priceText:"¥0.08/次",inputYuanPerM:null,outputYuanPerM:null,yuanPerCall:0.08},
  {id:"eva-llm-grok-4.6",upstream:"grok-4.6",name:"grok-4.6",family:"grok",priceText:"输入¥0.75/百万·输出¥2.25/百万",inputYuanPerM:0.75,outputYuanPerM:2.25,yuanPerCall:null},
@@ -99,4 +100,11 @@ export const EVA_IMAGE_CATALOG: EvaImageModel[] = [
  {id:"eva-img-gpt-image-2.6-flare",upstream:"gpt-image-2.6-flare",name:"gpt-image-2.6-flare",family:"gpt",priceText:"¥0.03/张起",yuanPerImage:0.03},
  {id:"eva-img-midjourney",upstream:"midjourney",name:"midjourney",family:"midjourney",priceText:"¥0.45/张起",yuanPerImage:0.45},
  {id:"eva-img-midjourney-C",upstream:"midjourney-C",name:"midjourney-C",family:"midjourney",priceText:"¥0.6/张起",yuanPerImage:0.6},
+ {id:"eva-img-gpt-image-2-token",upstream:"gpt-image-2-token",name:"GPT Image 2 · Token",family:"gpt",priceText:"¥11/百万tokens按实际用量",yuanPerImage:0.5133,tokenRates:{totalYuanPerM:11,holdCredits:20,estimateCredits:9.3}},
+ {id:"eva-img-gpt-image-2.6-sunburst-token",upstream:"gpt-image-2.6-sunburst-token",name:"GPT Image 2.6 · Sunburst · Token",family:"gpt",priceText:"文本¥15/参考图¥24/缓存¥15/输出¥90 每百万tokens",yuanPerImage:0.5833,tokenRates:{textYuanPerM:15,imageYuanPerM:24,cachedYuanPerM:15,outputYuanPerM:90,holdCredits:40,estimateCredits:10.5}},
+ {id:"eva-img-mango-4",upstream:"mango-4",name:"Mango 4",family:"mango",priceText:"¥0.03/张(1K)",yuanPerImage:0.03,aspects:["1:1","16:9","9:16","3:2","2:3","5:4","4:5","21:9"]},
+ {id:"eva-img-mango-v3-pro",upstream:"mango-v3-pro",name:"Mango 3 Pro",family:"mango",priceText:"¥0.07/张(1K)",yuanPerImage:0.07,aspects:["1:1","16:9","9:16","3:2","2:3","5:4","4:5","21:9"]},
+ {id:"eva-img-midjourney-v7",upstream:"midjourney-v7",name:"Midjourney V7",family:"midjourney",priceText:"¥0.18/组(4张)",yuanPerImage:0.18,aspects:["1:1","16:9","9:16","4:3","3:4","3:2","2:3","21:9"]},
+ {id:"eva-img-muse-image",upstream:"muse-image",name:"Muse Image",family:"muse",priceText:"¥0.04/张",yuanPerImage:0.04,aspects:["1:1","16:9","9:16","4:3","3:4","3:2","2:3"]},
+ {id:"eva-img-soul-2-standard",upstream:"soul-2-standard",name:"Soul 2 Standard",family:"soul",priceText:"¥0.01/张(720p)",yuanPerImage:0.01},
 ];

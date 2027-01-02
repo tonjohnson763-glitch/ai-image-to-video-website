@@ -543,9 +543,13 @@ export default function ImagePage() {
               choose={(id) => {
                 setModelId(id);
                 setError(null);
+                const picked = imageModels.find((m) => m.id === id);
+                if (picked?.aspects && !picked.aspects.includes(aspect))
+                  setAspect(picked.aspects.includes("9:16") ? "9:16" : picked.aspects[0]);
               }}
             />
             {selectedModel?.note && <p className="mt-2 text-xs text-[#83E3BF]">{selectedModel.note}</p>}
+            {selectedModel?.billingNote && <p className="mt-2 text-xs text-[#83E3BF]">{selectedModel.billingNote}</p>}
             <div className="mt-3 flex items-center justify-between">
               <h2 className="text-sm font-medium">画面比例</h2>
               <button
@@ -569,12 +573,13 @@ export default function ImagePage() {
                       type="button"
                       key={a}
                       aria-pressed={a === aspect}
-                      disabled={busy}
+                      disabled={busy || Boolean(selectedModel?.aspects && !selectedModel.aspects.includes(a))}
+                      title={selectedModel?.aspects && !selectedModel.aspects.includes(a) ? "该模型不支持此画幅" : undefined}
                       onClick={() => {
                         setAspect(a);
                         setMore(false);
                       }}
-                      className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-white/10 bg-[#14332B] text-sm aria-pressed:border-[#83E3BF] aria-pressed:bg-[#83E3BF]/10 aria-pressed:text-[#83E3BF] sm:min-h-16"
+                      className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-white/10 bg-[#14332B] text-sm aria-pressed:border-[#83E3BF] aria-pressed:bg-[#83E3BF]/10 aria-pressed:text-[#83E3BF] disabled:cursor-not-allowed disabled:opacity-35 sm:min-h-16"
                     >
                       <span className="flex items-center gap-1 text-xs sm:text-sm">
                         <Ratio value={a} />
@@ -610,7 +615,9 @@ export default function ImagePage() {
                   ? (statusText ?? "生成中…")
                   : !enabled
                     ? "请选择可用模型"
-                    : `${userId ? "生成图片" : "登录后生成"} · ${selectedModel.creditsPerImage} 积分/次（约 ¥${((selectedModel.creditsPerImage ?? 0)/10).toFixed(2)}）`}
+                    : selectedModel.holdCredits
+                      ? `${userId ? "生成图片" : "登录后生成"} · 预估 ${selectedModel.creditsPerImage} 积分/次（按Token结算，冻结${selectedModel.holdCredits}封顶）`
+                      : `${userId ? "生成图片" : "登录后生成"} · ${selectedModel.creditsPerImage} 积分/次（约 ¥${((selectedModel.creditsPerImage ?? 0)/10).toFixed(2)}）`}
               </button>
               <div className="mt-1 flex items-start justify-between gap-2 text-xs text-[#9DBFAF]">
                 <details className="flex-1">

@@ -14,6 +14,7 @@ export interface VideoModel {
 export interface ImageModelPublic {
   id: string; name: string; family: string; creditsPerImage: number | null;
   enabled?: boolean; available?: boolean; limit?: string; note?: string;
+  aspects?: string[]; billingNote?: string; holdCredits?: number;
 }
 export interface LlmModelPublic {
   id: string; name: string; family: string;

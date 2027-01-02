@@ -11,7 +11,7 @@ import { creditsToCostFen } from "@/lib/eva-budget";
 import { validIdempotencyKey, requestFingerprint } from "@/lib/eva-idempotency.ts";
 import { yuanToMicro } from "@/lib/money.ts";
 import { MJ_PROMPT_LIMIT, MJ_PROMPT_TOO_LONG, readableUpstreamError } from "@/lib/upstream-error.ts";
-import { evaImageModel, EVA_IMAGE_UNAVAILABLE, evaImageQuoteCredits, evaImageRealEnabled, evaImageSpecVerified } from "@/lib/eva-llm";
+import { evaImageModel, EVA_IMAGE_UNAVAILABLE, evaImageAspectSupported, evaImageQuoteCredits, evaImageRealEnabled, evaImageSpecVerified, evaImageSupportedAspects } from "@/lib/eva-llm";
 export const dynamic = "force-dynamic";
 const ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2", "4:5", "5:4"];
 async function handlePOST(req: NextRequest) {
@@ -20,16 +20,21 @@ async function handlePOST(req: NextRequest) {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   let model = String(body.model ?? "");
   const prompt = String(body.prompt ?? "").trim();
-  const aspect = ASPECTS.includes(String(body.aspect_ratio)) ? String(body.aspect_ratio) : "1:1";
+  const aspect = String(body.aspect_ratio ?? "1:1");
+  if (!ASPECTS.includes(aspect))
+    return NextResponse.json({ error: "不支持此画幅，未扣积分", code: "MODEL_ASPECT_UNSUPPORTED" }, { status: 400 });
   if (!evaImageModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
   model = evaImageModel(model)!.id;
   if (!evaImageSpecVerified(model, aspect))
     return NextResponse.json({ error: "该模型/规格协议待核实，暂未开放真实生成，未扣积分", code: "MODEL_UNVERIFIED" }, { status: 503 });
   if (EVA_IMAGE_UNAVAILABLE.has(model))
     return NextResponse.json({ error: "该模型暂不可用，未扣积分", code: "MODEL_IMAGE_NO_CHANNEL" }, { status: 503 });
+  if (!evaImageAspectSupported(model, aspect))
+    return NextResponse.json({ error: `该模型不支持 ${aspect} 画幅，请换用 ${(evaImageSupportedAspects(model) ?? []).join(" / ")}，未扣积分`, code: "MODEL_ASPECT_UNSUPPORTED" }, { status: 400 });
   if (!prompt || prompt.length > 5000) return NextResponse.json({ error: "提示词为空或过长" }, { status: 400 });
-  if (evaImageModel(model)?.family === "midjourney" && prompt.length > MJ_PROMPT_LIMIT)
-    return NextResponse.json({ error: MJ_PROMPT_TOO_LONG, code: "MJ_PROMPT_TOO_LONG" }, { status: 400 });
+  const mjLimit = evaImageModel(model)?.upstream === "midjourney-v7" ? 1010 : MJ_PROMPT_LIMIT;
+  if (evaImageModel(model)?.family === "midjourney" && prompt.length > mjLimit)
+    return NextResponse.json({ error: mjLimit === 1010 ? "Midjourney V7提示词最多1010字，请删减后重试" : MJ_PROMPT_TOO_LONG, code: "MJ_PROMPT_TOO_LONG" }, { status: 400 });
   if (evaImageQuoteCredits(model) === null)
     return NextResponse.json({ error: "该模型价格待核实，未开放收费", code: "MODEL_IMAGE_PRICE_UNKNOWN" }, { status: 503 });
   if (!evaImageRealEnabled()) return NextResponse.json({ error: "生图待开启，未扣积分", code: "MODEL_IMAGE_DISABLED", credits: evaImageQuoteCredits(model) }, { status: 503 });
