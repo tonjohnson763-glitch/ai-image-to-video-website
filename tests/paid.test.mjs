@@ -2796,3 +2796,22 @@ test("A20 disable after dispatch keeps the original settlement and blocks new ho
   assert.equal(db.prepare("select count(*) n from wan_jobs").get().n,1);
   reconcile(db);
 });
+
+test("registration code rejects wrong and expired codes and verifies the matching account", async t=>{
+  const {env,db}=setup(t);
+  globalThis.fixture=env;
+  const auth=await import("../src/lib/auth.ts");
+  for (const expired of [false,true]) {
+    const email="verify-"+expired+"@example.invalid";
+    assert.equal((await auth.registerUser(email,"fixture-password")).status,202);
+    const code=globalThis.mail.match(/验证码是：(\d{6})/)[1];
+    const wrong=code==="000000"?"111111":"000000";
+    assert.equal((await auth.verifyEmailCode(email,wrong,"ip")).status,400);
+    if(expired) db.exec("UPDATE auth_tokens SET expires_at='2000-01-01T00:00:00Z' WHERE purpose='verify_code'");
+    const result=await auth.verifyEmailCode(email,code,"ip");
+    assert.equal(expired?result.status:result.ok,expired?400:true);
+    const row=db.prepare("SELECT email_verified_at,credits FROM users WHERE email=?").get(email);
+    assert.equal(!!row.email_verified_at,!expired);
+    assert.equal(row.credits,0);
+  }
+});

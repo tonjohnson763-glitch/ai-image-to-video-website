@@ -3,7 +3,7 @@ import { usePanelFocus } from "@/lib/use-panel-focus";
 import { copyText, safeStorage, supportsFetchStream } from "@/lib/browser-compat";
 import { prepareImage, supportsImages, maxImages } from "@/lib/language-images";
 import { restorePhotos, savePhotos } from "@/lib/language-draft";
-import { validIdempotencyKey } from "@/lib/eva-idempotency";
+import { validIdempotencyKey } from "@/lib/idempotency-key";
 import { readChat } from "@/lib/language-stream";
 import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generation-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -75,8 +75,9 @@ function OwnedLanguage({ user, setUser }: {
           if (request.signal.aborted || !Array.isArray(models) || !models.length) return;
           loaded = true;
           setLlmModels(models);
-          setModelId(cur => models.some(m => m.id === cur && m.available) ? cur :
-            models.find(m => m.id === "llm-grok-4.6" && m.available)?.id ??
+          const prefs = parsePrefs(safeStorage.getItem(userStorageKey(PREFS_KEY, userId)));
+          const available = models.find(m => m.id === prefs.modelId && m.available);
+          setModelId(available?.id ?? models.find(m => m.id === "llm-grok-4.6" && m.available)?.id ??
             models.find(m => m.available)?.id ?? models[0].id);
         }).catch(() => {}).finally(() => { if (ac === request) clearTimeout(timeout); });
     };
@@ -90,7 +91,7 @@ function OwnedLanguage({ user, setUser }: {
       window.removeEventListener("online", load);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", resume);
     };
-  }, []);
+  }, [userId]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
   const [input, setInput] = useState("");
