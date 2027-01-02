@@ -11,6 +11,8 @@ export default function GlobalError({ reset }: { error: Error & { digest?: strin
           <p style={{ margin: "0 0 24px", opacity: 0.7 }}>请重试，或刷新页面后重新开始。</p>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center" }}>
             <button type="button" onClick={() => reset()} style={{ border: 0, borderRadius: 999, padding: "10px 20px", background: "#132F2B", color: "#fff", fontWeight: 600, cursor: "pointer" }}>重试</button>
+            {/* A root layout failure needs a full document navigation, even if the router failed. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             <a href="/" style={{ borderRadius: 999, padding: "10px 20px", border: "1px solid rgba(19,47,43,.25)", color: "#132F2B", fontWeight: 600, textDecoration: "none" }}>回到首页</a>
           </div>
         </main>
