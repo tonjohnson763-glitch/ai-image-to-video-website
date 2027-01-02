@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { audioHold, type AudioOption } from "@/lib/audio-catalog";
+import { audioHold, settleAudio, type AudioOption } from "@/lib/audio-catalog";
 import type { AudioDelivery } from "@/lib/audio-media";
 import { History, Output, useHistory } from "./History";
 
@@ -117,6 +117,7 @@ export default function AudioPage() {
             </label>}
             <div className="rounded-xl bg-[#E6F4EE] px-3 py-3">
               {model.rate ? <>{model.rate} 积分/{model.unit} · 最低 {model.minimum ?? 0.1} 积分
+                {model.unit === "秒" && <p>按 {cap} 秒预计扣 {settleAudio(model, audioHold(model, prompt, cap), cap)} 积分。冻结额含 50% 时长预留，按 0.1 积分向上取整，适用最低价。</p>}
                 <p className="mt-1 font-semibold">冻结 {audioHold(model, prompt, cap)} 积分{(model.unit === "秒" || model.tokenHold) && "，按实际用量结算，退还差额"}</p></> : "免费 · 不冻结积分"}
             </div>
             <button type="submit" disabled={audioOpen !== true || (text && !prompt.trim())}
