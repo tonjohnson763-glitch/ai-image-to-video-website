@@ -144,7 +144,7 @@ export function modelsForBilling(mode: BillingMode): VideoModel[] {
   return ALL_VIDEO_MODELS.filter((m) => billingModeOf(m.id) === mode);
 }
 export interface ImageModel { id:string; name:string; desc:string; credits:number; badge?:string; }
-// 图片页只保留 EVA 生图模型（27 个，见 eva-public-catalog）；
+// 图片页只保留 EVA 生图模型（34 个，见 eva-public-catalog）；
 // MJ Relax/Fast 两项已取消，不再展示。
 export const IMAGE_MODELS: ImageModel[] = [];
 

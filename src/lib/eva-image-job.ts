@@ -1,4 +1,4 @@
-import { evaImageGenerate, evaImageModel } from "./eva-llm";
+import { evaImageGenerate, evaImageModel, evaImageTokenBilledCredits } from "./eva-llm";
 import { fetchImageForDownload } from "./image-download";
 import { refundCall } from "./eva-settlement.ts";
 import { paidAccessAllowed } from "./paid-access.ts";
@@ -41,7 +41,15 @@ export async function processEvaImageJob(env: Env, taskId: string) {
   if (!allowed || !fence.active) return refundCall(db, row.eva_call_id, "inactive");
   const model = row.model_id;
   try {
-    const images = await evaImageGenerate(model, row.prompt, row.aspect);
+    const { images, usage } = await evaImageGenerate(model, row.prompt, row.aspect);
+    // Token models settle by actual usage capped at the hold; missing
+    // usage settles at the hold and is recorded (never silently free).
+    const tokenModel = Boolean(evaImageModel(model)?.tokenRates);
+    const billed = tokenModel
+      ? (evaImageTokenBilledCredits(model, usage, row.credits) ?? row.credits)
+      : row.credits;
+    if (tokenModel && !usage)
+      console.error(JSON.stringify({ event: "eva_image_token_usage_missing", taskId, model }));
     const keys: string[] = [];
     for (const [i, src] of images.entries()) {
       const img = await fetchImageForDownload(src);
@@ -51,13 +59,15 @@ export async function processEvaImageJob(env: Env, taskId: string) {
     }
     const payload = { id: taskId, status: "succeeded",
       images: keys.map((_, i) => `/api/image/download/${taskId}?index=${i}`),
-      credits: row.credits, prompt: row.prompt, aspect: row.aspect, mode: "eva",
+      credits: billed, heldCredits: row.credits,
+      ...(tokenModel ? { tokenBilling: true, usage: usage ?? null, usageMissing: !usage } : {}),
+      prompt: row.prompt, aspect: row.aspect, mode: "eva",
       model: evaImageModel(model)?.name ?? model, createdAt: row.created_at };
     // 0028 updates the task and settles the ledger in this same transaction.
-    await db.prepare(`UPDATE eva_calls SET state='succeeded',billed_credits=credits,image_keys=?,result_json=?,updated_at=?
+    await db.prepare(`UPDATE eva_calls SET state='succeeded',billed_credits=?,image_keys=?,result_json=?,updated_at=?
       WHERE id=? AND state IN ('held','charged') AND EXISTS(SELECT 1 FROM image_tasks
         WHERE id=? AND lease_owner=? AND status='generating')`)
-      .bind(JSON.stringify(keys), JSON.stringify(payload), new Date().toISOString(), row.eva_call_id, taskId, owner).run();
+      .bind(billed, JSON.stringify(keys), JSON.stringify(payload), new Date().toISOString(), row.eva_call_id, taskId, owner).run();
   } catch (e) {
     // No delivery. Persist sanitized upstream status/detail (2026-12-28
     // MJ failures stored only a generic code, undiagnosable).

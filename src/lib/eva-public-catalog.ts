@@ -1,9 +1,10 @@
 // Public EVA language/image catalog: sale credits only (cost x1.8,
 // 10 credits per unit, ceil to 0.1 credit, min 0.1). No purchase
 // price, margin or secret state. Regenerated 2026-12-28 after EVA
-// price recheck: all 44 language + 27 image models price-known (5 added 2026-12-31).
+// price recheck: all 44 language + 34 image models price-known (5 language
+// added 2026-12-31; 7 image added 2027-01-02, token models show estimate).
 export interface EvaLlmPublicModel{id:string;name:string;family:string;priceKnown:boolean;inputCreditsPerM:number|null;outputCreditsPerM:number|null;creditsPerCall:number|null;available?:boolean}
-export interface EvaImagePublicModel{id:string;name:string;family:string;priceKnown:boolean;creditsPerImage:number|null;available?:boolean}
+export interface EvaImagePublicModel{id:string;name:string;family:string;priceKnown:boolean;creditsPerImage:number|null;available?:boolean;aspects?:string[];billingNote?:string;holdCredits?:number}
 export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [
  {id:"eva-llm-gemini-3.1-pro-preview-per-call",name:"gemini-3.1-pro-preview-per-call",family:"gemini",priceKnown:true,inputCreditsPerM:null,outputCreditsPerM:null,creditsPerCall:1.5,available:true},
  {id:"eva-llm-grok-4.6",name:"grok-4.6",family:"grok",priceKnown:true,inputCreditsPerM:13.5,outputCreditsPerM:40.5,creditsPerCall:null,available:true},
@@ -78,4 +79,11 @@ export const EVA_IMAGE_PUBLIC: EvaImagePublicModel[] = [
  {id:"eva-img-gpt-image-2.6-flare",name:"gpt-image-2.6-flare",family:"gpt",priceKnown:true,creditsPerImage:0.6,available:true},
  {id:"eva-img-midjourney",name:"midjourney",family:"midjourney",priceKnown:true,creditsPerImage:8.1,available:true},
  {id:"eva-img-midjourney-C",name:"midjourney-C",family:"midjourney",priceKnown:true,creditsPerImage:10.8,available:true},
+ {id:"eva-img-gpt-image-2-token",name:"GPT Image 2 · Token",family:"gpt",priceKnown:true,creditsPerImage:9.3,available:true,holdCredits:20,billingNote:"按实际Token结算，预估9.3积分/次，先冻结20积分封顶，多退少补"},
+ {id:"eva-img-gpt-image-2.6-sunburst-token",name:"GPT Image 2.6 · Sunburst · Token",family:"gpt",priceKnown:true,creditsPerImage:10.5,available:true,holdCredits:40,billingNote:"按实际Token结算，预估10.5积分/次，先冻结40积分封顶，多退少补"},
+ {id:"eva-img-mango-4",name:"Mango 4",family:"mango",priceKnown:true,creditsPerImage:0.6,available:true,aspects:["1:1","16:9","9:16","3:2","2:3","5:4","4:5","21:9"]},
+ {id:"eva-img-mango-v3-pro",name:"Mango 3 Pro",family:"mango",priceKnown:true,creditsPerImage:1.3,available:true,aspects:["1:1","16:9","9:16","3:2","2:3","5:4","4:5","21:9"]},
+ {id:"eva-img-midjourney-v7",name:"Midjourney V7",family:"midjourney",priceKnown:true,creditsPerImage:3.3,available:true,aspects:["1:1","16:9","9:16","4:3","3:4","3:2","2:3","21:9"]},
+ {id:"eva-img-muse-image",name:"Muse Image",family:"muse",priceKnown:true,creditsPerImage:0.8,available:true,aspects:["1:1","16:9","9:16","4:3","3:4","3:2","2:3"]},
+ {id:"eva-img-soul-2-standard",name:"Soul 2 Standard",family:"soul",priceKnown:true,creditsPerImage:0.2,available:true},
 ];
