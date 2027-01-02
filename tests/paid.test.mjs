@@ -2464,7 +2464,7 @@ test("A31 0036 upgrade preserves history and balances, incomplete database refus
   };
   db.exec("create table d1_migrations(name text primary key)");
   const latest = files.pop();
-  assert.equal(latest, "0039_price_watch.sql");
+  assert.equal(latest, "0040_video_catalog_23.sql");
   migrate();
   db.exec(
     "insert into users(id,email,password_hash,salt,created_at) values('old','old@example.invalid','','','2025-01-01');insert into credit_ledger(user_id,ref,kind,amount,reason) values('old','seed','grant',91.8,'seed')",
@@ -2482,7 +2482,7 @@ test("A31 0036 upgrade preserves history and balances, incomplete database refus
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(db.prepare("pragma foreign_key_check").all(), []);
   assert.equal(db.prepare("select last_seen_at from users").get().last_seen_at, null);
-  assert.equal(db.prepare("select count(*) n from d1_migrations").get().n, 39);
+  assert.equal(db.prepare("select count(*) n from d1_migrations").get().n, 40);
   const fx = await userFixture(t);
   const body = await fx.intent("1");
   fx.db.exec("drop index users_activity_page;alter table users drop column last_seen_at");

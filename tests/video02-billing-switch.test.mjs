@@ -6,7 +6,7 @@ const models = read("../src/lib/models.ts");
 const home = read("../src/app/page.tsx");
 const canvas = read("../src/app/canvas/page.tsx");
 
-test("VIDEO02 计费分类: 按秒53 / 按次分组跟随目录", () => {
+test("VIDEO02 计费分类: 按秒59+按Token11 / 按次分组跟随目录", () => {
   assert.match(models, /billing: "second" as const/);
   assert.match(models, /export type BillingMode = "second" \| "request"/);
   assert.match(models, /export function billingModeOf/);

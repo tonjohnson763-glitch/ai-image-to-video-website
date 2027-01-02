@@ -12,7 +12,7 @@ import { order } from "@/lib/paid";
 import { ALL_VIDEO_MODELS } from "@/lib/models";
 import { routeModel } from "@/lib/provider-router";
 import { xpivotUnavailable } from "@/lib/xpivot";
-import { evaModel, evaSpecOk, evaUnavailable, evaRequestModel, evaRequestSpecOk, evaRequestUnavailable, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoSpecVerified, evaVideoTestSpec, isEvaRequestModel } from "@/lib/eva";
+import { evaModel, evaSpecOk, evaUnavailable, evaRequestModel, evaRequestSpecOk, evaRequestUnavailable, evaTokenModel, evaTokenSpecOk, evaTokenUnavailable, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoSpecVerified, evaVideoTestSpec, isEvaRequestModel, isEvaTokenModel } from "@/lib/eva";
 import { saveModerationLog, saveTaskToDb } from "@/lib/db";
 import { moderatePrompt, moderateUploadedImage } from "@/lib/moderation";
 import { getCurrentUser, requireVerified } from "@/lib/auth";
@@ -54,7 +54,8 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: "该模型暂不可用，未扣积分", code: "MODEL_PAUSED" }, { status: 503 });
 
     const evaReq = isEvaRequestModel(modelId);
-    const fixed = routeModel(modelId)?.resolution ?? (modelDef.provider === "eva" ? (evaReq ? (evaRequestModel(modelId) && "720P" in evaRequestModel(modelId)!.prices ? "720P" : Object.keys(evaRequestModel(modelId)?.prices ?? {})[0]) : (evaModel(modelId) && "720P" in evaModel(modelId)!.rates ? "720P" : Object.keys(evaModel(modelId)?.rates ?? {})[0])) : modelId === "happywan-720" ? "720P" : "480P");
+    const evaTok = isEvaTokenModel(modelId);
+    const fixed = routeModel(modelId)?.resolution ?? (modelDef.provider === "eva" ? (evaTok ? (evaTokenModel(modelId) && "720P" in evaTokenModel(modelId)!.tokenRates ? "720P" : Object.keys(evaTokenModel(modelId)?.tokenRates ?? {})[0]) : evaReq ? (evaRequestModel(modelId) && "720P" in evaRequestModel(modelId)!.prices ? "720P" : Object.keys(evaRequestModel(modelId)?.prices ?? {})[0]) : (evaModel(modelId) && "720P" in evaModel(modelId)!.rates ? "720P" : Object.keys(evaModel(modelId)?.rates ?? {})[0])) : modelId === "happywan-720" ? "720P" : "480P");
     const resolution = String(form.get("resolution") ?? fixed);
     if (["model", "resolution", "duration", "mode"].some((key) => form.getAll(key).length > 1))
       return NextResponse.json({ error: "重复参数" }, { status: 400 });
@@ -63,7 +64,8 @@ async function handlePOST(req: NextRequest) {
     const flex25 = modelId.startsWith("xpivot-seedance25-");
     const durNum = Number(durationRaw);
     if (modelDef.provider === "eva" &&
-      !(evaReq ? evaRequestSpecOk(modelId, resolution, durNum, aspectRaw)
+      !(evaTok ? evaTokenSpecOk(modelId, resolution, durNum, aspectRaw)
+               : evaReq ? evaRequestSpecOk(modelId, resolution, durNum, aspectRaw)
                : evaSpecOk(modelId, resolution, durNum, aspectRaw)))
       return NextResponse.json(
         { error: "该模型不支持所选分辨率/时长/画面比例" }, { status: 400 });
@@ -101,7 +103,7 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: "请先上传一张图片" }, { status: 400 });
     }
     const referenceIssue = await validateReferences(form, modelDef.provider === "eva"
-      ? (evaReq ? evaRequestModel(modelId) : evaModel(modelId))?.upstream : undefined, frameMime);
+      ? (evaTok ? evaTokenModel(modelId) : evaReq ? evaRequestModel(modelId) : evaModel(modelId))?.upstream : undefined, frameMime);
     if (referenceIssue) return NextResponse.json({ error: referenceIssue }, { status: 400 });
     // 真首尾帧：尾帧图仅支持模型可带（EVA 描述判定），单传尾帧
     // 除明示可独立尾帧的模型外拒绝；计费/幂等不变。
@@ -110,7 +112,7 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: "尾帧图片无效" }, { status: 400 });
     if (hasLast) {
       const upstream = modelDef.provider === "eva"
-        ? (evaReq ? evaRequestModel(modelId)?.upstream : evaModel(modelId)?.upstream)
+        ? (evaTok ? evaTokenModel(modelId)?.upstream : evaReq ? evaRequestModel(modelId)?.upstream : evaModel(modelId)?.upstream)
         : null;
       const flError = firstLastFrameError(upstream, true, true);
       if (flError) return NextResponse.json({ error: flError }, { status: 400 });
@@ -173,7 +175,7 @@ async function handlePOST(req: NextRequest) {
     // EVA never falls back to demo: while closed it is explicitly
     // unavailable, creates no task and deducts no credits.
     if (modelDef.provider === "eva") {
-      const code = (evaReq ? evaRequestUnavailable() : evaUnavailable()) ?? (intent === "demo" ? "MODEL_UNAVAILABLE" : null);
+      const code = (evaTok ? evaTokenUnavailable() : evaReq ? evaRequestUnavailable() : evaUnavailable()) ?? (intent === "demo" ? "MODEL_UNAVAILABLE" : null);
       if (code)
         return NextResponse.json(
           { code, error: "该模型暂不可生成，未扣积分" },

@@ -62,10 +62,11 @@ export const EVA_TEST_VIDEO_SPECS: Record<string, EvaVerifiedSpec> = {
   "eva-seedance-2-6-second-line-v": { resolution: "720P", aspect: "9:16", duration: 5 },
 };
 export function evaVideoVerified(id?: string | null): boolean {
-  return Boolean(id && (evaModel(id) || evaRequestModel(id)));
+  return Boolean(id && (evaModel(id) || evaRequestModel(id) || evaTokenModel(id)));
 }
 export function evaVideoSpecVerified(id: string, resolution: string, duration: number, aspect: string): boolean {
-  return evaRequestModel(id) ? evaRequestSpecOk(id, resolution, duration, aspect) : evaSpecOk(id, resolution, duration, aspect);
+  return evaTokenModel(id) ? evaTokenSpecOk(id, resolution, duration, aspect)
+    : evaRequestModel(id) ? evaRequestSpecOk(id, resolution, duration, aspect) : evaSpecOk(id, resolution, duration, aspect);
 }
 export function evaVideoTestSpec(id: string, resolution: string, duration: number, aspect: string): boolean {
   return evaVideoSpecVerified(id, resolution, duration, aspect);
@@ -245,12 +246,12 @@ export type EvaSubmitInput = { modelId: string; imageBase64: string;
   lastImageMime?: string; lastImageUrl?: string; idempotencyKey?: string;
   prompt: string; resolution: string; duration: number; aspect?: string };
 const mockVideo = new TextEncoder().encode("0000ftypisom");
-async function downloadEvaContent(videoUrl: string, keyName: "EVA_API_KEY" | "EVA_REQUEST_API_KEY"): Promise<Uint8Array> {
+async function downloadEvaContent(videoUrl: string, keyName: "EVA_API_KEY" | "EVA_REQUEST_API_KEY" | "EVA_GUANZHUAN_API_KEY"): Promise<Uint8Array> {
   if (evaMockEnabled()) {
     if (videoUrl !== "mock://eva/video.mp4") throw Error("host");
     return mockVideo;
   }
-  const key = process.env[keyName]?.trim();
+  const key = keyName === "EVA_GUANZHUAN_API_KEY" ? evaTokenKey() : process.env[keyName]?.trim();
   if (!key) throw Error(`missing ${keyName}`);
   if (keyName === "EVA_API_KEY" && !evaTransportEnabled()) throw Error("disabled");
   const url = evaDownloadUrl(videoUrl);
@@ -454,5 +455,141 @@ export const evaRequestAdapter = {
   },
   async download(videoUrl: string): Promise<Uint8Array> {
     return downloadEvaContent(videoUrl, "EVA_REQUEST_API_KEY");
+  },
+};
+
+// ---- EVA 官转按 Token 计费渠道 (2027-01-02) ----
+// 密钥 EVA_GUANZHUAN_API_KEY 优先，缺省回退 EVA_API_KEY；开关沿用
+// EVA_ENABLED/EVA_ADMISSION/预算/次数。报价=预估 tokens×无参考视频
+// 费率（本站不开放参考视频）；预冻结=预估积分×1.2 向上取 0.1；
+// 完成时按上游 usage tokens 实际结算退差（封顶预冻结额），拿不到
+// usage 按预估结算并记录（wan_jobs.billed_credits/actual_tokens）。
+import { EVA_TOKEN_CATALOG, TOKEN_TOKENS_PER_SECOND, type EvaTokenModel } from "./eva-token-catalog.ts";
+export { EVA_TOKEN_CATALOG, TOKEN_TOKENS_PER_SECOND, type EvaTokenModel };
+export function evaTokenModel(id?: string | null): EvaTokenModel | null {
+  return EVA_TOKEN_CATALOG.find((m) => m.id === id || m.upstream === id) ?? null;
+}
+export function isEvaTokenModel(id?: string | null) {
+  return typeof id === "string" && id.startsWith("eva-token-") && evaTokenModel(id) !== null;
+}
+export function evaTokenSpecOk(id: string, resolution: string, duration: number, aspect: string): boolean {
+  const m = evaTokenModel(id);
+  return Boolean(m && dbSpecOk(resolution, duration) && resolution in m.tokenRates
+    && Number.isSafeInteger(duration)
+    && duration >= m.minDuration && duration <= m.maxDurationSec
+    && EVA_ASPECTS.includes(aspect));
+}
+export function evaTokenEstimatedTokens(resolution: string, duration: number): number | null {
+  const tps = TOKEN_TOKENS_PER_SECOND[resolution];
+  return tps ? tps * duration : null;
+}
+// costMicro = tokens × ¥/百万tokens（微元，整数化取整）。
+function tokenQuoteFromTokens(m: EvaTokenModel, resolution: string, tokens: number): MoneyQuote | null {
+  const rate = m.tokenRates[resolution];
+  if (!rate || !Number.isSafeInteger(tokens) || tokens <= 0) return null;
+  return quoteFromCostMicro(Math.round(tokens * rate.noRef));
+}
+export interface EvaTokenQuote extends MoneyQuote {
+  estimatedTokens: number; freezeCreditsTenths: number; freezeCredits: number;
+}
+export function evaTokenQuote(m: EvaTokenModel, resolution: string, duration: number): EvaTokenQuote | null {
+  const estimatedTokens = evaTokenEstimatedTokens(resolution, duration);
+  if (!estimatedTokens) return null;
+  const q = tokenQuoteFromTokens(m, resolution, estimatedTokens);
+  if (!q) return null;
+  const freezeCreditsTenths = Math.ceil(q.creditsTenths * 12 / 10);
+  return { ...q, estimatedTokens, freezeCreditsTenths, freezeCredits: freezeCreditsTenths / 10 };
+}
+// 实际结算：有 usage 按实际 tokens 计（封顶预冻结），无 usage 按预估。
+export function evaTokenSettle(m: EvaTokenModel, resolution: string, duration: number,
+  actualTokens: number | null): { billedCredits: number; billedTenths: number; actualTokens: number | null; estimated: boolean } | null {
+  const quote = evaTokenQuote(m, resolution, duration);
+  if (!quote) return null;
+  if (actualTokens === null || !Number.isSafeInteger(actualTokens) || actualTokens <= 0)
+    return { billedCredits: quote.credits, billedTenths: quote.creditsTenths, actualTokens: null, estimated: true };
+  const actual = tokenQuoteFromTokens(m, resolution, actualTokens);
+  if (!actual) return null;
+  const billedTenths = Math.min(actual.creditsTenths, quote.freezeCreditsTenths);
+  return { billedCredits: billedTenths / 10, billedTenths, actualTokens, estimated: false };
+}
+// 上游 usage tokens 解析：兼容 usage.total_tokens 等常见字段位置。
+export function extractUsageTokens(data: Record<string, unknown>): number | null {
+  const pick = (v: unknown): number | null =>
+    typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null;
+  const usage = (data.usage ?? {}) as Record<string, unknown>;
+  const first = (Array.isArray(data.data) ? (data.data[0] ?? {}) : {}) as Record<string, unknown>;
+  const firstUsage = (first.usage ?? {}) as Record<string, unknown>;
+  for (const v of [usage.total_tokens, usage.tokens, usage.completion_tokens, usage.output_tokens,
+    data.total_tokens, data.tokens, data.usage_tokens,
+    firstUsage.total_tokens, firstUsage.tokens, first.total_tokens, first.tokens]) {
+    const n = pick(v);
+    if (n) return n;
+  }
+  return null;
+}
+export function evaTokenKey(): string | null {
+  return process.env.EVA_GUANZHUAN_API_KEY?.trim() || process.env.EVA_API_KEY?.trim() || null;
+}
+export function evaTokenRealEnabled() {
+  return process.env.EVA_ENABLED === "true" && evaAdmissionOpen()
+    && Boolean(evaTokenKey()) && evaBaseUrl() !== null
+    && evaBudgetFen() > 0 && evaMaxRequests() > 0;
+}
+export function evaTokenUnavailable(): string | null {
+  if (evaMockEnabled() || evaTokenRealEnabled()) return null;
+  if (process.env.EVA_ENABLED !== "true") return "MODEL_DISABLED";
+  if (!evaTokenKey()) return "MODEL_NOT_CONFIGURED";
+  return "MODEL_UNAVAILABLE";
+}
+export const evaTokenAdapter = {
+  async submit(input: EvaSubmitInput): Promise<string> {
+    const m = evaTokenModel(input.modelId);
+    if (!m || !evaTokenSpecOk(m.id, input.resolution, input.duration, input.aspect ?? "9:16"))
+      throw Error("invalid spec");
+    if (!input.imageBase64 || !input.prompt) throw Error("invalid input");
+    if (firstLastFrameError(m.upstream, Boolean(input.imageBase64), Boolean(input.lastImageBase64 || input.lastImageUrl))) throw Error("invalid first/last frame");
+    if (evaMockEnabled()) return "mock-eva-token-" + crypto.randomUUID();
+    if (!evaTokenRealEnabled()) throw Error("disabled");
+    const res = await fetch(`${evaBaseUrl()}/videos`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${evaTokenKey()}`,
+        "Content-Type": "application/json",
+        ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}) },
+      body: JSON.stringify(evaVideoBody(input, m.upstream)),
+      redirect: "manual", signal: AbortSignal.timeout(60000),
+    });
+    if (!res.ok) throw await upstreamHttpError("submit", res);
+    const data = (await res.json()) as Record<string, unknown>;
+    const id = data.task_id ?? data.id;
+    if (typeof id !== "string" || !id) throw Error(`submit_no_id:keys=${Object.keys(data).slice(0, 12).join(",")}`);
+    return id;
+  },
+  async query(providerId: string) {
+    if (evaMockEnabled()) {
+      if (!providerId.startsWith("mock-eva-token-")) return { status: "unknown" as const };
+      return { status: "completed" as const, videoUrl: "mock://eva/video.mp4", usageTokens: null };
+    }
+    if (!evaTokenKey() || !evaBaseUrl()) throw Error("disabled");
+    const res = await fetch(`${evaBaseUrl()}/videos/${encodeURIComponent(providerId)}`, {
+      headers: { Authorization: `Bearer ${evaTokenKey()}` },
+      redirect: "manual", signal: AbortSignal.timeout(60000),
+    });
+    if (res.status === 404) return { status: "unknown" as const };
+    if (!res.ok) throw await upstreamHttpError("query", res);
+    const data = (await res.json()) as Record<string, unknown>;
+    const status = String(data.status ?? "").toLowerCase();
+    if (["queued", "pending", "processing", "running", "in_progress"].includes(status))
+      return { status: "processing" as const };
+    if (["failed", "error", "cancelled", "canceled"].includes(status))
+      return { status: "failed" as const };
+    if (["completed", "succeeded", "success"].includes(status)) {
+      return { status: "completed" as const,
+        videoUrl: `${evaBaseUrl()}/videos/${encodeURIComponent(providerId)}/content`,
+        usageTokens: extractUsageTokens(data) };
+    }
+    return { status: "unknown" as const };
+  },
+  async download(videoUrl: string): Promise<Uint8Array> {
+    return downloadEvaContent(videoUrl, "EVA_GUANZHUAN_API_KEY");
   },
 };

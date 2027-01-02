@@ -4,7 +4,7 @@
 export interface VideoModel {
   id: string; name: string; desc: string; badge?: string; family?: string;
   credits5s: number; resolutions?: string[]; creditsPerSecond?: number;
-  billing?: "second" | "request"; creditsByResolution?: Record<string, number>;
+  billing?: "second" | "request" | "token"; creditsByResolution?: Record<string, number>;
   resolution?: string; creditsPerSecondByResolution?: Record<string, number>;
   maxDuration: string; audio: boolean; supportsFirstLastFrame?: boolean; referenceLimit?: number;
   minDuration: number; maxDurationSec: number; aspects: string[];
@@ -28,7 +28,8 @@ export const ASPECT_LABELS: Record<string, string> = {
 export const DURATION_PRESETS = [4, 5, 10, 15, 20, 30];
 export type BillingMode = "second" | "request";
 export function billingModeOf(catalog: VideoModel[], modelId: string): BillingMode {
-  return catalog.find((x) => x.id === modelId)?.billing === "second" ? "second" : "request";
+  const b = catalog.find((x) => x.id === modelId)?.billing;
+  return b === "second" || b === "token" ? "second" : "request";
 }
 export function modelsForBilling(catalog: VideoModel[], mode: BillingMode): VideoModel[] {
   return catalog.filter((m) => billingModeOf(catalog, m.id) === mode);
@@ -38,7 +39,7 @@ function creditsOf(m: VideoModel, duration: number, resolution?: string): number
     const c = (resolution && m.creditsByResolution[resolution]) || m.credits5s;
     return Math.max(0.1, Math.ceil(c * 10 - 1e-9) / 10);
   }
-  if (m.billing === "second") {
+  if (m.billing === "second" || m.billing === "token") {
     const perSec = (resolution && m.creditsPerSecondByResolution?.[resolution]) || m.creditsPerSecond || 0;
     return Math.max(0.1, Math.ceil(perSec * duration * 10 - 1e-9) / 10);
   }
@@ -86,7 +87,7 @@ export function videoStartingPrice(m: VideoModel): string {
   const tiers = (m.resolutions ?? []).filter((r) => RESOLUTION_TIERS.includes(r));
   if (!tiers.length || seconds > Math.min(60, m.maxDurationSec)) return "暂无可用规格";
   const min = Math.min(...tiers.map((r) => creditsOf(m, seconds, r)));
-  return `${min}积分/条起${m.billing === "second" ? `（${seconds}秒）` : ""}`;
+  return `${min}积分/条起${m.billing === "second" ? `（${seconds}秒）` : m.billing === "token" ? `（${seconds}秒预估）` : ""}`;
 }
 export function batchPrice(unit: number, count: number) {
   const total = Math.round(unit * count * 10) / 10;

@@ -19,8 +19,8 @@ test("definitive rejection: plain 4xx refunds; 409/429/5xx stays unknown (EVA-FI
   assert.match(paid, /auto-refund:/);
 });
 
-test("delisted: muse-video-2.0 (no channel) out of catalog, siblings remain", () => {
-  assert.doesNotMatch(catalog, /"id": "eva-muse-video-2-0",/);
+test("muse-video-2.0 re-listed 2027-01-02 (channel key ready), siblings remain", () => {
+  assert.match(catalog, /"id": "eva-muse-video-2-0",/);
   assert.match(catalog, /"id": "eva-muse-video-2-0-l",/);
 });
 

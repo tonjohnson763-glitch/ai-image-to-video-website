@@ -939,7 +939,7 @@ export default function Home() {
                 <p className="mt-2 text-sm text-[#C4DCD2]">该模型固定 {selectedModel?.maxDurationSec ?? 5} 秒</p>
               )}
               <button type="button" onClick={() => setOpenPanel(null)} className="mt-3 min-h-11 w-full rounded-xl bg-[#007F62] py-2.5 text-sm font-semibold text-white">确定 · {duration} 秒</button>
-              <p className="mt-2 text-xs text-[#7FA393]">{billingMode === "second" ? `按秒计费 · 本次约 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条` : `按次计费时长不加价 · 本次 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条`}</p>
+              <p className="mt-2 text-xs text-[#7FA393]">{selectedModel?.billing === "token" ? `按Token计费 · 本次预估约 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条（预冻结1.2倍，实际用量结算退差）` : billingMode === "second" ? `按秒计费 · 本次约 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条` : `按次计费时长不加价 · 本次 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条`}</p>
             </div>
           )}
           {openPanel === "effect" && (

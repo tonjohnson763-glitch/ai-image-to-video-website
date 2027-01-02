@@ -42,7 +42,7 @@ export function cleanDesc(desc: string): string {
 export const round01 = (n: number) => Math.round(n * 10) / 10;
 // Per-second sale prices keep 4-decimal precision: rounding them to 0.1
 // made the client quote disagree with the server charge (409 on submit).
-const round4 = (n: number) => Math.round(n * 10000) / 10000;
+const round4 = (n: number) => Math.round(n * 1000000) / 1000000; // 6dp: token 预估每秒积分需更高精度与服务端报价一致
 const PRICE_KEYS = new Set(["credits5s","credits","creditsPerImage","creditsPerCall","inputCreditsPerM","outputCreditsPerM"]);
 const DROP_KEYS = new Set(["provider","upstreamUnavailable","testSpec","priceKnown","upstream"]);
 export function sanitizePublicModel<T extends Record<string, unknown>>(m: T): Record<string, unknown> {

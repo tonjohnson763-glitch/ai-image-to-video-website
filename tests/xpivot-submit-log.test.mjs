@@ -11,7 +11,7 @@ test("upstream submit/query errors keep HTTP status + sanitized detail", () => {
   assert.match(xpivot, /upstreamHttpError\("submit", res\)/);
   assert.match(xpivot, /upstreamHttpError\("query", res\)/);
   assert.match(xpivot, /submit_no_id:keys=/);
-  assert.equal((eva.match(/upstreamHttpError\("submit", res\)/g) || []).length, 2);
+  assert.equal((eva.match(/upstreamHttpError\("submit", res\)/g) || []).length, 3); // 按秒/按次/按Token
   assert.doesNotMatch(xpivot + eva, /throw Error\("submit failed"\)/);
   assert.match(helper, /Bearer <redacted>/);
   assert.match(helper, /slice\(0, 240\)/);
