@@ -42,13 +42,11 @@ export async function processEvaImageJob(env: Env, taskId: string) {
   const model = row.model_id;
   try {
     const { images, usage } = await evaImageGenerate(model, row.prompt, row.aspect);
-    // Token models settle by actual usage capped at the hold; missing
-    // usage settles at the hold and is recorded (never silently free).
-    const tokenModel = Boolean(evaImageModel(model)?.tokenRates);
-    const billed = tokenModel
-      ? (evaImageTokenBilledCredits(model, usage, row.credits) ?? row.credits)
-      : row.credits;
-    if (tokenModel && !usage)
+    // A hold is a ceiling. Never charge it as a substitute for missing usage.
+    const rates = evaImageModel(model)?.tokenRates;
+    const actual = evaImageTokenBilledCredits(model, usage, row.credits);
+    const billed = Math.min(row.credits, actual ?? rates?.estimateCredits ?? row.credits);
+    if (rates && actual === null)
       console.error(JSON.stringify({ event: "eva_image_token_usage_missing", taskId, model }));
     const keys: string[] = [];
     for (const [i, src] of images.entries()) {
@@ -60,7 +58,7 @@ export async function processEvaImageJob(env: Env, taskId: string) {
     const payload = { id: taskId, status: "succeeded",
       images: keys.map((_, i) => `/api/image/download/${taskId}?index=${i}`),
       credits: billed, heldCredits: row.credits,
-      ...(tokenModel ? { tokenBilling: true, usage: usage ?? null, usageMissing: !usage } : {}),
+      ...(rates ? { tokenBilling: true, usageMissing: actual === null } : {}),
       prompt: row.prompt, aspect: row.aspect, mode: "eva",
       model: evaImageModel(model)?.name ?? model, createdAt: row.created_at };
     // 0028 updates the task and settles the ledger in this same transaction.

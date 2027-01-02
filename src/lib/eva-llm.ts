@@ -94,14 +94,14 @@ export function evaImageAspectSupported(id: string, aspect: string): boolean {
 export type EvaImageUsage = Record<string, unknown>;
 // Actual billed credits for token models from upstream usage, capped
 // at the hold, ceil to 0.1, min 0.1. Null when usage is missing or
-// unusable (caller settles at the hold and records it). Cost micro:
+// unusable (caller settles at the displayed estimate and records it). Cost micro:
 // tokens x yuanPerM (yuan/1M tokens -> micro-yuan per token = rate).
 export function evaImageTokenBilledCredits(id: string, usage: unknown, holdCredits: number): number | null {
   const m = evaImageModel(id);
   const r = m?.tokenRates;
   if (!r || !usage || typeof usage !== "object") return null;
   const u = usage as Record<string, unknown>;
-  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+  const num = (v: unknown) => ((typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v))) && Number.isSafeInteger(Number(v)) && Number(v) >= 0 ? Number(v) : null);
   const details = (u.input_tokens_details ?? u.prompt_tokens_details) as Record<string, unknown> | undefined;
   const input = num(u.input_tokens) ?? num(u.prompt_tokens);
   const output = num(u.output_tokens) ?? num(u.completion_tokens);
@@ -110,7 +110,7 @@ export function evaImageTokenBilledCredits(id: string, usage: unknown, holdCredi
   if (r.totalYuanPerM !== undefined) {
     const tokens = total ?? (input !== null && output !== null ? input + output : null);
     if (tokens !== null && tokens > 0) costMicro = tokens * r.totalYuanPerM;
-  } else if (input !== null || output !== null) {
+  } else if (output !== null && output > 0) {
     const cached = num(details?.cached_tokens) ?? num(u.cached_tokens) ?? 0;
     const imageIn = num(details?.image_tokens) ?? num(u.image_tokens) ?? 0;
     const textIn = num(details?.text_tokens) ?? num(u.text_tokens)
@@ -146,7 +146,7 @@ export function evaImagePublicModels() {
     ...(m.aspects ? { aspects: m.aspects } : {}),
     ...(m.tokenRates ? {
       holdCredits: m.tokenRates.holdCredits,
-      billingNote: `按实际Token结算，预估${m.tokenRates.estimateCredits}积分/次，先冻结${m.tokenRates.holdCredits}积分封顶，多退少补`,
+      billingNote: `按实际Token结算，预估${m.tokenRates.estimateCredits}积分/次，先冻结${m.tokenRates.holdCredits}积分封顶，退还差额。无用量数据时按预估结算`,
     } : {}),
   }));
 }
@@ -225,6 +225,16 @@ function imageUrls(data: Record<string, unknown>): string[] {
     if (Array.isArray(v)) v.forEach(push); else push(v);
   }
   push(data.url); push(data.image_url);
+  for (const nested of [data.result, data.data]) {
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      const result = nested as Record<string, unknown>;
+      for (const key of ["data", "images", "urls"]) {
+        const list = result[key];
+        if (Array.isArray(list)) list.forEach(push);
+      }
+      push(result.url); push(result.image_url);
+    }
+  }
   return [...new Set(out)];
 }
 async function evaMidjourneyGenerate(upstream: string, prompt: string, aspect: string) {
@@ -265,8 +275,12 @@ async function evaMidjourneyGenerate(upstream: string, prompt: string, aspect: s
 }
 
 function usageOf(data: Record<string, unknown>): EvaImageUsage | null {
-  return data.usage && typeof data.usage === "object"
-    ? (data.usage as EvaImageUsage) : null;
+  const nested = Array.isArray(data.data) ? data.data[0] : data.data;
+  for (const source of [data, data.result, nested]) {
+    const usage = (source as Record<string, unknown> | undefined)?.usage;
+    if (usage && typeof usage === "object" && !Array.isArray(usage)) return usage as EvaImageUsage;
+  }
+  return null;
 }
 // /v1/images/generations with async-id polling (midjourney-v8.2-jm,
 // midjourney-v7, and sunburst-token with X-EVA-Async: 1). Direct

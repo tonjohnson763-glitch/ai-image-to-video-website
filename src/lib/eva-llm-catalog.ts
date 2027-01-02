@@ -1,7 +1,4 @@
-// EVA 语言大模型(44)+生图(34)目录，2026-12-28 重查 EVA 官网；
-// 2027-01-02 新增 7 条生图(Jordan 确认全部分组密钥已有)：gpt-image-2-token、
-// gpt-image-2.6-sunburst-token(按 Token 真结算)、mango-4、mango-v3-pro、
-// midjourney-v7、muse-image、soul-2-standard；固定档锁最低档价。
+// EVA 语言大模型与生图目录
 // 2026-12-31 新增 5 条语言模型(Jordan 批准)：deepseek-v4.1-flash、
 // deepseek-v4.1-flash-1214、glm-5.4、kimi-k3.2-flash、minimax-m4，
 // billing_expr 系数×7.3 核价(与同系旧版及 EVA 后台真测扣费吻合)；

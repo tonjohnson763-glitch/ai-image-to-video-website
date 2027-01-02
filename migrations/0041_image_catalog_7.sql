@@ -1,4 +1,4 @@
--- 0040 image catalog +7 (2027-01-02, Jordan: all group keys already
+-- 0041 image catalog +7 (2027-01-02, Jordan: all group keys already
 -- available, connect all). gpt-image-2-token,
 -- gpt-image-2.6-sunburst-token (token-billed, hold-capped),
 -- mango-4, mango-v3-pro, midjourney-v7, muse-image,

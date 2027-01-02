@@ -9,7 +9,7 @@ const llm = await import("../src/lib/eva-llm.ts");
 const pub = fs.readFileSync(new URL("../src/lib/eva-public-catalog.ts", import.meta.url), "utf8");
 const route = fs.readFileSync(new URL("../src/app/api/gen/image/route.ts", import.meta.url), "utf8");
 const job = fs.readFileSync(new URL("../src/lib/eva-image-job.ts", import.meta.url), "utf8");
-const mig = fs.readFileSync(new URL("../migrations/0040_image_catalog_7.sql", import.meta.url), "utf8");
+const mig = fs.readFileSync(new URL("../migrations/0041_image_catalog_7.sql", import.meta.url), "utf8");
 
 const NEW = ["gpt-image-2-token", "gpt-image-2.6-sunburst-token", "mango-4",
   "mango-v3-pro", "midjourney-v7", "muse-image", "soul-2-standard"];
@@ -34,7 +34,7 @@ test("7 image models in catalogs, migration seeds, sale prices", () => {
   const tok = pubModels.find((m) => m.id === "eva-img-gpt-image-2-token");
   assert.equal(tok.creditsPerImage, 9.3);
   assert.equal(tok.holdCredits, 20);
-  assert.match(tok.billingNote, /按实际Token结算.*冻结20积分封顶，多退少补/);
+  assert.match(tok.billingNote, /按实际Token结算.*冻结20积分封顶.*无用量数据时按预估结算/);
   const sun = pubModels.find((m) => m.id === "eva-img-gpt-image-2.6-sunburst-token");
   assert.equal(sun.creditsPerImage, 10.5);
   assert.equal(sun.holdCredits, 40);
@@ -76,7 +76,7 @@ test("token billed credits from mock usage", () => {
   assert.equal(llm.evaImageTokenBilledCredits(gpt, { total_tokens: 46662 }, 20), 9.3);
   assert.equal(llm.evaImageTokenBilledCredits(gpt, { input_tokens: 1000, output_tokens: 9000 }, 20), 2);
   assert.equal(llm.evaImageTokenBilledCredits(gpt, { prompt_tokens: 500, completion_tokens: 500 }, 20), 0.2);
-  // Cap at hold, min 0.1, missing usage -> null (settle at hold).
+  // Cap at hold, min 0.1, missing usage -> null (use displayed estimate).
   assert.equal(llm.evaImageTokenBilledCredits(gpt, { total_tokens: 500000 }, 20), 20);
   assert.equal(llm.evaImageTokenBilledCredits(gpt, { total_tokens: 10 }, 20), 0.1);
   assert.equal(llm.evaImageTokenBilledCredits(gpt, null, 20), null);
@@ -93,6 +93,8 @@ test("token billed credits from mock usage", () => {
   }, 40), 9.3);
   assert.equal(llm.evaImageTokenBilledCredits(sun, { total_tokens: 99999 }, 40), null);
   assert.equal(llm.evaImageTokenBilledCredits(sun, null, 40), null);
+  assert.equal(llm.evaImageTokenBilledCredits(gpt, { total_tokens: "46662" }, 20), 9.3);
+  assert.equal(llm.evaImageTokenBilledCredits(sun, { input_tokens: 100 }, 40), null);
   // Job settles billed (partial release), records missing usage.
   assert.match(job, /billed_credits=\?/);
   assert.match(job, /eva_image_token_usage_missing/);

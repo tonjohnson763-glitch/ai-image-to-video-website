@@ -1,8 +1,6 @@
 // Public EVA language/image catalog: sale credits only (cost x1.8,
 // 10 credits per unit, ceil to 0.1 credit, min 0.1). No purchase
-// price, margin or secret state. Regenerated 2026-12-28 after EVA
-// price recheck: all 44 language + 34 image models price-known (5 language
-// added 2026-12-31; 7 image added 2027-01-02, token models show estimate).
+// price, margin or secret state. Token image prices are estimates.
 export interface EvaLlmPublicModel{id:string;name:string;family:string;priceKnown:boolean;inputCreditsPerM:number|null;outputCreditsPerM:number|null;creditsPerCall:number|null;available?:boolean}
 export interface EvaImagePublicModel{id:string;name:string;family:string;priceKnown:boolean;creditsPerImage:number|null;available?:boolean;aspects?:string[];billingNote?:string;holdCredits?:number}
 export const EVA_LLM_PUBLIC: EvaLlmPublicModel[] = [

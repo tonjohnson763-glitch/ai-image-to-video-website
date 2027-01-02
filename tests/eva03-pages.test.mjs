@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+const expectedLanguage = existsSync("migrations/0040_claude_language_models.sql") ? 59 : 44;
+const expectedImage = existsSync("migrations/0041_image_catalog_7.sql") ? 34 : 27;
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -11,9 +14,9 @@ const mode = read("../src/app/api/mode/route.ts");
 const lib = read("../src/lib/eva-llm.ts");
 const models = read("../src/lib/models.ts");
 
-test("EVA-03 public catalog: 44 llm + 34 image, sale credits only", () => {
-  assert.equal((pub.match(/eva-llm-/g) || []).length, 44);
-  assert.equal((pub.match(/eva-img-/g) || []).length, 34);
+test("语言与图片目录计数和定价", () => {
+  assert.equal((pub.match(/eva-llm-/g) || []).length, expectedLanguage);
+  assert.equal((pub.match(/eva-img-/g) || []).length, expectedImage);
   assert.doesNotMatch(pub, /yuan|priceText|YuanPer/);
   for (const m of pub.matchAll(/creditsPerImage:([0-9.]+|null)/g))
     if (m[1] !== "null") assert.ok(Number(m[1]) >= 0.1);

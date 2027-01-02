@@ -20,7 +20,9 @@ async function handlePOST(req: NextRequest) {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   let model = String(body.model ?? "");
   const prompt = String(body.prompt ?? "").trim();
-  const aspect = ASPECTS.includes(String(body.aspect_ratio)) ? String(body.aspect_ratio) : "1:1";
+  const aspect = String(body.aspect_ratio ?? "1:1");
+  if (!ASPECTS.includes(aspect))
+    return NextResponse.json({ error: "不支持此画幅，未扣积分", code: "MODEL_ASPECT_UNSUPPORTED" }, { status: 400 });
   if (!evaImageModel(model)) return NextResponse.json({ error: "模型不存在" }, { status: 400 });
   model = evaImageModel(model)!.id;
   if (!evaImageSpecVerified(model, aspect))
