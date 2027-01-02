@@ -8,6 +8,12 @@
 // write a P1 ops todo + alert row + console.error, and POST to
 // PRICE_ALERT_WEBHOOK when configured. That is the wake-up path for
 // Muse's price-sync watch; no user balance is touched here.
+import type { Bindings } from "./paid";
+
+type WatchEnv = Pick<Bindings, "DB"> & { PRICE_ALERT_WEBHOOK?: string };
+type UsageRow = { model_id: string; upstream_model_id?: string; credits: number; reserved_cost_fen: number };
+type PriceEntry = Record<string, unknown> & { model_name: string };
+
 const PRICING_URL = "https://www.eveapis.com/api/pricing";
 const WINDOW_SECONDS = 180;
 
@@ -19,7 +25,7 @@ export function upstreamName(modelId: string): string {
     .replace(/^eva-/, "");
 }
 
-export function billingFingerprint(entry: any): string {
+export function billingFingerprint(entry: Record<string, unknown>): string {
   const parts = [
     entry?.billing_mode ?? "",
     entry?.billing_expr ?? "",
@@ -38,7 +44,7 @@ export function saleRatioOk(credits: number, reservedCostFen: number): boolean {
   return Math.abs(credits - expected) <= Math.max(0.11, expected * 0.02);
 }
 
-async function ensureTables(db: any) {
+async function ensureTables(db: Bindings["DB"]) {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS price_watch_state(
       model_id TEXT PRIMARY KEY, upstream_name TEXT NOT NULL,
@@ -49,7 +55,7 @@ async function ensureTables(db: any) {
   ]);
 }
 
-async function alert(env: any, modelId: string, kind: string, detail: string, now: number) {
+async function alert(env: WatchEnv, modelId: string, kind: string, detail: string, now: number) {
   const id = `pw-${modelId}-${kind}-${Math.floor(now / 86400)}`;
   await env.DB.prepare(
     `INSERT OR IGNORE INTO price_watch_alerts(id,model_id,kind,detail,created_at) VALUES(?,?,?,?,?)`,
@@ -80,19 +86,19 @@ async function alert(env: any, modelId: string, kind: string, detail: string, no
   }
 }
 
-export async function checkPriceSync(env: any, scheduledTimeMs?: number) {
+export async function checkPriceSync(env: WatchEnv, scheduledTimeMs?: number) {
   const now = Math.floor((scheduledTimeMs ?? Date.now()) / 1000);
   const sinceIso = new Date((now - WINDOW_SECONDS) * 1000).toISOString();
   const calls = new Map<string, { upstream: string; credits: number; fen: number }>();
   const eva = await env.DB.prepare(
     `SELECT model_id, credits, reserved_cost_fen FROM eva_calls WHERE created_at >= ? LIMIT 200`,
-  ).bind(sinceIso).all();
+  ).bind(sinceIso).all<UsageRow>();
   for (const r of eva.results ?? [])
     calls.set(r.model_id, { upstream: upstreamName(r.model_id), credits: r.credits, fen: r.reserved_cost_fen });
   const wan = await env.DB.prepare(
     `SELECT model_id, upstream_model_id, credits, reserved_cost_fen FROM wan_jobs
      WHERE created >= ? AND provider='eva' LIMIT 200`,
-  ).bind(now - WINDOW_SECONDS).all();
+  ).bind(now - WINDOW_SECONDS).all<UsageRow>();
   for (const r of wan.results ?? [])
     calls.set(r.model_id, {
       upstream: r.upstream_model_id || upstreamName(r.model_id),
@@ -110,17 +116,17 @@ export async function checkPriceSync(env: any, scheduledTimeMs?: number) {
     }
   }
 
-  let catalog: any[] = [];
+  let catalog: PriceEntry[] = [];
   try {
     const res = await fetch(PRICING_URL, { headers: { accept: "application/json" } });
     if (!res.ok) throw new Error(`pricing ${res.status}`);
     catalog = (await res.json())?.data ?? [];
-  } catch (e: any) {
+  } catch (e) {
     alerts++;
-    await alert(env, "*", "pricing_unreachable", `上游价格目录拉取失败: ${e?.message ?? e}`, now);
+    await alert(env, "*", "pricing_unreachable", `上游价格目录拉取失败: ${e instanceof Error ? e.message : String(e)}`, now);
     return { checked: calls.size, alerts };
   }
-  const byName = new Map(catalog.map((m: any) => [m.model_name, m]));
+  const byName = new Map(catalog.map(m => [m.model_name, m]));
   for (const [modelId, c] of calls) {
     const entry = byName.get(c.upstream);
     if (!entry) {
@@ -132,7 +138,7 @@ export async function checkPriceSync(env: any, scheduledTimeMs?: number) {
     const fp = billingFingerprint(entry);
     const prev = await env.DB.prepare(
       `SELECT fingerprint FROM price_watch_state WHERE model_id=?`,
-    ).bind(modelId).first();
+    ).bind(modelId).first<{ fingerprint: string }>();
     if (prev && prev.fingerprint !== fp) {
       alerts++;
       await alert(env, modelId, "upstream_price_changed",

@@ -2,6 +2,8 @@
 import { usePanelFocus } from "@/lib/use-panel-focus";
 import { copyText, safeStorage, supportsFetchStream } from "@/lib/browser-compat";
 import { prepareImage, supportsImages, maxImages } from "@/lib/language-images";
+import { restorePhotos, savePhotos } from "@/lib/language-draft";
+import { validIdempotencyKey } from "@/lib/idempotency-key";
 import { readChat } from "@/lib/language-stream";
 import { secureUUID, upgradeMessage, requirePaymentCrypto } from "@/lib/generation-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -18,7 +20,10 @@ import {
 
 // 语言页 V2.0：ChatGPT 式多模型对话工作台。业务逻辑不变（原 API、
 // 积分冻结结算、Idempotency-Key、SSE/JSON 兼容、账号隔离）。
-type Intent = { imageHashes?: string[]; owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string };
+type Intent = { modelName?: string; imageHashes?: string[]; owner: string; key: string; text: string; model: string; messages: ChatMsg[]; sessionId: string };
+type Outcome = { resolved: boolean; assistantText?: string; rolledBack?: boolean };
+type Lookup = { controller: AbortController; promise: Promise<Outcome> };
+const photoSlot = (session: string, owner: string) => userStorageKey("language-photos-" + session, owner);
 const uncertain = "回复可能不完整，服务端可能已生成并计费，结果待核对，请勿重复发送";
 const PRESETS = [
   { label: "提示词优化", text: "把下面这段视频提示词优化成首尾帧描述，保留主体、服装、场景和运镜：\n" },
@@ -32,8 +37,17 @@ const saleText = (m: LlmModelPublic) => m.creditsPerCall !== null
 
 export default function LanguagePage() {
   const [user, setUser] = useState<AuthUserInfo | null>(null);
+  const [restore, setRestore] = useState(0);
+  useEffect(() => {
+    // A history-cache snapshot may predate a completed turn in another document.
+    const show = (event: PageTransitionEvent) => {
+      if (event.persisted) { setUser(null); setRestore(n => n + 1); }
+    };
+    window.addEventListener("pageshow", show);
+    return () => window.removeEventListener("pageshow", show);
+  }, []);
   // A new owner gets independent state, refs, undo history and async callbacks.
-  return <OwnedLanguage key={user?.id ?? "guest"} user={user} setUser={setUser} />;
+  return <OwnedLanguage key={restore + ":" + (user?.id ?? "guest")} user={user} setUser={setUser} />;
 }
 
 function OwnedLanguage({ user, setUser }: {
@@ -46,7 +60,38 @@ function OwnedLanguage({ user, setUser }: {
   const [activeId, setActiveId] = useState<string>("");
   const [llmModels, setLlmModels] = useState<LlmModelPublic[]>([]);
   const [modelId, setModelId] = useState("llm-grok-4.6");
-  useEffect(() => { let live = true; fetch("/api/mode?scope=language", { cache: "no-store" }).then((r) => r.json()).then((d) => { if (!live || !Array.isArray(d.llmModels)) return; setLlmModels(d.llmModels); setModelId((cur) => d.llmModels.some((m: LlmModelPublic) => m.id === cur && m.available) ? cur : (d.llmModels.find((m: LlmModelPublic) => m.id === "llm-grok-4.6" && m.available)?.id ?? d.llmModels.find((m: LlmModelPublic) => m.available)?.id ?? d.llmModels[0]?.id ?? "")); }).catch(() => {}); return () => { live = false; }; }, []);
+  useEffect(() => {
+    let ac: AbortController | undefined;
+    let loaded = false;
+    let timeout: ReturnType<typeof setTimeout>;
+    const load = () => {
+      if (loaded) return;
+      ac?.abort();
+      clearTimeout(timeout);
+      const request = ac = new AbortController();
+      timeout = setTimeout(() => request.abort(), 15000);
+      fetch("/api/mode?scope=language", { cache: "no-store", signal: request.signal })
+        .then(r => r.json()).then(({ llmModels: models }: { llmModels: LlmModelPublic[] }) => {
+          if (request.signal.aborted || !Array.isArray(models) || !models.length) return;
+          loaded = true;
+          setLlmModels(models);
+          const prefs = parsePrefs(safeStorage.getItem(userStorageKey(PREFS_KEY, userId)));
+          const available = models.find(m => m.id === prefs.modelId && m.available);
+          setModelId(available?.id ?? models.find(m => m.id === "llm-grok-4.6" && m.available)?.id ??
+            models.find(m => m.available)?.id ?? models[0].id);
+        }).catch(() => {}).finally(() => { if (ac === request) clearTimeout(timeout); });
+    };
+    const resume = () => { if (document.visibilityState === "visible") load(); };
+    load();
+    window.addEventListener("online", load);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", resume);
+    return () => {
+      ac?.abort();
+      clearTimeout(timeout);
+      window.removeEventListener("online", load);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", resume);
+    };
+  }, [userId]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
   const [input, setInput] = useState("");
@@ -56,9 +101,19 @@ function OwnedLanguage({ user, setUser }: {
   const currentSession = useRef(activeId);
   useEffect(() => { currentSession.current = activeId; }, [activeId]);
   const pictureVersion = useRef(0);
+  const draftRevision = useRef(0);
+  async function updatePictures(next: typeof pictures) {
+    draftRevision.current++;
+    setPictures(next);
+    if (userId) {
+      const saved = await savePhotos(photoSlot(activeId, userId), next);
+      if (!saved && next.length && currentSession.current === activeId && loadedFor.current === userId)
+        setNotice("浏览器无法暂存图片，离开页面前请保留原图");
+    }
+  }
   function clearPictures() {
     pictureVersion.current++;
-    setPictures([]);
+    updatePictures([]);
     setProcessing(false);
   }
   async function selectPictures(files: File[]) {
@@ -70,7 +125,7 @@ function OwnedLanguage({ user, setUser }: {
     try {
       const next: typeof pictures = [];
       for (const file of files) next.push(await prepareImage(file));
-      if (version === pictureVersion.current) setPictures(prev => [...prev, ...next]);
+      if (version === pictureVersion.current) await updatePictures([...pictures, ...next]);
     } catch {
       if (version === pictureVersion.current) setError("无法处理图片，请选择有效的 JPG、PNG 或 WebP，压缩后每张不超过 5MB");
     } finally {
@@ -92,7 +147,10 @@ function OwnedLanguage({ user, setUser }: {
   const [copiedAt, setCopiedAt] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, Intent>>({});
   const resolved = useRef(new WeakSet<Intent>());
-  const checks = useRef(new Map<string, Promise<{ resolved: boolean; assistantText?: string }>>());
+  const checks = useRef(new Map<string, Lookup>());
+  const [generating, setGenerating] = useState("");
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const balance = useRef<AbortController | null>(null);
   const missing = useRef(new WeakSet<Intent>());
   const activeKey = useRef("");
   const abortRef = useRef<AbortController | null>(null);
@@ -122,10 +180,38 @@ function OwnedLanguage({ user, setUser }: {
   const model = llmModels.find((m) => m.id === modelId) ?? null;
   const vision = model?.available && supportsImages(modelId);
 
-  useEffect(() => () => {
-    loadedFor.current = undefined;
-    abortRef.current?.abort();
+  useEffect(() => {
+    const checking = checks.current;
+    function suspend() {
+      draftRevision.current++;
+      for (const lookup of checking.values()) lookup.controller.abort();
+      abortRef.current?.abort();
+      balance.current?.abort();
+      clearTimeout(copyTimer.current);
+    }
+    window.addEventListener("pagehide", suspend);
+    return () => {
+      window.removeEventListener("pagehide", suspend);
+      suspend();
+    };
   }, []);
+
+  const activate = useCallback((id: string) => {
+    setActiveId(id);
+    if (!userId) return;
+    const photos = restorePhotos(photoSlot(id, userId));
+    if (photos) {
+      const version = ++pictureVersion.current;
+      setProcessing(true);
+      void photos.then(items => {
+        if (version === pictureVersion.current) setPictures(items);
+      }).catch(() => {
+        if (version === pictureVersion.current) setError("图片草稿无法恢复，请重新选择图片");
+      }).finally(() => {
+        if (version === pictureVersion.current) setProcessing(false);
+      });
+    }
+  }, [userId]);
 
   // Load per-account sessions/prefs; migrate legacy v1 read-only.
   useEffect(() => {
@@ -133,27 +219,45 @@ function OwnedLanguage({ user, setUser }: {
     loadedFor.current = userId;
     setError(null); setInput(""); setBusy(false);
     let list: ChatSession[] = [];
+    let selected: string | undefined;
     try {
       list = parseSessions(safeStorage.getItem(userStorageKey(SESSIONS_KEY, userId))) ?? [];
       if (!list.length) list = migrateLegacy(safeStorage.getItem(userStorageKey(LEGACY_KEY, userId)));
       const prefs = parsePrefs(safeStorage.getItem(userStorageKey(PREFS_KEY, userId)));
       // eslint-disable-next-line react-hooks/set-state-in-effect -- load per-account local data on account change
       setFavorites(prefs.favorites); setRecent(prefs.recent);
-      if (prefs.modelId && llmModels.some((m) => m.id === prefs.modelId && m.available)) setModelId(prefs.modelId);
+      // Restore first. Validate against the catalogue when it arrives.
+      if (prefs.modelId) setModelId(prefs.modelId);
+      selected = prefs.activeId;
       setInput(safeStorage.getItem(userStorageKey("language-draft-v2", userId)) ?? "");
     } catch { /* storage unavailable */ }
     if (!list.length) list = [newSession()];
     const restored: Record<string, Intent> = {};
     if (userId) for (const session of list) {
       try {
-        const saved = JSON.parse(safeStorage.getItem(userStorageKey("language-pending-" + session.id, userId)) ?? "null");
-        if (saved?.owner === userId && saved.sessionId === session.id && typeof saved.key === "string"
-          && Array.isArray(saved.messages)) restored[session.id] = saved;
+        const slot = userStorageKey("language-pending-" + session.id, userId);
+        const saved = JSON.parse(safeStorage.getItem(slot) ?? "null");
+        if (saved?.owner === userId && saved.sessionId === session.id &&
+            typeof saved.key === "string" && validIdempotencyKey(saved.key) &&
+            typeof saved.text === "string" && saved.text.trim() && saved.text.length <= 4000 &&
+            typeof saved.model === "string" && saved.model &&
+            (saved.imageHashes === undefined || (Array.isArray(saved.imageHashes) && saved.imageHashes.length > 0 &&
+              saved.imageHashes.length <= maxImages && saved.imageHashes.every((hash: unknown) =>
+                typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash)))) &&
+            Array.isArray(saved.messages) && saved.messages.at(-1)?.content === saved.text)
+          restored[session.id] = saved;
+        else if (saved && saved.owner === userId) safeStorage.removeItem(slot);
       } catch { /* ignore invalid local data */ }
     }
+    const id = list.find(s => s.id === selected)?.id ?? Object.keys(restored)[0] ?? list[0].id;
     setPending(restored);
-    setSessions(list); setActiveId(Object.keys(restored)[0] ?? list[0].id); setLoaded(true);
-  }, [userId, llmModels]);
+    setSessions(list); activate(id); setLoaded(true);
+    const unload = () => {
+      loadedFor.current = undefined;
+      pictureVersion.current++;
+    };
+    return unload;
+  }, [userId, activate]);
   useEffect(() => {
     if (!loaded || loadedFor.current !== userId || !sessions.length) return;
     try { safeStorage.setItem(userStorageKey(SESSIONS_KEY, userId), JSON.stringify(sessions.slice(0, 100))); } catch { /* ignore */ }
@@ -161,10 +265,10 @@ function OwnedLanguage({ user, setUser }: {
   useEffect(() => {
     if (!loaded || loadedFor.current !== userId) return;
     try {
-      safeStorage.setItem(userStorageKey(PREFS_KEY, userId), JSON.stringify({ modelId, favorites, recent }));
+      safeStorage.setItem(userStorageKey(PREFS_KEY, userId), JSON.stringify({ modelId, favorites, recent, activeId }));
       safeStorage.setItem(userStorageKey("language-draft-v2", userId), input);
     } catch { /* ignore */ }
-  }, [loaded, modelId, favorites, recent, input, userId]);
+  }, [loaded, modelId, favorites, recent, input, userId, activeId]);
 
   // Auto-grow input (max 8 lines) + auto-scroll only when stuck to bottom.
   useEffect(() => {
@@ -180,22 +284,32 @@ function OwnedLanguage({ user, setUser }: {
   function patchSession(id: string, fn: (s: ChatSession) => ChatSession) {
     setSessions((prev) => prev.map((s) => (s.id === id ? fn(s) : s)));
   }
+  function leaveChat() {
+    // Only the receiver belongs to this view. Its intent remains recoverable.
+    draftRevision.current++;
+    abortRef.current?.abort();
+    pictureVersion.current++;
+    setPictures([]);
+    setProcessing(false);
+    setEditingMsg(null);
+    setError(null);
+    setNotice(null);
+  }
   function createChat() {
-    clearPictures();
+    leaveChat();
     const s = newSession();
-    setSessions((prev) => [s, ...prev]); setActiveId(s.id);
+    setSessions((prev) => [s, ...prev]); activate(s.id);
     setInput(""); setError(null); setSidebarOpen(false); stickBottom.current = true;
   }
   function deleteChat(id: string) {
     if (pending[id]) { setError(uncertain); return; }
     if (!window.confirm("删除这个对话？删除后无法恢复。")) return;
-    if (id === activeId) clearPictures();
-    setSessions((prev) => {
-      const next = prev.filter((s) => s.id !== id);
-      if (!next.length) { const s = newSession(); setActiveId(s.id); return [s]; }
-      if (id === activeId) setActiveId(next[0].id);
-      return next;
-    });
+    if (id === activeId) leaveChat();
+    if (userId) void savePhotos(photoSlot(id, userId), []);
+    const next = sessions.filter(s => s.id !== id);
+    if (!next.length) next.push(newSession());
+    if (id === activeId) activate(next[0].id);
+    setSessions(next);
   }
   function renameChat(id: string, title: string) {
     const t = window.prompt("重命名对话", title)?.trim();
@@ -207,17 +321,21 @@ function OwnedLanguage({ user, setUser }: {
       if (pictures.length || processing) setNotice("已清空图片，当前模型无法发送图片");
       clearPictures();
     }
+    draftRevision.current++;
     setModelId(id); setRecent((r) => touchRecent(r, id)); closeModelMenu();
   }
   async function copyMessage(text: string, mark: string) {
-    if (await copyText(text)) { setCopiedAt(mark); setTimeout(() => setCopiedAt(null), 1500); }
+    if (await copyText(text) && loadedFor.current === userId) {
+      clearTimeout(copyTimer.current);
+      setCopiedAt(mark);
+      copyTimer.current = setTimeout(() => setCopiedAt(null), 1500);
+    }
   }
 
-  const requestChat = useCallback(async (intent: Intent, checkOnly: boolean, urls?: string[]): Promise<{ resolved: boolean; assistantText?: string }> => {
+  const requestChat = useCallback(async (intent: Intent, checkOnly: boolean, ac: AbortController, urls?: string[]): Promise<Outcome> => {
     if (resolved.current.has(intent) || intent.owner !== userId || (!checkOnly && abortRef.current)) return { resolved: false };
     const { key, model, text, messages, sessionId } = intent;
     const storageKey = userStorageKey("language-pending-" + sessionId, userId);
-    const ac = new AbortController();
     if (!checkOnly) {
       activeKey.current = key;
       abortRef.current = ac;
@@ -226,21 +344,32 @@ function OwnedLanguage({ user, setUser }: {
       setPending(prev => ({ ...prev, [sessionId]: intent }));
     }
     setError(null);
-    const stale = () => resolved.current.has(intent) || loadedFor.current !== intent.owner;
+    const stale = () => ac.signal.aborted || resolved.current.has(intent) || loadedFor.current !== intent.owner;
     const release = () => {
       if (abortRef.current !== ac) return;
       activeKey.current = "";
       abortRef.current = null;
       setBusy(false);
     };
-    // A suspended WebView may never resolve the old reader, even after abort.
-    ac.signal.addEventListener("abort", release, { once: true });
     const deadline = setTimeout(() => ac.abort(), checkOnly ? 15000 : 135000);
     const slow = setTimeout(() => !stale() && setNotice("模型正在回复，请勿重复发送"), 8000);
     const received = () => { clearTimeout(slow); if (!stale()) setNotice(null); };
-    const modelName = llmModels.find(m => m.id === model)?.name ?? model;
+    // Abort invalidates callbacks immediately, including in WebViews where
+    // fetch/read never settle. Never let a superseded check own a map slot.
+    let cancel!: () => void;
+    const stopped = new Promise<never>((_, reject) => {
+      cancel = () => {
+        if (checks.current.get(key)?.controller === ac) checks.current.delete(key);
+        clearTimeout(deadline);
+        clearTimeout(slow);
+        release();
+        reject(Error("cancelled"));
+      };
+      ac.signal.addEventListener("abort", cancel, { once: true });
+    });
+    const modelName = intent.modelName ?? model;
     const writeAssistant = (content: string) => {
-      if (ac.signal.aborted || stale()) return;
+      if (stale()) return;
       received();
       setSessions(prev => prev.map(s => {
         const last = s.msgs.at(-1);
@@ -251,7 +380,7 @@ function OwnedLanguage({ user, setUser }: {
       }));
     };
     try {
-      const r = await fetch("/api/gen/chat", {
+      const r = await Promise.race([stopped, fetch("/api/gen/chat", {
         method: "POST", signal: ac.signal,
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({
@@ -259,29 +388,42 @@ function OwnedLanguage({ user, setUser }: {
           model, messages, owner: intent.owner, checkOnly, stream: !checkOnly && supportsFetchStream(),
           ...(checkOnly ? { lookupMessage: text, imageHashes: intent.imageHashes } : { message: text, images: urls }),
         }),
-      });
+      })]);
       // readChat handles text/event-stream and JSON replays of completed requests.
       if (stale()) return { resolved: false };
       if (r.status === 401) openAuth("login");
-      const result = await readChat(r, writeAssistant);
-      if (ac.signal.aborted || stale()) return { resolved: false };
+      const result = await Promise.race([stopped, readChat(r, writeAssistant, ac.signal)]);
+      if (stale()) return { resolved: false };
       if (checkOnly && result.code === "REVIEW_PENDING" && !result.text) missing.current.add(intent);
+      if (result.code === "duplicate_in_progress") {
+        missing.current.delete(intent);
+        setGenerating(key);
+      }
       const rejected = !checkOnly && ([400, 401, 402, 403, 413, 429].includes(r.status)
         || ["MODEL_UNAVAILABLE", "MODEL_UNVERIFIED", "MODEL_LLM_PRICE_UNKNOWN", "MODEL_LLM_DISABLED"].includes(result.code ?? ""));
       const deliveredPending = result.code === "REVIEW_PENDING" && !!result.text?.trim();
       if ((result.text && !result.error) || deliveredPending || ["MODEL_FAILED", "REFUND_PENDING", "REQUEST_CLOSED", "idempotency_conflict"].includes(result.code ?? "") || rejected) {
         resolved.current.add(intent);
+        setGenerating(current => current === key ? "" : current);
+        if (!checkOnly) checks.current.get(key)?.controller.abort();
         // Balance refresh must never keep the composer locked.
-        void fetch("/api/auth/me", { cache: "no-store" }).then(r => r.json()).then(d => {
-          if (loadedFor.current === intent.owner && d.user?.id === intent.owner) setUser(d.user);
+        balance.current?.abort();
+        const refresh = balance.current = new AbortController();
+        void fetch("/api/auth/me", { cache: "no-store", signal: refresh.signal }).then(r => r.json()).then(d => {
+          if (!refresh.signal.aborted && loadedFor.current === intent.owner && d.user?.id === intent.owner) setUser(d.user);
         }).catch(() => {});
+        setNotice(null);
         if (result.delivery === "truncated") setNotice(`达到输出上限，内容可能未完，本次实扣 ${result.credits ?? ""} 积分`);
-        if (intent.imageHashes) {
-          if (result.text) {
-            if (currentSession.current === sessionId) setPictures(prev => prev.every((p,i) => p.hash === intent.imageHashes?.[i]) ? [] : prev);
-          } else {
-            setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, msgs: messages.slice(0,-1) } : s));
-            if (currentSession.current === sessionId) setInput(prev => prev || text);
+        const rolledBack = !result.text && result.code !== "idempotency_conflict";
+        if (rolledBack) {
+          setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, msgs: messages.slice(0,-1) } : s));
+          if (currentSession.current === sessionId) setInput(prev => prev || text);
+        } else if (intent.imageHashes && result.text) {
+          void savePhotos(photoSlot(sessionId, intent.owner), []);
+          if (currentSession.current === sessionId) {
+            pictureVersion.current++;
+            setProcessing(false);
+            setPictures(prev => prev.every((p,i) => p.hash === intent.imageHashes?.[i]) ? [] : prev);
           }
         }
         if (checkOnly && abortRef.current && activeKey.current === key) abortRef.current.abort();
@@ -294,36 +436,43 @@ function OwnedLanguage({ user, setUser }: {
         });
         if (deliveredPending) { setError(null); setNotice("回复已送达，积分待核对，可继续聊天"); }
         else setError(result.error ?? null);
-        return { resolved: true, assistantText: result.text };
+        return { resolved: true, assistantText: result.text, rolledBack };
       } else if (!abortRef.current || !checkOnly) {
         setError(result.code === "duplicate_in_progress" ? "正在恢复原回复，请稍候" : uncertain);
       }
       return { resolved: false };
     } catch {
-      if (!stale() && !ac.signal.aborted) setError(uncertain);
+      if (!stale()) setError(uncertain);
       return { resolved: false };
     } finally {
+      ac.signal.removeEventListener("abort", cancel);
       clearTimeout(deadline);
       received();
       release();
     }
-  }, [userId, llmModels, setUser]);
+  }, [userId, setUser]);
 
   const runChat = useCallback((intent: Intent, checkOnly: boolean, urls?: string[]) => {
     const checking = checks.current;
     const current = checking.get(intent.key);
-    if (current) return current;
-    if (!checkOnly) return requestChat(intent, false, urls);
-    const query = requestChat(intent, true).finally(() => checking.delete(intent.key));
-    checking.set(intent.key, query);
+    if (current) return current.promise;
+    const controller = new AbortController();
+    if (!checkOnly) return requestChat(intent, false, controller, urls);
+    const query = requestChat(intent, true, controller).finally(() => {
+      if (checking.get(intent.key)?.controller === controller) checking.delete(intent.key);
+    });
+    checking.set(intent.key, { controller, promise: query });
     return query;
   }, [requestChat]);
 
   const original = pending[activeId];
+  const recovering = !!original && (generating === original.key || !!original.imageHashes);
   useEffect(() => {
     if (!original || typeof document === "undefined") return;
+    const checking = checks.current;
     const resume = () => {
       if (document.visibilityState === "visible") void runChat(original, true);
+      else checking.get(original.key)?.controller.abort();
     };
     if (!busy) resume();
     const timer = setInterval(resume, busy ? 8000 : 2500);
@@ -332,36 +481,45 @@ function OwnedLanguage({ user, setUser }: {
     window.addEventListener("pageshow", resume);
     return () => {
       clearInterval(timer);
+      checking.get(original.key)?.controller.abort();
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("pageshow", resume);
     };
   }, [original, runChat, busy]);
 
+  const sendBlocked = !loaded || !active || busy || processing || recovering || (!!model && !model.available);
+  const composerBlocked = sendBlocked || !input.trim() || (pictures.length > 0 && !vision);
   async function send(rawText?: string, baseMsgs?: ChatMsg[]) {
     const text = (rawText ?? input).trim();
     const attached = rawText === undefined ? pictures : [];
-    if (processing || (attached.length && !vision)) return;
-    if (original && attached.length && !original.imageHashes) { await runChat(original, true); return; }
-    if (!loaded || !text || busy || abortRef.current || !active) return;
+    if ((rawText === undefined ? composerBlocked : sendBlocked) || !text || abortRef.current || !active) return;
     if (!userId) { openAuth("login"); return; }
     let base = baseMsgs ?? msgs;
     if (original) {
-      if (original.imageHashes) { await runChat(original, true); return; }
+      const revision = draftRevision.current;
       const unlocked = await runChat(original, true);
+      if (revision !== draftRevision.current) return;
+      // One click while recovering the same message must not create another charge.
+      if (!baseMsgs && unlocked.assistantText && text === original.text && !attached.length) return;
+      if (unlocked.rolledBack && !baseMsgs) base = original.messages.slice(0,-1);
       if (!unlocked.resolved || loadedFor.current !== userId || abortRef.current || currentSession.current !== active.id) return;
       const last = base.at(-1);
       if (!baseMsgs && unlocked.assistantText && !(last?.role === "assistant" && last.content.startsWith(unlocked.assistantText)))
         base = [...original.messages, { role: "assistant", content: unlocked.assistantText, ts: Date.now() }];
     }
+    draftRevision.current++;
     try { requirePaymentCrypto(); } catch { setError(upgradeMessage); return; }
     const messages = [...base, { role: "user" as const, content: text, imageCount: attached.length || undefined, ts: Date.now() }];
-    const sendText = text;
-    const intent = { imageHashes: attached.length ? attached.map(p => p.hash) : undefined, owner: userId, key: secureUUID(), text: sendText, model: modelId, sessionId: active.id, messages };
+    const intent = { modelName: model?.name, imageHashes: attached.length ? attached.map(p => p.hash) : undefined, owner: userId, key: secureUUID(), text, model: modelId, sessionId: active.id, messages };
     patchSession(active.id, s => ({ ...s, msgs: messages, updatedAt: Date.now(),
       title: s.msgs.length === 0 ? titleFromText(text) : s.title }));
     setEditingMsg(null);
-    if (rawText === undefined) setInput("");
+    if (rawText === undefined) {
+      // A hard navigation can occur before React flushes the save effect.
+      safeStorage.setItem(userStorageKey("language-draft-v2", userId), "");
+      setInput("");
+    }
     stickBottom.current = true;
     await runChat(intent, false, attached.length ? attached.map(p => p.url) : undefined);
   }
@@ -441,7 +599,7 @@ function OwnedLanguage({ user, setUser }: {
             <p className="px-2 pb-1 pt-3 text-xs text-[#A7C4B8]">{group}</p>
             {items.map((s) => (
               <div key={s.id} className={`group flex items-center gap-1 rounded-xl px-2 transition hover:bg-white/5 ${s.id === activeId ? "bg-[#83E3BF]/10" : ""}`}>
-                <button type="button" onClick={() => { if (s.id !== activeId) clearPictures(); setActiveId(s.id); setSidebarOpen(false); stickBottom.current = true; }}
+                <button type="button" onClick={() => { if (s.id !== activeId) { leaveChat(); activate(s.id); } setSidebarOpen(false); stickBottom.current = true; }}
                   className="min-h-11 flex-1 truncate text-left text-sm text-[#E6F4EE]">{s.pinned ? "📌 " : ""}{s.title}</button>
                 <button type="button" aria-label="置顶" onClick={() => patchSession(s.id, (x) => ({ ...x, pinned: !x.pinned }))}
                   className="flex min-h-11 min-w-11 items-center justify-center text-xs text-[#A7C4B8] hover:text-[#E6F4EE]">{s.pinned ? "取消置顶" : "置顶"}</button>
@@ -463,7 +621,7 @@ function OwnedLanguage({ user, setUser }: {
         {modelPanel}</div>}
       {original && (!busy || error === uncertain) && <p role="status" className="mb-2 text-sm text-[#83E3BF]">
         {!error && "正在自动核查原回复。"}<button type="button" className="underline" onClick={() => void runChat(original, true)}>核查原请求</button>
-        {!busy && vision && original.model === modelId && pictures.length > 0 &&
+        {!busy && generating !== original.key && vision && original.model === modelId && pictures.length > 0 &&
           original.imageHashes?.length === pictures.length && pictures.every((p,i) => p.hash === original.imageHashes?.[i]) &&
           <button type="button" className="ml-3 min-h-11 underline" onClick={() => void runChat(original, false, pictures.map(p => p.url))}>原请求重试</button>}
       </p>}
@@ -478,7 +636,7 @@ function OwnedLanguage({ user, setUser }: {
               {processing ? "处理中…" : "+ 图片"} {pictures.length}/4
             </button>
             {pictures.map((p,i) => <button key={i} type="button" aria-label={`删除第${i+1}张图片`}
-              disabled={busy || processing || !!original} onClick={() => setPictures(prev => prev.filter((_,j) => i !== j))}
+              disabled={busy || processing || !!original} onClick={() => updatePictures(pictures.filter((_,j) => i !== j))}
               className="relative h-12 w-12 shrink-0 rounded-lg bg-cover bg-center" style={{ backgroundImage: `url("${p.url}")` }}>
               <span className="absolute right-0 top-0 rounded-full bg-black/80 px-1 text-white">×</span>
             </button>)}
@@ -486,7 +644,7 @@ function OwnedLanguage({ user, setUser }: {
           </div>
         </> : <p className="px-3 text-xs text-[#A7C4B8]">如需上传图片，请切换到标有「可传图」的模型</p>}
         <textarea disabled={busy && pictures.length > 0} ref={inputRef} value={input} maxLength={4000} rows={1}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => { draftRevision.current++; setInput(e.target.value); }}
           placeholder="输入问题，或描述你想要的画面…"
           aria-label="输入问题"
           onKeyDown={(e) => {
@@ -509,7 +667,7 @@ function OwnedLanguage({ user, setUser }: {
           {busy
             ? <button type="button" onClick={() => abortRef.current?.abort()} aria-label="停止接收"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-400/90 text-sm font-bold text-white transition active:scale-95">■</button>
-            : <button type="button" onClick={() => void send()} disabled={!input.trim() || processing || !!original?.imageHashes} aria-label="发送"
+            : <button type="button" onClick={() => void send()} disabled={composerBlocked} aria-label="发送"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#83E3BF] text-lg font-bold text-[#0A211C] transition hover:brightness-110 active:scale-95 disabled:opacity-30">↑</button>}
         </div>
       </div>
@@ -560,11 +718,11 @@ function OwnedLanguage({ user, setUser }: {
               <div key={i} className="lang-msg mb-5 flex flex-col items-end">
                 {editingMsg === i ? (
                   <div className="w-full max-w-[85%]">
-                    <textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={3} maxLength={4000}
+                    <textarea value={editText} onChange={(e) => { draftRevision.current++; setEditText(e.target.value); }} rows={3} maxLength={4000}
                       className="w-full rounded-2xl border border-[#2F5D4F] bg-[#173A31] p-3 text-base outline-none focus:border-[#83E3BF]" />
                     <div className="mt-2 flex justify-end gap-2">
-                      <button type="button" onClick={() => setEditingMsg(null)} className="min-h-11 rounded-full bg-white/5 px-4 text-sm">取消</button>
-                      <button type="button" onClick={resendEdited} disabled={!editText.trim() || busy}
+                      <button type="button" onClick={() => { draftRevision.current++; setEditingMsg(null); }} className="min-h-11 rounded-full bg-white/5 px-4 text-sm">取消</button>
+                      <button type="button" onClick={resendEdited} disabled={!editText.trim() || sendBlocked}
                         className="min-h-11 rounded-full bg-[#83E3BF] px-4 text-sm font-semibold text-[#0A211C] disabled:opacity-30">重新发送</button>
                     </div>
                   </div>
@@ -573,7 +731,7 @@ function OwnedLanguage({ user, setUser }: {
                   <div className="mt-1 flex gap-1">
                     <button type="button" onClick={() => void copyMessage(m.content, `u${i}`)}
                       className="min-h-11 rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">{copiedAt === `u${i}` ? "已复制" : "复制"}</button>
-                    <button type="button" onClick={() => { setEditingMsg(i); setEditText(m.content); }}
+                    <button type="button" onClick={() => { draftRevision.current++; setEditingMsg(i); setEditText(m.content); }}
                       className="min-h-11 rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">编辑</button>
                   </div></>)}
               </div>
@@ -584,7 +742,7 @@ function OwnedLanguage({ user, setUser }: {
                 <div className="mt-2 flex flex-wrap gap-1">
                   <button type="button" onClick={() => void copyMessage(m.content, `a${i}`)}
                     className="min-h-11 rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">{copiedAt === `a${i}` ? "已复制" : "复制回复"}</button>
-                  <button type="button" onClick={regenerate} disabled={busy}
+                  <button type="button" onClick={regenerate} disabled={sendBlocked}
                     className="min-h-11 rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5 disabled:opacity-40">重新生成</button>
                   <a href={`/image?prompt=${encodeURIComponent(m.content.slice(0, 5000))}`}
                     className="flex min-h-11 items-center rounded-full px-3 text-xs text-[#A7C4B8] hover:bg-white/5">发送到图片页</a>

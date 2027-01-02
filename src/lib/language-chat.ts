@@ -60,11 +60,12 @@ export function groupSessions(sessions: ChatSession[], now = Date.now()): { grou
   }
   return (Object.keys(buckets) as SessionGroup[]).filter((g) => buckets[g].length).map((g) => ({ group: g, items: buckets[g] }));
 }
-export interface LangPrefs { modelId?: string; favorites: string[]; recent: string[] }
+export interface LangPrefs { activeId?: string; modelId?: string; favorites: string[]; recent: string[] }
 export function parsePrefs(raw: string | null): LangPrefs {
   try {
     const p = JSON.parse(raw ?? "{}");
     return {
+      ...(typeof p.activeId === "string" ? { activeId: p.activeId } : {}),
       modelId: typeof p.modelId === "string" ? p.modelId : undefined,
       favorites: Array.isArray(p.favorites) ? p.favorites.filter((x: unknown) => typeof x === "string") : [],
       recent: Array.isArray(p.recent) ? p.recent.filter((x: unknown) => typeof x === "string").slice(0, 8) : [],

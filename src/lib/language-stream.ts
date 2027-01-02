@@ -2,7 +2,7 @@ import { splitSseBuffer, supportsStreamBody } from "./browser-compat.ts";
 
 export type ChatResult = { text?: string; error?: string; code?: string; credits?: number; delivery?: string; finishReason?: string; settlement?: string; balanceRefresh?: boolean; delivered?: boolean };
 
-export async function readChat(response: Response, display: (text: string) => void): Promise<ChatResult> {
+export async function readChat(response: Response, display: (text: string) => void, signal?: AbortSignal): Promise<ChatResult> {
   if (!response.headers.get("content-type")?.includes("text/event-stream")) {
     const result = await response.json();
     if (typeof result?.error === "string" && result.error) {
@@ -15,6 +15,8 @@ export async function readChat(response: Response, display: (text: string) => vo
   }
   if (!response.ok || !supportsStreamBody(response.body)) throw Error("unreadable_stream");
   const reader = response.body!.getReader();
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  signal?.addEventListener("abort", cancel, { once: true });
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer = "", text = "";
   try {
@@ -34,6 +36,8 @@ export async function readChat(response: Response, display: (text: string) => vo
       }
     }
   } finally {
-    void reader.cancel().catch(() => {});
+    signal?.removeEventListener("abort", cancel);
+    cancel();
+    reader.releaseLock();
   }
 }

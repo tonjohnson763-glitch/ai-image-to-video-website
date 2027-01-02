@@ -39,3 +39,15 @@ test("delivered pending text is displayed and returned for unlock", async () => 
   const r2=await readChat(stream(partial+'data: {"error":"pending","code":"REVIEW_PENDING"}\n\n'),t=>{shown2=t;});
   assert.equal(r2.text,"你好"); assert.equal(shown2,"你好");
 });
+
+test("aborting a stalled SSE read cancels its source and releases its lock", async () => {
+  let cancelled=0;
+  const body=new ReadableStream({cancel(){ cancelled++; }});
+  const ac=new AbortController();
+  const read=readChat(new Response(body,{headers:{"Content-Type":"text/event-stream"}}),()=>{},ac.signal);
+  assert.ok(body.locked);
+  ac.abort();
+  await assert.rejects(read,/stream_interrupted/);
+  assert.equal(cancelled,1);
+  assert.equal(body.locked,false);
+});

@@ -16,7 +16,7 @@ import { canvasGestures } from "@/lib/canvas-gestures";
 import { canvasPayload, CANVAS_SYNC_WARNING_BYTES, CANVAS_SYNC_MAX_BYTES } from "@/lib/canvas-sync";
 import { canvasReplica, SyncFailure, type Remote } from "@/lib/canvas-replica";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState} from "react";
 import { CAMERA_MOTIONS, DEFAULT_NEGATIVE_PROMPT, PROMPT_PRESETS} from "@/lib/presets";
 import { useVideoMode } from "@/lib/use-video-mode";
 import { ASPECT_LABELS, DURATION_PRESETS, resolutionOptions, defaultResolution, videoCredits, videoStartingPrice, billingModeOf, modelsForBilling, type BillingMode, type ImageModelPublic, canvasModelName, migrateLegacyModelId} from "@/lib/public-models";
@@ -182,26 +182,24 @@ const requestModels = videoMode.requestModels;
 const otherModels = videoMode.otherModels;
 const [imageModels, setImageModels] = useState<ImageModelPublic[]>([]);
 useEffect(() => { let live = true; fetch("/api/mode?scope=image", { cache: "no-store" }).then((r) => r.json()).then((d) => { if (live && Array.isArray(d.imageModels)) setImageModels(d.imageModels); }).catch(() => {}); return () => { live = false; }; }, []);
-// Migrate legacy saved model ids in canvas nodes to current public ids.
-useEffect(() => {
-  if (!catalog.length && !imageModels.length) return;
-  const videoIds = new Set(catalog.map((m) => m.id));
-  const imageIds = new Set(imageModels.map((m) => m.id));
-  setState((prev) => {
+// Migrate legacy model ids before committing the loaded canvas to storage.
+const migratedNodes = useMemo(() => {
+  if (!catalog.length && !imageModels.length) return nodes;
+  const videoIds = new Set(catalog.map(m => m.id));
+  const imageIds = new Set(imageModels.map(m => m.id));
+  const next = nodes.map(n => {
+    const data = { ...n.data };
     let changed = false;
-    const nodes = prev.nodes.map((n) => {
-      const data = { ...n.data };
-      for (const field of ["model", "modelSecond", "modelRequest"] as const) {
-        const migrated = migrateLegacyModelId(videoIds, data[field]);
-        if (migrated !== data[field]) { data[field] = migrated; changed = true; }
-      }
-      const migratedImage = migrateLegacyModelId(imageIds, data.imageModel);
-      if (migratedImage !== data.imageModel) { data.imageModel = migratedImage; changed = true; }
-      return changed ? { ...n, data } : n;
-    });
-    return changed ? { ...prev, nodes } : prev;
+    for (const field of ["model", "modelSecond", "modelRequest", "imageModel"] as const) {
+      const ids = field === "imageModel" ? imageIds : videoIds;
+      const migrated = migrateLegacyModelId(ids, data[field]);
+      if (migrated !== data[field]) { data[field] = migrated; changed = true; }
+    }
+    return changed ? { ...n, data } : n;
   });
-}, [catalog, imageModels, state]);
+  return next.some((n, i) => n !== nodes[i]) ? next : nodes;
+}, [catalog, imageModels, nodes]);
+if (migratedNodes !== nodes) setState({ ...state, nodes: migratedNodes });
 
 // 撤销/重做：节点/连线变更前把完整快照入栈（上限 50）；
 // 拖拽一次只入栈一次，文本输入防抖合并为一次；生成状态轮询不入栈。

@@ -1,10 +1,4 @@
-import type { Metadata } from "next";
 import Link from "next/link";
-
-export const metadata: Metadata = {
-  title: "离线 · keylife",
-  robots: { index: false, follow: false },
-};
 
 // Static offline fallback: safe to precache later by a service worker.
 // No data fetching, so it renders even when the network is gone.
