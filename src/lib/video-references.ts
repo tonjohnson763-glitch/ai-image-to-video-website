@@ -28,6 +28,19 @@ const limits = new Map<string, number>([
   ["seedance-2-5-second-line-js", 30],
   ["seedance-2-5-second-line-l", 30],
   ["kling-4.5-preview", 9],
+  ["happy-wan-pro", 50],
+  ["kling-4.5-preview-J", 9],
+  ["magi-2-request", 10],
+  ["magi-2.5-request", 50],
+  ["magi-2.5-video", 50],
+  ["muse-video-2-official", 20],
+  ["seedance-2-0-mini-request-line-d", 9],
+  ["seedance-2-5-request-line-b", 30],
+  ["seedance-2-6-request-line-a", 30],
+  ["seedance-2.0-fast", 9],
+  ["seedance-2.0-mini", 9],
+  ["doubao-seedance-2-6-261215", 30],
+  ["doubao-seedance-2-6-flash-261215", 10],
 ]);
 
 export function referenceLimit(upstream?: string | null) {

@@ -669,5 +669,11 @@ export const EVA_CATALOG: EvaModel[] = [
    "720P": 0.55,
    "1080P": 1.37
   }
- }
+ },
+ {"id": "eva-kling-4-5-preview-j", "upstream": "kling-4.5-preview-J", "name": "可灵 Kling 4.5 Preview · 线路 J", "family": "其他", "minDuration": 4, "maxDurationSec": 45, "rates": {"480P": 0.16, "1080P": 0.54}},
+ {"id": "eva-magi-2-5-video", "upstream": "magi-2.5-video", "name": "MAGI 2.5 · 1080P · 按秒", "family": "其他", "minDuration": 4, "maxDurationSec": 30, "rates": {"1080P": 0.31}},
+ {"id": "eva-muse-video-2-official", "upstream": "muse-video-2-official", "name": "Muse 2 · 720P · 按秒", "family": "Muse", "minDuration": 4, "maxDurationSec": 30, "rates": {"720P": 0.06}},
+ {"id": "eva-muse-video-2-0", "upstream": "muse-video-2.0", "name": "Muse Video 2.0 · 720P · 按秒", "family": "Muse", "minDuration": 4, "maxDurationSec": 30, "rates": {"720P": 0.06}},
+ {"id": "eva-seedance-2-0-fast", "upstream": "seedance-2.0-fast", "name": "Seedance 2.0 Fast · 按秒", "family": "Seedance", "minDuration": 4, "maxDurationSec": 15, "rates": {"480P": 0.07, "720P": 0.13}},
+ {"id": "eva-seedance-2-0-mini", "upstream": "seedance-2.0-mini", "name": "Seedance 2.0 Mini · 按秒", "family": "Seedance", "minDuration": 4, "maxDurationSec": 15, "rates": {"480P": 0.11, "720P": 0.13}}
 ];

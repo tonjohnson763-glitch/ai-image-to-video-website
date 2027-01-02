@@ -1,7 +1,7 @@
 import { privateApi } from "@/lib/private-api";
 import { NextResponse } from "next/server";
 import { bindings, paidSchemaReady, resources, storage } from "@/lib/paid-env";
-import { VIDEO_MODELS, EVA_MODELS, EVA_REQUEST_MODELS, } from "@/lib/models";
+import { VIDEO_MODELS, EVA_MODELS, EVA_TOKEN_MODELS, EVA_REQUEST_MODELS, } from "@/lib/models";
 import { routeModel } from "@/lib/provider-router";
 import { generationEnabled, isBailianConfigured } from "@/lib/bailian";
 import { hasDatabase } from "@/lib/db";
@@ -14,7 +14,7 @@ import { sanitizePublicModel } from "@/lib/public-model";
 import { evaLlmPublicModels, evaImagePublicModels, evaLlmRealEnabled, evaImageRealEnabled } from "@/lib/eva-llm";
 import { evaAudioRealEnabled } from "@/lib/eva-audio";
 import { modelLimit, stabilityNote } from "@/lib/model-limits";
-import { evaRealEnabled, evaRequestRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified } from "@/lib/eva";
+import { evaRealEnabled, evaRequestRealEnabled, evaTokenRealEnabled, evaRequestUpstreamUnavailable, evaUpstreamUnavailable, evaVideoVerified, isEvaTokenModel } from "@/lib/eva";
 
 // 模式取决于运行时环境变量，不能在构建时静态预渲染，否则部署后加密钥也不生效。
 export const dynamic = "force-dynamic";
@@ -119,7 +119,7 @@ async function handleGET(req: Request) {
   const xpivotReadyAny = videoModels.some((m) => m.provider === "xpivot" && m.enabled);
   // E-5.4A: top-level mode must recognize XuanShu-only deployments too;
   // previously xpivot-only still reported mock/演示模式.
-  const top = topLevelMode(wanReadyAny, xpivotReadyAny, evaRealEnabled() || evaRequestRealEnabled());
+  const top = topLevelMode(wanReadyAny, xpivotReadyAny, evaRealEnabled() || evaRequestRealEnabled() || evaTokenRealEnabled());
   const scope = new URL(req.url).searchParams.get("scope");
   const want = (name: string) => !scope || scope === name;
   const pub = (m: Record<string, unknown>) => sanitizePublicModel({
@@ -132,9 +132,9 @@ async function handleGET(req: Request) {
     videoDemo: !env.DB && top.mode === "mock",
     label: top.label,
     database,
-    generationOpen: evaRealEnabled() || xpivotReadyAny,
-    modelsSecond: !want("video") ? [] : EVA_MODELS.map((m) => pub({ ...m,
-      enabled: evaRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaUpstreamUnavailable(m.id) })),
+    generationOpen: evaRealEnabled() || evaTokenRealEnabled() || xpivotReadyAny,
+    modelsSecond: !want("video") ? [] : [...EVA_MODELS, ...EVA_TOKEN_MODELS].map((m) => pub({ ...m,
+      enabled: (isEvaTokenModel(m.id) ? evaTokenRealEnabled() : evaRealEnabled()) && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaUpstreamUnavailable(m.id) })),
     requestOpen: evaRequestRealEnabled(),
     modelsRequest: !want("video") ? [] : EVA_REQUEST_MODELS.map((m) => pub({ ...m,
       enabled: evaRequestRealEnabled() && access && (evaVideoVerified(m.id) || testEnabled.has(m.id)) && !evaRequestUpstreamUnavailable(m.id) })),

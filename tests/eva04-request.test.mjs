@@ -10,8 +10,8 @@ const canvas = read("../src/app/canvas/page.tsx");
 const mode = read("../src/app/api/mode/route.ts");
 const generate = read("../src/app/api/generate/route.ts");
 
-test("EVA按次目录: 37 models with per-resolution request prices", () => {
-  assert.equal((catalog.match(/"upstream":/g) || []).length, 37);
+test("EVA按次目录: 43 models with per-resolution request prices", () => {
+  assert.equal((catalog.match(/"upstream":/g) || []).length, 43);
   assert.match(catalog, /seedance-2-6-request-line-p[\s\S]*?"720P": 4\.8, "1080P": 7\.5, "4K": 15/);
   assert.match(catalog, /viduq4-preview[\s\S]*?"480P": 1.0, "720P": 1.0, "1080P": 1.0/);
 });
@@ -21,7 +21,7 @@ test("EVA按次独立开关默认关, 独立密钥, 不与按秒互切", () => {
   assert.match(eva, /EVA_REQUEST_ENABLED === "true"/);
   assert.match(eva, /EVA_REQUEST_ADMISSION === "open"/);
   assert.match(eva, /evaRequestUnavailable/);
-  assert.match(generate, /evaReq \? evaRequestUnavailable\(\) : evaUnavailable\(\)/);
+  assert.match(generate, /evaTok \? evaTokenUnavailable\(\) : evaReq \? evaRequestUnavailable\(\) : evaUnavailable\(\)/);
   assert.match(generate, /evaRequestSpecOk/);
   assert.match(mode, /requestOpen: evaRequestRealEnabled\(\)/);
   assert.match(mode, /testEnabled\.has\(m\.id\)/);

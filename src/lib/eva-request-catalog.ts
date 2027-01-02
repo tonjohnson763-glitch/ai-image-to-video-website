@@ -41,4 +41,10 @@ export const EVA_REQUEST_CATALOG: EvaRequestModel[] = [
  {"id": "eva-req-muse-video-50s", "upstream": "muse-video-50s", "name": "Muse 1 · 50 秒", "family": "Muse", "minDuration": 41, "maxDurationSec": 50, "prices": {"720P": 2.73}},
  {"id": "eva-req-seedance-2-0-fast-request-line-d", "upstream": "seedance-2-0-fast-request-line-d", "name": "Seedance 2.0 Fast · 线路 D", "family": "Seedance", "minDuration": 4, "maxDurationSec": 15, "prices": {"480P": 0.7, "720P": 1.0}},
  {"id": "eva-req-o-magi-2", "upstream": "o-magi-2", "name": "Magi-2 · 海外版", "family": "其他", "minDuration": 4, "maxDurationSec": 30, "prices": {"1080P": 4.2}},
+ {"id": "eva-req-happy-wan-pro", "upstream": "happy-wan-pro", "name": "HappyWan Pro · 720P · 按次", "family": "HappyWan", "minDuration": 5, "maxDurationSec": 45, "prices": {"720P": 4.8}},
+ {"id": "eva-req-magi-2-request", "upstream": "magi-2-request", "name": "MAGI 2 · 1080P · 按次", "family": "其他", "minDuration": 4, "maxDurationSec": 28, "prices": {"1080P": 3.5}},
+ {"id": "eva-req-magi-2-5-request", "upstream": "magi-2.5-request", "name": "MAGI 2.5 · 1080P · 按次", "family": "其他", "minDuration": 4, "maxDurationSec": 30, "prices": {"1080P": 2.5}},
+ {"id": "eva-req-seedance-2-0-mini-request-line-d", "upstream": "seedance-2-0-mini-request-line-d", "name": "Seedance 2.0 Mini · 按次 · 线路 D · 特价", "family": "Seedance", "minDuration": 4, "maxDurationSec": 15, "prices": {"480P": 0.5, "720P": 0.6}},
+ {"id": "eva-req-seedance-2-5-request-line-b", "upstream": "seedance-2-5-request-line-b", "name": "Seedance 2.5 · 按次 · 线路 B", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 4.8}},
+ {"id": "eva-req-seedance-2-6-request-line-a", "upstream": "seedance-2-6-request-line-a", "name": "Seedance 2.6 · 按次 · 线路 A", "family": "Seedance", "minDuration": 4, "maxDurationSec": 30, "prices": {"720P": 4.8}},
 ];

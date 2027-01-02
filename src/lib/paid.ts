@@ -11,7 +11,7 @@ import {
 import { xpivotAdapter, xpivotAdmissionOpen, xpivotMockEnabled, xpivotTransportEnabled, isXpivot25, xpivot25AdmissionOpen, xpivot25BudgetFen, xpivot25MaxRequests, xpivot25TransportEnabled, XPIVOT_MODELS } from "./xpivot";
 import { uncertainReason, isDefinitiveSubmitRejection } from "./upstream-error";
 import { paidAccessAllowed } from "./paid-access.ts";
-import { evaAdapter, evaRequestAdapter, evaRealEnabled, evaRequestRealEnabled, evaMockEnabled, evaModel, evaRequestModel, evaSpecOk, evaRequestSpecOk, evaQuote, evaRequestQuote, isEvaRequestModel, evaVideoSpecVerified, evaVideoTestSpec, evaRequestUpstreamUnavailable } from "./eva";
+import { evaAdapter, evaRequestAdapter, evaTokenAdapter, evaRealEnabled, evaRequestRealEnabled, evaTokenRealEnabled, evaMockEnabled, evaModel, evaRequestModel, evaTokenModel, evaSpecOk, evaRequestSpecOk, evaTokenSpecOk, evaQuote, evaRequestQuote, evaTokenQuote, evaTokenSettle, isEvaRequestModel, isEvaTokenModel, evaVideoSpecVerified, evaVideoTestSpec, evaRequestUpstreamUnavailable } from "./eva";
 
 export interface Bindings {
   DB: {
@@ -53,6 +53,9 @@ type Job = {
   duration?: number;
   aspect?: string;
   credits: number;
+  billed_credits?: number | null;
+  actual_tokens?: number | null;
+  estimated_tokens?: number | null;
   day: string;
 };
 type Input = {
@@ -114,8 +117,10 @@ export async function order(
   // duration=5 price row is only the canonical quote key). Others fixed 5s.
   const flex25 = route.provider === "xpivot" && isXpivot25(route.priceModel);
   const evaReq = route.provider === "eva" && isEvaRequestModel(route.priceModel);
+  const evaTok = route.provider === "eva" && isEvaTokenModel(route.priceModel);
   const specOk = route.provider === "eva"
-    ? (evaReq ? evaRequestSpecOk(route.priceModel, input.resolution, input.duration, input.aspect ?? "9:16")
+    ? (evaTok ? evaTokenSpecOk(route.priceModel, input.resolution, input.duration, input.aspect ?? "9:16")
+              : evaReq ? evaRequestSpecOk(route.priceModel, input.resolution, input.duration, input.aspect ?? "9:16")
               : evaSpecOk(route.priceModel, input.resolution, input.duration, input.aspect ?? "9:16"))
     : flex25
     ? Number.isSafeInteger(input.duration) && input.duration >= 4 && input.duration <= 30
@@ -161,13 +166,19 @@ export async function order(
     // PRICE01: EVA quote computed server-side from catalog (sale = cost
     // x1.8, 1 yuan = 10 credits, ceil once); reserve = cost +20%.
     const req = isEvaRequestModel(route.priceModel);
-    const m = req ? evaRequestModel(route.priceModel) : evaModel(route.priceModel);
+    const tok = isEvaTokenModel(route.priceModel);
+    const m = tok ? evaTokenModel(route.priceModel) : req ? evaRequestModel(route.priceModel) : evaModel(route.priceModel);
     if (!m) throw Error("invalid");
-    const quote = req
+    const tokenQuote = tok
+      ? evaTokenQuote(evaTokenModel(route.priceModel)!, input.resolution, input.duration) : null;
+    const quote = tok ? tokenQuote
+      : req
       ? evaRequestQuote(evaRequestModel(route.priceModel)!, input.resolution)
       : evaQuote(evaModel(route.priceModel)!, input.resolution, input.duration);
     if (!quote) throw Error("invalid");
-    const credits = quote.credits;
+    // Token models: expectedCredits is the estimate; the frozen hold is
+    // estimate x1.2 (settled against actual usage on completion).
+    const credits = tok ? tokenQuote!.freezeCredits : quote.credits;
     if (expected !== undefined && expected !== null && Number.isFinite(expected)
       && Math.round(expected * 10) !== quote.creditsTenths)
       throw Error("conflict");
@@ -179,12 +190,13 @@ export async function order(
         `INSERT INTO wan_jobs
         (id,user_id,request_key,fingerprint,resolution,duration,aspect,output_seconds,credits,input_rate_fen,output_rate_fen,
         estimated_input_seconds,estimated_model_cost_fen,estimated_cost_fen,reserved_cost_fen,overhead_bps,price_version,provider,model_id,
-        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id,prompt)
-        VALUES(?,?,?,?,?,?,?,?,?,1,1,5,?,?,?,?,1,'eva',?,?,'CNY',?,10000,?,?)
+        billing_type,billing_currency,unit_cost_minor,fx_rate_bps,upstream_model_id,prompt,estimated_tokens)
+        VALUES(?,?,?,?,?,?,?,?,?,1,1,5,?,?,?,?,1,'eva',?,?,'CNY',?,10000,?,?,?)
         ON CONFLICT(user_id,request_key) DO NOTHING RETURNING *`,
       ).bind(id, user, key, fingerprint, storedRes, input.duration, input.aspect ?? "9:16",
         input.duration, credits, costFen, reserved, reserved, 2000,
-        route.priceModel, req ? "per_request" : "per_second", costFen, m.upstream, input.prompt.slice(0, 5000))
+        route.priceModel, tok ? "per_token" : req ? "per_request" : "per_second", costFen, m.upstream, input.prompt.slice(0, 5000),
+        tok ? tokenQuote!.estimatedTokens : null)
         .first<Job>();
     } catch (error) {
       for (const code of ["budget", "paused", "concurrency", "unverified"])
@@ -435,7 +447,8 @@ async function processXpivotJob(env: Bindings, job: Job) {
 async function processEvaJob(env: Bindings, job: Job) {
   const db = env.DB, id = job.id;
   const req = isEvaRequestModel(job.model_id);
-  const adapter = req ? evaRequestAdapter : evaAdapter;
+  const tok = isEvaTokenModel(job.model_id);
+  const adapter = tok ? evaTokenAdapter : req ? evaRequestAdapter : evaAdapter;
   if (job.state === "queued") {
     // MODEL-AC-01: model paused after ordering (upstream ID gone) ->
     // reject before any supplier submit; rejectQueued only flips
@@ -450,7 +463,7 @@ async function processEvaJob(env: Bindings, job: Job) {
       return rejectQueued(env, id);
     // Switch closed after ordering: refund like XuanShu rejectQueued
     // instead of throwing "disabled" into unknown/manual review.
-    if (!evaMockEnabled() && !(req ? evaRequestRealEnabled() : evaRealEnabled())) return rejectQueued(env, id);
+    if (!evaMockEnabled() && !(tok ? evaTokenRealEnabled() : req ? evaRequestRealEnabled() : evaRealEnabled())) return rejectQueued(env, id);
     const file = await env.VIDEOS.get(id + ".json");
     if (!file) return;
     const input = JSON.parse(await file.text()) as Input;
@@ -461,7 +474,7 @@ async function processEvaJob(env: Bindings, job: Job) {
     const limit = await db.prepare(
       "SELECT enabled FROM eva_test_limits WHERE model_id=? AND business='video'",
     ).bind(job.model_id).first<{ enabled: number }>().catch(() => null);
-    const catalogUpstream = (req ? evaRequestModel(job.model_id!) : evaModel(job.model_id!))?.upstream;
+    const catalogUpstream = (tok ? evaTokenModel(job.model_id!) : req ? evaRequestModel(job.model_id!) : evaModel(job.model_id!))?.upstream;
     if (!limit || limit.enabled !== 1
       || input.resolution !== job.resolution
       || input.duration !== (job.duration ?? 0)
@@ -523,6 +536,18 @@ async function processEvaJob(env: Bindings, job: Job) {
           `UPDATE wan_jobs SET state='copying',next_poll=unixepoch()+75
           WHERE id=? AND state='polling' RETURNING id`).bind(id).first();
         if (!claimed) return;
+      }
+      if (tok) {
+        // Token settlement: billed from upstream usage tokens when
+        // present, else the estimate (recorded, never the freeze cap).
+        const tm = evaTokenModel(job.model_id!);
+        const settle = tm ? evaTokenSettle(tm, job.resolution, job.duration ?? 0,
+          (result as { usageTokens?: number | null }).usageTokens ?? null) : null;
+        if (!settle) return review(env, id, "token_settle_unavailable", "copying");
+        await db.prepare(
+          "UPDATE wan_jobs SET billed_credits=?,actual_tokens=?,reason=? WHERE id=? AND state='copying'",
+        ).bind(settle.billedCredits, settle.actualTokens,
+          settle.estimated ? "token_estimate_settled" : "token_usage_settled", id).run();
       }
       return transfer(env, id, result.videoUrl, await adapter.download(result.videoUrl));
     }

@@ -6,7 +6,7 @@ const models = read("../src/lib/models.ts");
 const home = read("../src/app/page.tsx");
 const canvas = read("../src/app/canvas/page.tsx");
 
-test("VIDEO02 计费分类: 按秒53 / 按次分组跟随目录", () => {
+test("VIDEO02 计费分类: 按秒59+按Token11 / 按次分组跟随目录", () => {
   assert.match(models, /billing: "second" as const/);
   assert.match(models, /export type BillingMode = "second" \| "request"/);
   assert.match(models, /export function billingModeOf/);
@@ -18,7 +18,7 @@ test("VIDEO02 首页开关: 按秒/按次切换弹出对应界面, 各记上次�
     assert.match(home, /billingMode === "second" && \(/);
   assert.match(home, /billingMode === "request" && \(/);
   assert.match(home, /lastModelByBilling/);
-  assert.match(home, /视频模型（按秒 · \{secondModels\.length\} 个）/);
+  assert.match(home, /视频模型（按秒 .*按 Token .*billing === "token"/);
   assert.match(home, /按次模型 \{requestModels\.length\} 个 \+ 其他模型/);
 });
 

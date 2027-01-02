@@ -1,5 +1,6 @@
 import { EVA_CATALOG } from "./eva-catalog";
 import { EVA_REQUEST_CATALOG } from "./eva-request-catalog";
+import { EVA_TOKEN_CATALOG, TOKEN_TOKENS_PER_SECOND } from "./eva-token-catalog.ts";
 import { EVA_LLM_CATALOG, EVA_IMAGE_CATALOG } from "./eva-llm-catalog";
 import { referenceLimit } from "./video-references.ts";
 import { supportsFirstLastFrame } from "./first-last-frame.ts";
@@ -11,7 +12,7 @@ export interface VideoModel {
   id: string; name: string; desc: string; badge?: string;
   credits5s: number; provider: "seedance" | "kling" | "wan" | "xpivot" | "eva";
   family?: string; resolutions?: string[]; creditsPerSecond?: number;
-  billing?: "second" | "request"; creditsByResolution?: Record<string, number>;
+  billing?: "second" | "request" | "token"; creditsByResolution?: Record<string, number>;
   resolution?: string; creditsPerSecondByResolution?: Record<string, number>;
   maxDuration: string; audio: boolean; supportsFirstLastFrame?: boolean; referenceLimit?: number;
   minDuration: number; maxDurationSec: number; aspects: string[]; unavailable?: boolean;
@@ -91,7 +92,7 @@ export function defaultResolution(modelId:string): string {
   if (m.resolution) return m.resolution;
   return m.resolutions?.includes("720P")? "720P": (m.resolutions?.[0]??"720P");
 }
-// EVA API 视频按秒分组 53 个模型项目（2026-12-27 核实）。售价=进货
+// EVA API 视频按秒分组 59 个模型项目（2026-12-27 核实）。售价=进货
 // ¥/秒×1.8（1元=10积分）；credits5s 为默认分辨率 5 秒参考价。
 // 生成开关默认关闭（enabled 由 /api/mode 判定），未接密钥不扣积分。
 // Wan 3.0 两条（GPT V2.0 降价方案）：每秒单价先四舍五入到 0.1
@@ -132,13 +133,34 @@ export const EVA_REQUEST_MODELS: VideoModel[] = EVA_REQUEST_CATALOG.map((m) => {
     minDuration: m.minDuration, maxDurationSec: m.maxDurationSec, aspects: VIDEO_ASPECTS, unavailable: m.unavailable === true,
   };
 });
-export const ALL_VIDEO_MODELS: VideoModel[] = [...VIDEO_MODELS, ...EVA_MODELS, ...EVA_REQUEST_MODELS];
-// VIDEO02 计费分类：按秒生成（EVA 按秒 53）/ 按次生成（玄枢·HappyWan
-// 8 + EVA 按次 42）。VIDEO_MODELS 未标 billing 的均为按次。
+
+// EVA 官转按 Token 计费 11 个模型（2027-01-02）。展示价为预估：
+// 预估 tokens/秒 × 无参考视频费率 ×1.8（1元=10积分），实际按
+// 上游 usage 结算退差。归入按秒栏展示，desc 明示按 token 预估。
+export const EVA_TOKEN_MODELS: VideoModel[] = EVA_TOKEN_CATALOG.map((m) => {
+  const res = "720P" in m.tokenRates ? "720P" : Object.keys(m.tokenRates)[0];
+  const perSecOf = (resolution: string) =>
+    TOKEN_TOKENS_PER_SECOND[resolution] * m.tokenRates[resolution].noRef * 18 / 1_000_000;
+  const byRes = Object.fromEntries(Object.keys(m.tokenRates).map((r) => [r, perSecOf(r)]));
+  const perSec = byRes[res];
+  return {
+    id: m.id, name: cleanDisplayName(m.name), family: m.family, provider: "eva" as const, billing: "token" as const,
+    desc: `按Token计费（预估） · ${Object.keys(m.tokenRates).join("/")} · ${m.minDuration}–${m.maxDurationSec}秒 · 按实际用量结算退差${supportsFirstLastFrame(m.upstream) ? " · 支持首尾帧双图输入" : ""}`, supportsFirstLastFrame: supportsFirstLastFrame(m.upstream),
+    referenceLimit: referenceLimit(m.upstream),
+    credits5s: Math.max(0.1, Math.ceil(perSec * 50 - 1e-9) / 10), creditsPerSecond: perSec,
+    resolution: res, creditsPerSecondByResolution: byRes,
+    resolutions: Object.keys(m.tokenRates),
+    maxDuration: `${m.minDuration}–${m.maxDurationSec} 秒`, audio: false,
+    minDuration: m.minDuration, maxDurationSec: m.maxDurationSec, aspects: VIDEO_ASPECTS,
+  };
+});
+export const ALL_VIDEO_MODELS: VideoModel[] = [...VIDEO_MODELS, ...EVA_MODELS, ...EVA_TOKEN_MODELS, ...EVA_REQUEST_MODELS];
+// VIDEO02 计费分类：按秒生成（EVA 按秒 59 + 按Token 11）/ 按次生成
+// （玄枢·HappyWan 8 + EVA 按次 43）。VIDEO_MODELS 未标 billing 的均为按次。
 export type BillingMode = "second" | "request";
 export function billingModeOf(modelId: string): BillingMode {
   const m = ALL_VIDEO_MODELS.find((x) => x.id === modelId);
-  return m?.billing === "second" ? "second" : "request";
+  return m?.billing === "second" || m?.billing === "token" ? "second" : "request";
 }
 export function modelsForBilling(mode: BillingMode): VideoModel[] {
   return ALL_VIDEO_MODELS.filter((m) => billingModeOf(m.id) === mode);
@@ -157,7 +179,7 @@ export function videoStartingPrice(m: VideoModel): string {
   const tiers = (m.resolutions ?? []).filter((r) => RESOLUTION_TIERS.includes(r));
   if (!tiers.length || seconds > Math.min(60, m.maxDurationSec)) return "暂无可用规格";
   const min = Math.min(...tiers.map((r) => videoCredits(m.id, seconds, r)));
-  return `${min}积分/条起${m.billing === "second" ? `（${seconds}秒）` : ""}`;
+  return `${min}积分/条起${m.billing === "second" ? `（${seconds}秒）` : m.billing === "token" ? `（${seconds}秒预估）` : ""}`;
 }
 
 export function batchPrice(unit: number, count: number) {

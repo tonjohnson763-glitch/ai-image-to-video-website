@@ -836,7 +836,7 @@ export default function Home() {
                 ))}
               </div>
               <p className="mt-2 shrink-0 text-xs text-[#7FA393]">
-                {billingMode === "second" && (<>视频模型（按秒 · {secondModels.length} 个）</>)}
+                {billingMode === "second" && (<>视频模型（按秒 {secondModels.filter(m => m.billing !== "token").length} 个 · 按 Token {secondModels.filter(m => m.billing === "token").length} 个）</>)}
                 {billingMode === "request" && (<>按次模型 {requestModels.length} 个 + 其他模型 {modelsForBilling(catalog, "request").length - requestModels.length} 个</>)} · 本栏共 {modelsForBilling(catalog, billingMode).length} 项 · 1 元 = 10 积分
               </p>
               <div className="mt-2 flex shrink-0 gap-1.5 overflow-x-auto whitespace-nowrap py-1 lg:flex-wrap">
@@ -939,7 +939,7 @@ export default function Home() {
                 <p className="mt-2 text-sm text-[#C4DCD2]">该模型固定 {selectedModel?.maxDurationSec ?? 5} 秒</p>
               )}
               <button type="button" onClick={() => setOpenPanel(null)} className="mt-3 min-h-11 w-full rounded-xl bg-[#007F62] py-2.5 text-sm font-semibold text-white">确定 · {duration} 秒</button>
-              <p className="mt-2 text-xs text-[#7FA393]">{billingMode === "second" ? `按秒计费 · 本次约 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条` : `按次计费时长不加价 · 本次 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条`}</p>
+              <p className="mt-2 text-xs text-[#7FA393]">{selectedModel?.billing === "token" ? `按Token计费 · 本次预估约 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条（预冻结1.2倍，实际用量结算退差）` : billingMode === "second" ? `按秒计费 · 本次约 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条` : `按次计费时长不加价 · 本次 ${priced ? quote(modelId, duration, resolution) : "—"} 积分/条`}</p>
             </div>
           )}
           {openPanel === "effect" && (
@@ -1115,7 +1115,7 @@ export default function Home() {
             </div>
           )}
           <dl className="mt-3 grid grid-cols-2 gap-2 text-xs text-[#B7D3C7]">
-            <div className="rounded-xl bg-black/25 px-3 py-2">计费方式<br /><b className="text-sm text-[#EAF6F0]">{billingMode === "second" ? "按秒生成" : "按次生成"}</b></div>
+            <div className="rounded-xl bg-black/25 px-3 py-2">计费方式<br /><b className="text-sm text-[#EAF6F0]">{selectedModel?.billing === "token" ? "按 Token 结算" : billingMode === "second" ? "按秒生成" : "按次生成"}</b></div>
             <div className="rounded-xl bg-black/25 px-3 py-2">本次消耗<br /><b className="text-sm text-[#83E3BF]">✦ {totalQuote} 积分</b>{count > 1 ? `（${count} 条）` : ""}</div>
             <div className="rounded-xl bg-black/25 px-3 py-2">余额<br /><b className="text-sm text-[#EAF6F0]">{!authResolved ? "—" : user ? `${user.credits} 积分` : "登录后查看"}</b></div>
             <div className="rounded-xl bg-black/25 px-3 py-2">状态<br /><b className="text-sm text-[#EAF6F0]">{statusText}</b></div>
