@@ -159,11 +159,28 @@ function languageRenderer(interval = () => 0) {
   let slots, index, effects;
   function useState(initial) {
     const i = index++, state = slots;
-    if (!(i in state)) state[i] = typeof initial === "function" ? initial() : initial;
-    return [state[i], next => { state[i] = typeof next === "function" ? next(state[i]) : next; }];
+    if (!(i in state)) {
+      const slot={value:typeof initial === "function" ? initial() : initial};
+      slot.set=next=>{slot.value=typeof next==="function"?next(slot.value):next;};
+      state[i]=slot;
+    }
+    return [state[i].value,state[i].set];
+  }
+  function memoSlot(fn,deps) {
+    const i=index++, prev=slots[i];
+    if (!prev || !deps.every((d,j)=>Object.is(d,prev.deps[j]))) slots[i]={value:fn(),deps};
+    return slots[i].value;
   }
   const hooks = { useState, useRef: value => useState({current:value})[0],
-    useMemo: fn => fn(), useCallback: fn => fn, useEffect: fn => effects.push(fn) };
+    useMemo:memoSlot, useCallback: (fn,deps) => memoSlot(()=>fn,deps),
+    useEffect(fn, deps) {
+      const state=slots, i=index++, prev=state[i];
+      if (deps && prev && deps.every((d,j)=>Object.is(d,prev.deps[j]))) return;
+      effects.push(()=>{
+        prev?.cleanup?.();
+        state[i]={deps, cleanup:fn()};
+      });
+    } };
   const require = createRequire(import.meta.url);
   const mod = {exports:{}};
   const {outputFiles} = buildSync({entryPoints:["src/app/language/page.tsx"], bundle:true,
@@ -175,7 +192,10 @@ function languageRenderer(interval = () => 0) {
   function render() {
     slots = root; index = 0; effects = [];
     const page = mod.exports.default();
-    if (page.key !== key) { key = page.key; child = []; }
+    if (page.key !== key) {
+      child?.forEach(slot=>slot?.cleanup?.());
+      key = page.key; child = [];
+    }
     slots = child; index = 0;
     const tree = page.type(page.props);
     effects.forEach(fn => fn());
@@ -391,4 +411,101 @@ for (const edit of [false,true]) test("language restores a pending turn, polls t
   assert.equal(calls[1].key,intent.key);
   assert.notEqual(calls[2].key,intent.key);
   assert.deepEqual(calls[2].messages.map(m=>m.content),edit?["修改"]:["第一问","部分回答","追问"]);
+});
+
+const flushChat = () => new Promise(resolve => setImmediate(resolve));
+function resumeFixture(t, reply) {
+  const disk = new Map(), events = new Map(), calls = [];
+  const listen = (name, fn) => events.set(name, fn);
+  browser(t, {addEventListener:listen, removeEventListener(){}, localStorage:{
+    getItem:k=>disk.get(k)??null, setItem:(k,v)=>disk.set(k,v), removeItem:k=>disk.delete(k)
+  }});
+  globalThis.document = {visibilityState:"visible", addEventListener:listen, removeEventListener(){}};
+  t.after(()=>{ delete globalThis.document; });
+  t.mock.method(globalThis,"fetch",async (url,init)=>{
+    if(url!=="/api/gen/chat") return Response.json({});
+    const call={...JSON.parse(init.body),key:init.headers["Idempotency-Key"], signal:init.signal};
+    calls.push(call);
+    return reply(call,calls.length);
+  });
+  const key = crypto.randomUUID();
+  const messages=[{role:"user",content:"首问"}];
+  disk.set("language-sessions-v2:A",JSON.stringify([{id:"s",msgs:messages}]));
+  disk.set("language-pending-s:A",JSON.stringify({key,owner:"A",model:"llm-grok-4.7",sessionId:"s",text:"首问",messages}));
+  let tick;
+  const render=languageRenderer(fn=>{tick=fn});
+  render().auth({id:"A"}); render(); render();
+  const change=value=>render().input.onChange({target:{value}});
+  const send=()=>render().nodes.find(p=>p["aria-label"]==="发送");
+  const show=state=>{ document.visibilityState=state; events.get("visibilitychange")(); };
+  return {disk, calls, key, show, tick:()=>tick(), render, change, send};
+}
+
+test("foreground replaces a suspended check, late results cannot overwrite immediate follow-up",async t=>{
+  let late;
+  const f=resumeFixture(t,(_,i)=>i===1?new Promise(resolve=>{late=resolve;}):Response.json({text:i===2?"恢复":"完成"}));
+  f.change("追问");
+  f.show("hidden"); f.show("visible"); f.show("visible");
+  const click=f.send().onClick;
+  click(); click();
+  await flushChat();
+  assert.equal(f.calls.length,3);
+  assert.equal(f.calls[0].signal.aborted,true);
+  assert.deepEqual(f.calls.map(c=>c.checkOnly),[true,true,false]);
+  assert.equal(f.calls[1].key,f.key);
+  assert.deepEqual(f.calls[2].messages.map(m=>m.content),["首问","恢复","追问"]);
+  late(Response.json({text:"过时"})); await flushChat(); f.render();
+  assert.equal(JSON.parse(f.disk.get("language-sessions-v2:A"))[0].msgs.at(-1).content,"完成");
+  assert.equal(f.disk.has("language-pending-s:A"),false);
+});
+
+test("lookup deadline releases its map slot even if fetch ignores abort",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const f=resumeFixture(t,(_,i)=>i===1?new Promise(()=>{}):Response.json({text:"已完成"}));
+  t.mock.timers.tick(15001); await flushChat(); f.tick(); await flushChat();
+  assert.equal(f.calls.length,2);
+  assert.equal(f.disk.has("language-pending-s:A"),false);
+});
+
+test("known live turn blocks sends, missing turn is closed with same key and never replayed",async t=>{
+  const f=resumeFixture(t,(call,i)=>i===1?Response.json({error:"生成中",code:"duplicate_in_progress"},{status:409}):
+    Response.json({error:"核查",code:call.closeMissing?"REQUEST_CLOSED":"REVIEW_PENDING"},{status:409}));
+  await flushChat(); f.change("新草稿");
+  assert.equal(f.send().disabled,true);
+  f.tick(); await flushChat(); f.tick(); await flushChat();
+  assert.ok(f.calls.every(c=>c.key===f.key && c.checkOnly));
+  assert.deepEqual(f.calls.map(c=>!!c.closeMissing),[false,false,true]);
+  assert.equal(f.disk.has("language-pending-s:A"),false);
+  assert.equal(f.render().input.value,"新草稿");
+  assert.equal(f.send().disabled,false);
+});
+
+test("editing during reconciliation never posts stale input or clears the replacement",async t=>{
+  let finish;
+  const f=resumeFixture(t,(_,i)=>i===1?new Promise(resolve=>{finish=resolve;}):Response.json({text:"完成"}));
+  f.change("旧草稿"); f.send().onClick(); f.change("改过的草稿");
+  finish(Response.json({text:"上一条回复"})); await flushChat();
+  assert.equal(f.calls.length,1);
+  assert.equal(f.render().input.value,"改过的草稿");
+  f.send().onClick(); await flushChat();
+  assert.equal(f.calls[1].message,"改过的草稿");
+});
+
+test("unmount aborts orphan lookup and late resolution cannot clear the saved turn",async t=>{
+  let finish;
+  const f=resumeFixture(t,()=>new Promise(resolve=>{finish=resolve;}));
+  f.change("仍在编辑");
+  f.render().auth({id:"B"}); f.render();
+  assert.ok(f.calls[0].signal.aborted);
+  finish(Response.json({text:"旧回复"})); await flushChat();
+  assert.equal(f.render().input.value,"");
+  assert.ok(f.disk.has("language-pending-s:A"));
+  assert.equal(f.disk.get("language-draft-v2:A"),"仍在编辑");
+});
+
+test("clicking the restored original while its completion arrives never posts a second paid turn",async t=>{
+  const f=resumeFixture(t,()=>Response.json({text:"原请求完成"}));
+  f.change("首问"); f.send().onClick(); await flushChat();
+  assert.deepEqual(f.calls.map(c=>c.checkOnly),[true]);
+  assert.equal(f.disk.has("language-pending-s:A"),false);
 });

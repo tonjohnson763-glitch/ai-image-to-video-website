@@ -13,7 +13,7 @@ test("SPEED-B stream", () => {
   assert.match(route, /stream_interrupted/);
   assert.match(route, /no-transform/);
   assert.match(page, /stream: !checkOnly && supportsFetchStream\(\)/);
-  assert.match(page, /await readChat\(/);
+  assert.match(page, /await Promise\.race\(\[stopped, readChat\(r, writeAssistant, ac\.signal\)/);
   assert.match(reader, /stream: true/);
   assert.match(reader, /getReader/);
 });
